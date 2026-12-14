@@ -2,7 +2,10 @@
 
 Last updated: 2026-12-14
 
-**Current milestone:** M7l (documents): drag and drop, the PDF input with its page bar and
+**Current milestone:** M9 (optimization and release); version 0.1.0 published as a
+pre-release on 2026-12-14. The notes below on M7 parts are from 2026-12-12/13.
+
+M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
 the user. M7j (window capture input, output on top): implemented; tested with a
 capturer made for the tests; needs a check in the native app with Microsoft Teams and an external display
@@ -220,7 +223,10 @@ live updates). Drawn by one page template on the renderer of M7g.
   `apps/desktop/` (executable in `apps/desktop/app/`), room for an Android app under
   `apps/`; CI `desktop.yml` with path filters; release tags `desktop-v*`. Checked: full
   build and ctest at the new place (552/552), disk image built from it (252 MB, signature
-  verified). CI on GitHub at the new place: pending the push of the branch.
+  verified); CI on GitHub (Linux, Windows) green at the new place.
+- `writing-block.md` updated to version 1.1.0 (2026-12-14, user request): English
+  throughout, status and milestone table, directory layout, FFmpeg only through GStreamer,
+  database tables as built, GPL-3.0-or-later, finished first task marked as history.
 - Open source preparation (user request 2026-12-14): license GPL-3.0-or-later (`LICENSE`),
   website `website/` (Vue 3 + Vite, English and Indonesian; screenshot from a demo project;
   checked in headless Chrome at desktop and phone widths), Pages workflow (runs only in a

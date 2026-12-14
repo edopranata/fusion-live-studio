@@ -1,13 +1,21 @@
 # FUSION LIVE STUDIO
 ## Master Technical Blueprint & AI Development Specification
 
-**Document Version:** 1.0.0  
-**Project Status:** Planning  
+**Document Version:** 1.1.0 (2026-12-14)  
+**Project Status:** In development: version 0.1.0 released as a pre-release (2026-12-14); Milestone 9 in progress  
+**License:** GPL-3.0-or-later  
 **Project Type:** Desktop Live Production & Broadcasting Software  
 **Development Approach:** AI-Assisted Development  
 **Primary AI Assistant:** Claude Code  
 **Primary Language:** C++20  
 **UI Framework:** Qt 6 + QML
+
+This document is the specification the project was started from (version 1.0.0). Version
+1.1.0 keeps the specification and records where the project went another way: the
+directory layout, the role of FFmpeg, the database tables, the license and the milestone
+status. What is built, and how, is described in `docs/ARCHITECTURE.md`, `docs/FEATURES.md`
+and `docs/PROGRESS_PLAN.md`; where they differ from this document, they describe the
+current state.
 
 ---
 
@@ -15,15 +23,18 @@
 
 ## 1.1 Project Vision
 
-Fusion Live Studio adalah aplikasi desktop profesional untuk live video production, broadcasting, streaming, dan recording.
+Fusion Live Studio is a professional desktop application for live video production,
+broadcasting, streaming and recording.
 
-Aplikasi ini dikembangkan sebagai software independen dengan menggabungkan kemampuan utama:
+It is developed as independent software that brings together the main capabilities of:
 
-- vMix: Live production, video switching, replay, recording, audio mixing, dan broadcasting.
-- OBS Studio: Scene management, browser source, filters, plugins, virtual camera, dan extensibility.
-- Custom Features: AI production assistant, automation, advanced device management, dan remote control.
+- Live production software such as vMix: video switching, replay, recording, audio mixing and broadcasting.
+- Streaming software such as OBS Studio: scene management, browser sources, filters, plugins, virtual camera and extensibility.
+- Own features: AI production assistant, automation, advanced device management and remote control.
 
-Tujuan jangka panjang adalah membangun aplikasi yang memiliki kemampuan produksi mendekati vMix dan OBS Studio, dengan arsitektur modular dan dukungan cross-platform.
+The long-term goal is an application with production capabilities close to vMix and OBS
+Studio, with a modular architecture and cross-platform support. No code, branding or assets
+of those products are used (section 11.5).
 
 ## 1.2 Target Platform
 
@@ -31,23 +42,24 @@ Tujuan jangka panjang adalah membangun aplikasi yang memiliki kemampuan produksi
 - Windows
 - Linux
 
-Platform pengembangan awal: macOS Apple Silicon.
+First development platform: macOS on Apple Silicon.
 
-Platform validasi berikutnya: Windows dan Linux.
+Next validation platforms: Windows and Linux (both build and pass their tests in CI;
+Windows status in `docs/WINDOWS_PORT.md`).
 
-## 1.3 Target Penggunaan
+## 1.3 Target Use
 
 - Live streaming.
-- Seminar dan konferensi.
-- Webinar.
+- Seminars and conferences.
+- Webinars.
 - Event production.
 - Church broadcasting.
 - Concert production.
 - Multi-camera production.
 - Online broadcasting.
-- Recording dan video production.
+- Recording and video production.
 
-## 1.4 Target Resolusi
+## 1.4 Target Resolution
 
 Initial development:
 - 1920x1080
@@ -75,7 +87,7 @@ Architecture must support configurable resolution and frame rate.
 | Desktop Framework | Qt 6 |
 | UI Framework | QML |
 | Multimedia Pipeline | GStreamer |
-| Media Processing | FFmpeg |
+| Media Processing | FFmpeg (through GStreamer's gst-libav) |
 | GPU Rendering | Native GPU APIs / Qt RHI |
 | Database | SQLite |
 | Database Access | Qt SQL |
@@ -93,7 +105,7 @@ Architecture must support configurable resolution and frame rate.
 1. Use C++20 as the primary language.
 2. Use Qt 6 and QML for desktop interface development.
 3. Use GStreamer as the primary multimedia pipeline.
-4. Use FFmpeg for media processing and encoding where appropriate.
+4. Use FFmpeg for media processing and encoding where appropriate (as built: through GStreamer only, see 2.3).
 5. Avoid implementing video codecs from scratch.
 6. Use GPU acceleration where supported.
 7. Separate UI logic from multimedia processing.
@@ -114,7 +126,7 @@ GStreamer responsibilities:
 - Streaming pipeline.
 - Pipeline synchronization.
 
-FFmpeg responsibilities:
+FFmpeg responsibilities (planned in 1.0.0):
 
 - Video encoding.
 - Audio encoding.
@@ -122,6 +134,11 @@ FFmpeg responsibilities:
 - Recording formats.
 - Media inspection.
 - Advanced media processing.
+
+As built: encoding, muxing and recording run in GStreamer pipelines as well, so one
+pipeline model covers capture to output. Video is encoded by the platform's hardware
+encoder (VideoToolbox on macOS) with x264 as the fallback; FFmpeg is used only through
+GStreamer's gst-libav (AAC audio encoding, some decoders) and is not linked directly.
 
 Avoid unnecessarily running multiple decoders or encoders for the same stream.
 
@@ -133,7 +150,9 @@ Use clear ownership of media buffers and timestamps.
 
 ## 3.1 Architecture Overview
 
-The application must use a modular layered architecture.
+The application must use a modular layered architecture. The overview below is the
+target; the layers and modules as built, and their dependency rules, are in
+`docs/ARCHITECTURE.md`.
 
 ```text
 FUSION LIVE STUDIO
@@ -223,7 +242,9 @@ Use bounded queues where necessary.
 
 # 4. APPLICATION MODULES
 
-The application consists of the following functional modules.
+The application consists of the following functional modules. The status of each
+requirement (done, partial, planned, needs hardware validation) is tracked in
+`docs/FEATURES.md`.
 
 ## 4.1 Input Manager
 
@@ -467,6 +488,8 @@ Requirements:
 
 WebRTC integration is an advanced milestone.
 
+Status: deferred (2026-12-12); to be developed on Windows first.
+
 ## 4.13 Automation
 
 Requirements:
@@ -494,6 +517,10 @@ Requirements:
 
 Virtual camera implementation must use native platform integration where required.
 
+Status: the native virtual camera is deferred and will be developed on Windows first. On
+macOS, Program can already be used as a camera through the NDI output and NDI's own
+virtual camera (NDI Tools).
+
 ## 4.15 AI Production Assistant
 
 AI capabilities:
@@ -515,27 +542,29 @@ AI processing must remain optional and must never block the primary video pipeli
 
 Use SQLite for project and application metadata.
 
-## 5.1 Initial Tables
+## 5.1 Tables
+
+Each project is one SQLite file (`*.flsproj`). Tables as built (details in
+`docs/DATABASE_SCHEMA.md`):
 
 | Table | Description |
 |---|---|
-| projects | Project information |
-| inputs | Input source definitions |
+| projects | Project information, format, transition settings |
+| inputs | Input source definitions (settings as JSON per input type) |
+| input_groups, input_group_members | Groups (tabs) of the Inputs panel |
 | scenes | Scene definitions |
 | scene_items | Scene layers |
-| transitions | Transition configurations |
-| audio_buses | Audio bus definitions |
-| audio_filters | Audio filter settings |
-| stream_profiles | Streaming configurations |
-| recording_profiles | Recording configurations |
-| replay_profiles | Replay configurations |
-| titles | Title templates |
-| macros | Automation macros |
-| shortcuts | Keyboard shortcuts |
-| midi_mappings | MIDI mappings |
-| plugins | Installed plugins |
-| output_profiles | Output settings |
-| device_profiles | Device settings |
+| audio_buses | Audio bus definitions and channel routing |
+| audio_filters | Channel processing settings (gate, EQ, compressor, delay) |
+| stream_profiles | Stream destinations (keys are kept in the OS credential store, never in the file) |
+| recording_profiles | Recording settings |
+| program_layers | Program layers 1–8 kept with the project |
+| ptz_cameras | PTZ cameras (passwords in the OS credential store) |
+
+Planned in 1.0.0 and not built as tables: transitions (stored in `projects`), replay
+profiles (replay settings are input settings), output and device profiles (application
+settings, per machine), titles (text inputs), macros, shortcuts, MIDI mappings and plugins
+(their features are not built yet).
 
 ## 5.2 Database Rules
 
@@ -550,7 +579,9 @@ Use SQLite for project and application metadata.
 
 ## 5.3 Project Configuration
 
-Use JSON for portable project configuration.
+Use JSON for portable project configuration. As built, a project's configuration is
+exported as JSON (`File › Export Configuration`); application settings, which belong to
+the machine, are kept in `settings.json`. The example below is illustrative.
 
 Example:
 
@@ -586,66 +617,36 @@ Example:
 
 # 6. PROJECT DIRECTORY STRUCTURE
 
-Use a modular CMake project.
+Use a modular CMake project. The repository holds one folder per application under
+`apps/`, so that further applications (for example an Android app that sends its screen to
+the desktop application) can join it.
 
 ```text
 fusion-live-studio/
 │
-├── CMakeLists.txt
-├── CMakePresets.json
 ├── CLAUDE.md
 ├── README.md
+├── LICENSE
+├── THIRD_PARTY.md
+├── writing-block.md
 │
 ├── apps/
-│   └── desktop/
+│   └── desktop/                 # the desktop application (CMake project)
 │       ├── CMakeLists.txt
-│       ├── main.cpp
-│       ├── qml/
-│       ├── assets/
-│       └── resources/
+│       ├── CMakePresets.json
+│       ├── app/                 # executable: main.cpp, view models, QML, assets
+│       ├── src/                 # core, storage, application, inputs, switcher, scenes,
+│       │                        # audio, playback, output, streaming, recording, replay, ptz
+│       ├── integrations/        # gstreamer, browser, document, capture, keychain, power, ptz
+│       ├── database/
+│       │   └── migrations/
+│       ├── tests/               # unit and integration tests (GoogleTest)
+│       ├── third_party/
+│       ├── plugins/             # placeholder
+│       ├── ai/                  # placeholder: director, subtitles, vision
+│       └── scripts/             # setup, ci, packaging, endurance
 │
-├── src/
-│   ├── core/
-│   ├── application/
-│   ├── video/
-│   ├── audio/
-│   ├── rendering/
-│   ├── compositing/
-│   ├── streaming/
-│   ├── recording/
-│   ├── replay/
-│   ├── switcher/
-│   ├── scenes/
-│   ├── inputs/
-│   ├── transitions/
-│   ├── automation/
-│   ├── devices/
-│   ├── networking/
-│   └── storage/
-│
-├── integrations/
-│   ├── gstreamer/
-│   ├── ffmpeg/
-│   ├── ndi/
-│   ├── ptz/
-│   ├── midi/
-│   └── capture_cards/
-│
-├── plugins/
-│
-├── ai/
-│   ├── director/
-│   ├── subtitles/
-│   └── vision/
-│
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   └── performance/
-│
-├── database/
-│   ├── migrations/
-│   └── schemas/
+├── website/                     # project website (Vue 3 + Vite, GitHub Pages)
 │
 ├── docs/
 │   ├── PROJECT_OVERVIEW.md
@@ -657,14 +658,20 @@ fusion-live-studio/
 │   ├── CODING_STANDARDS.md
 │   ├── TESTING_STRATEGY.md
 │   ├── BUILD_GUIDE.md
+│   ├── PACKAGING.md
+│   ├── RELEASING.md
+│   ├── WINDOWS_PORT.md
+│   ├── REHEARSAL_CHECKLIST.md
 │   ├── CHANGELOG.md
 │   └── PROGRESS_PLAN.md
 │
-└── scripts/
-    ├── setup/
-    ├── build/
-    └── packaging/
+└── .github/workflows/           # desktop.yml (CI), release.yml, pages.yml
 ```
+
+Planned in 1.0.0 and not created: `src/video`, `rendering`, `compositing`, `transitions`,
+`automation`, `devices`, `networking` (their work is done by `integrations/gstreamer`,
+`switcher` and `scenes`), and `integrations/ffmpeg`, `ndi`, `midi`, `capture_cards` (NDI and
+capture devices go through GStreamer; MIDI is deferred).
 
 The exact directory structure may evolve, but all architectural changes must be documented.
 
@@ -721,6 +728,21 @@ The UI must remain responsive during video processing.
 Development must be milestone-based.
 
 Do not attempt to implement the complete application in one development task.
+
+Status on 2026-12-14 (details in `docs/PROGRESS_PLAN.md`):
+
+| Milestone | Status |
+|---|---|
+| M0 Development environment | Done |
+| M1 Application foundation | Done |
+| M2 Video input engine | Done |
+| M3 Live switcher | Done |
+| M4 Scene and compositing | Done |
+| M5 Audio engine | Done (more microphones need hardware validation) |
+| M6 Streaming and recording | Done |
+| M7 Advanced broadcasting | NDI, PTZ (ONVIF), instant replay, slow motion, ISO recording, advanced audio routing: implemented, partly needing hardware validation. Added on the way: multiple stream destinations, fullscreen output and multiview, browser, text, window capture and document inputs. Virtual camera, remote guest and MIDI controller: deferred, to be developed on Windows first |
+| M8 AI production | Not started |
+| M9 Optimization and release | In progress: endurance tests, macOS package, Windows and Linux CI, first public release 0.1.0 |
 
 ## MILESTONE 0: Development Environment
 
@@ -1008,7 +1030,7 @@ Test:
 Test:
 
 - GStreamer integration.
-- FFmpeg integration.
+- FFmpeg integration (through GStreamer).
 - Camera input.
 - Video playback.
 - Audio capture.
@@ -1059,10 +1081,11 @@ Before implementing any feature:
 3. Read docs/ARCHITECTURE.md.
 4. Read docs/FEATURES.md.
 5. Read docs/DEVELOPMENT_ROADMAP.md.
-6. Review existing source code.
-7. Identify the current milestone.
-8. Identify dependencies.
-9. Prepare an implementation plan.
+6. Read docs/PROGRESS_PLAN.md.
+7. Review existing source code.
+8. Identify the current milestone.
+9. Identify dependencies.
+10. Prepare an implementation plan.
 
 Do not assume that the repository is empty.
 
@@ -1079,6 +1102,8 @@ Do not assume that the repository is empty.
 - Update CHANGELOG.md.
 - Update PROGRESS_PLAN.md.
 - Explain any architectural deviation.
+- Work on a short-lived branch and join `main` through a pull request once CI passes
+  (`docs/RELEASING.md`).
 
 ## 11.3 Implementation Workflow
 
@@ -1105,12 +1130,18 @@ Before adding a dependency:
 - Check maintenance status.
 - Avoid unnecessary dependencies.
 - Document installation requirements.
+- Record purpose, license and platform support in `docs/TECH_STACK.md` and list the
+  dependency in `THIRD_PARTY.md`.
 
 Do not add a dependency simply because it is convenient.
 
 ## 11.5 License and Distribution
 
-The application may eventually be commercially distributed.
+Fusion Live Studio is free software under the GNU General Public License, version 3 or
+later (`LICENSE`). Anyone may use, sell and distribute it under the terms of that license:
+distributed packages must come with their source and with the sources of the GPL and LGPL
+parts they contain (`docs/RELEASING.md`). New components must have a license compatible
+with GPL-3.0-or-later.
 
 Before integrating third-party components:
 
@@ -1142,6 +1173,11 @@ The AI assistant must maintain these documents:
 | CODING_STANDARDS.md | Coding rules |
 | TESTING_STRATEGY.md | Test requirements |
 | BUILD_GUIDE.md | Build instructions |
+| PACKAGING.md | Installers |
+| RELEASING.md | Branches, versions and releases |
+| WINDOWS_PORT.md | Windows status and remaining work |
+| REHEARSAL_CHECKLIST.md | Checks with real hardware before a show |
+| THIRD_PARTY.md | Third-party software and licenses |
 | CHANGELOG.md | Changes |
 | PROGRESS_PLAN.md | Development progress |
 
@@ -1171,6 +1207,9 @@ If hardware testing is not available, mark the feature as requiring hardware val
 ---
 
 # 14. FIRST DEVELOPMENT TASK
+
+Status: completed (Milestones 0 and 1 are done); kept as a record of how the project
+started.
 
 Claude Code must begin with Milestone 0 and Milestone 1.
 

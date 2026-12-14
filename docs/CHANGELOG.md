@@ -4,6 +4,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+- `writing-block.md` (master specification) version 1.1.0: in English throughout; records
+  the project's status and milestones, the repository layout, FFmpeg used only through
+  GStreamer, the database tables as built and the GPL-3.0-or-later license.
+
 ## [0.1.0] - 2026-12-14
 
 First public release, a **pre-release**: the application is used in rehearsals, not yet
