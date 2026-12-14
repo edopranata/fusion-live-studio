@@ -29,5 +29,11 @@ if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 # No display on CI: render offscreen.
 $env:QT_QPA_PLATFORM = "offscreen"
+# The CI virtual machine has no GPU: Chromium (Qt WebEngine) cannot create its GPU context
+# there and draws web pages without transparency. SwiftShader, Chromium's software GPU,
+# keeps it. A PC with a graphics card does not need this.
+if (-not $env:QTWEBENGINE_CHROMIUM_FLAGS) {
+    $env:QTWEBENGINE_CHROMIUM_FLAGS = "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader"
+}
 ctest --preset debug
 if ($LASTEXITCODE -ne 0) { throw "tests failed" }

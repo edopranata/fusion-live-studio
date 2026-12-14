@@ -51,7 +51,12 @@ try {
     Step "Application folder"
     if (Test-Path "$Out\work") { Remove-Item -Recurse -Force "$Out\work" }
     New-Item -ItemType Directory -Force $Stage | Out-Null
-    Copy-Item "$Root\build\release\app\FusionLiveStudio.exe" $Stage
+    # Where the executable lands depends on the generator and Qt's project setup: look for it.
+    $exe = Get-ChildItem -Recurse "$Root\build\release" -Filter "FusionLiveStudio.exe" |
+        Where-Object { $_.FullName -notmatch "\\_deps\\" } | Select-Object -First 1
+    if (-not $exe) { throw "FusionLiveStudio.exe not found under build\release" }
+    Write-Host $exe.FullName
+    Copy-Item $exe.FullName $Stage
 
     Step "Qt (windeployqt)"
     # The second folder names the QML modules that C++ code loads (Qt WebEngine for web pages).
