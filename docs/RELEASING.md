@@ -55,8 +55,8 @@ check read it from there).
    - GitHub's own source archives of the tag (Fusion's source, GPL).
 
    0.x versions and labelled versions are marked as pre-releases.
-4. Check the release page, download the disk image and open it on a Mac (right-click ›
-   Open the first time).
+4. Check the release page, download the disk image and open it on a Mac (the first start
+   needs System Settings › Privacy & Security › *Open Anyway*, see the README).
 
 The package is built on GitHub's macOS runner, so it runs on the macOS version of that
 runner and newer (a package built on the development Mac needs that Mac's macOS version;

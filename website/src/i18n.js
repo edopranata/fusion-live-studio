@@ -86,7 +86,7 @@ const messages = {
       title: 'Download',
       lead: 'Packages are published on the Releases page of the repository.',
       button: 'Latest release',
-      firstOpen: 'First start on macOS: the package is not notarized yet. Right-click the application and choose Open.',
+      firstOpen: 'First start on macOS: the package is not notarized yet, so macOS says it could not verify it. Click Done, then open System Settings › Privacy & Security and click Open Anyway.',
       ndi: 'NDI needs the free NDI runtime from ndi.video.',
     },
     source: {
@@ -184,7 +184,7 @@ const messages = {
       title: 'Unduh',
       lead: 'Paket diterbitkan di halaman Releases repository.',
       button: 'Rilis terbaru',
-      firstOpen: 'Pertama kali dibuka di macOS: paket belum dinotarisasi. Klik kanan aplikasinya lalu pilih Open.',
+      firstOpen: 'Pertama kali dibuka di macOS: paket belum dinotarisasi, jadi macOS menyatakan tidak bisa memverifikasinya. Klik Done, lalu buka System Settings › Privacy & Security dan klik Open Anyway.',
       ndi: 'NDI membutuhkan NDI runtime gratis dari ndi.video.',
     },
     source: {

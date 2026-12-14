@@ -28,9 +28,18 @@ Built with C++20, Qt 6 / QML, GStreamer and FFmpeg.
 
 ## Download
 
-Packages are on the [Releases](../../releases) page. macOS: Apple Silicon; the package is
-signed ad hoc, so open it the first time with right-click › Open. See
-[docs/PACKAGING.md](docs/PACKAGING.md).
+Packages are on the [Releases](../../releases) page. macOS: Apple Silicon, macOS 26 or
+newer; copy the application from the disk image to *Applications*.
+
+The package is not notarized by Apple yet, so macOS blocks its first start ("Apple could
+not verify …"). Do not move it to the Trash; allow it once:
+
+1. Open the application once; macOS says it was "Not Opened": click **Done**.
+2. Open **System Settings › Privacy & Security**, scroll to *Security* and click
+   **Open Anyway** next to "Fusion Live Studio" (shown for about an hour after the try).
+3. Confirm with **Open Anyway** and your password. Later starts open normally.
+
+See [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ## Build from source
 
