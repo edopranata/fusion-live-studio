@@ -1,0 +1,149 @@
+#pragma once
+
+#include "core/result.h"
+
+#include <QDateTime>
+#include <QString>
+#include <QStringList>
+
+namespace fusion::core {
+
+struct AppSettingsData {
+    QStringList recentProjects;
+    QString lastProjectDirectory;
+    int defaultVideoWidth = 1920;
+    int defaultVideoHeight = 1080;
+    int defaultFrameRate = 30;
+    // Audio monitoring (headphones/speakers) of this machine; on by default (user choice,
+    // 2026-12-11), to the system default output.
+    bool monitorEnabled = true;
+    QString monitorDeviceId; // empty: system default output
+    double monitorVolume = 1.0;
+    // Bus heard on the monitor: "master", "bus_a" or "bus_b" (Milestone 7c).
+    QString monitorSource = QStringLiteral("master");
+    // Display output (Milestone 7b): the screen chosen last (QScreen name), what it shows
+    // ("program" or "multiview") and the multiview layout ("standard" or "grid"). The
+    // output is never opened automatically at start.
+    QString displayScreen;
+    QString displayContent = QStringLiteral("program");
+    QString multiviewLayout = QStringLiteral("standard");
+    // Keep the display awake (no screensaver, display sleep or idle system sleep) while
+    // the application runs; on by default (user request, 2026-12-11).
+    bool keepDisplayAwake = true;
+    // The fullscreen output stays above the windows of other applications.
+    bool outputOnTop = true;
+    // The main window at start: "windowed", "maximized" or "fullscreen" (default: user
+    // request, 2026-12-12).
+    QString windowMode = QStringLiteral("fullscreen");
+    // Open the most recent project at start.
+    bool openLastProject = false;
+    // Size of the main window's interface in percent (user request, 2026-12-14): 80, 90,
+    // 100, 110, 125 or 150. Changes at once; pictures sent out are not affected.
+    int uiScale = 100;
+    // Folder of recordings, ISO files, MP4 copies and snapshots (user request, 2026-12-14);
+    // empty: defaultOutputFolder(). A project's own recording folder (Output Settings) wins.
+    QString outputFolder;
+    // Countdown in the header to this time (the start of the show; user request,
+    // 2026-12-14). Invalid: no countdown. Kept, so it survives a restart.
+    QDateTime countdownTarget;
+    // A recovery copy of unsaved project changes, written every autosaveSeconds and offered
+    // after a crash (user request, 2026-12-14). Seconds: 15, 30, 60, 120 or 300.
+    bool autosave = true;
+    int autosaveSeconds = 30;
+    // Keys of CUT and AUTO (user request, 2026-12-14): "plain" (Enter, Space), "shift"
+    // (Shift+Enter, Shift+Space: a key pressed by mistake changes nothing on air) or
+    // "off" (the buttons only). Keys 1–9 (Preview) work in every case.
+    QString switcherKeys = QStringLiteral("plain");
+    // Pictures a second of the Inputs panel's tiles: 15, 5 or 1 (user request,
+    // 2026-12-14: less work with many inputs). Monitors and outputs are not affected.
+    int tileFps = 15;
+    // Pre-flight check when STREAM is pressed (user request, 2026-12-14): problems and
+    // warnings are shown before going live; with none the stream starts at once.
+    bool preflightOnStream = true;
+    // Loudness the master aims at, in LUFS (user request, 2026-12-14): −14 (YouTube,
+    // Facebook and most streaming platforms), −16 (podcasts) or −23 (EBU R128 broadcast).
+    int loudnessTarget = -14;
+    // What converts PowerPoint files of document inputs (Milestone 7l): "builtin" or "powerpoint".
+    QString slideConverter = QStringLiteral("builtin");
+    // Free fonts that presentations need are downloaded from Google Fonts (user choice, 2026-12-12).
+    bool downloadFonts = true;
+    // Pan / tilt control of the PTZ Controller: "buttons" (eight arrows) or "joystick"
+    // (user request, 2026-12-14).
+    QString ptzPadStyle = QStringLiteral("buttons");
+    // NDI output (Milestone 7d): source name on the network ("MACHINE (name)"). The output
+    // is never started automatically.
+    QString ndiOutputName = QStringLiteral("Fusion Live Studio");
+
+    bool operator==(const AppSettingsData&) const = default;
+};
+
+// Application-wide settings persisted as JSON. Not thread-safe: use from the UI thread.
+class AppSettings {
+public:
+    static constexpr int kFormatVersion = 1;
+    static constexpr int kMaxRecentProjects = 10;
+
+    explicit AppSettings(QString filePath);
+
+    // Default location: <AppConfigLocation>/settings.json.
+    [[nodiscard]] static QString defaultFilePath();
+    // <Movies>/Fusion Live Studio.
+    [[nodiscard]] static QString defaultOutputFolder();
+    // The chosen output folder, or the default one.
+    [[nodiscard]] QString effectiveOutputFolder() const;
+
+    // Loads settings. A missing file is not an error (defaults are used).
+    // On a corrupt file, defaults are used and an error is returned.
+    Result<void> load();
+    // Writes settings atomically.
+    Result<void> save() const;
+
+    [[nodiscard]] const AppSettingsData& data() const { return m_data; }
+    [[nodiscard]] const QString& filePath() const { return m_filePath; }
+
+    // Moves (or inserts) the path to the front of the recent list.
+    void addRecentProject(const QString& filePath);
+    void removeRecentProject(const QString& filePath);
+    void setLastProjectDirectory(const QString& directory);
+    void setDefaultVideoFormat(int width, int height, int frameRate);
+    // Volume is clamped to 0–1.
+    void setMonitor(bool enabled, const QString& deviceId, double volume);
+    // Unknown names fall back to "master".
+    void setMonitorSource(const QString& source);
+    // Unknown content or layout names fall back to the defaults.
+    void setDisplayOutput(const QString& screen, const QString& content, const QString& layout);
+    void setKeepDisplayAwake(bool keepAwake) { m_data.keepDisplayAwake = keepAwake; }
+    void setOutputOnTop(bool onTop) { m_data.outputOnTop = onTop; }
+    // Unknown names fall back to "fullscreen".
+    void setWindowMode(const QString& mode);
+    void setOpenLastProject(bool open) { m_data.openLastProject = open; }
+    // Other values fall back to 100.
+    void setUiScale(int percent);
+    // Empty, or the default folder itself: the default.
+    void setOutputFolder(const QString& folder);
+    // An invalid time clears the countdown.
+    void setCountdownTarget(const QDateTime& target) { m_data.countdownTarget = target; }
+    void setAutosave(bool enabled) { m_data.autosave = enabled; }
+    // Other values fall back to 30.
+    void setAutosaveSeconds(int seconds);
+    // Unknown names fall back to "plain".
+    void setSwitcherKeys(const QString& keys);
+    // Other values fall back to 15.
+    void setTileFps(int fps);
+    void setPreflightOnStream(bool enabled) { m_data.preflightOnStream = enabled; }
+    // Other values fall back to −14.
+    void setLoudnessTarget(int lufs);
+    // Unknown names fall back to "builtin".
+    void setSlideConverter(const QString& converter);
+    void setDownloadFonts(bool download) { m_data.downloadFonts = download; }
+    // Unknown styles fall back to "buttons".
+    void setPtzPadStyle(const QString& style);
+    // An empty name falls back to the default.
+    void setNdiOutputName(const QString& name);
+
+private:
+    QString m_filePath;
+    AppSettingsData m_data;
+};
+
+} // namespace fusion::core

@@ -1,0 +1,163 @@
+find_package(GTest CONFIG QUIET)
+if(NOT GTest_FOUND)
+    message(STATUS "GoogleTest not found on the system; fetching v1.17.0")
+    include(FetchContent)
+    FetchContent_Declare(googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    # Static, like an installed GoogleTest: a gtest.dll in another folder than the test
+    # executables would keep them from starting on Windows.
+    set(BUILD_SHARED_LIBS OFF)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+endif()
+
+find_package(Qt6 REQUIRED COMPONENTS Test Network)
+include(GoogleTest)
+
+add_executable(fusion_unit_tests
+    unit/test_main.cpp
+    unit/core/test_result.cpp
+    unit/core/test_logging.cpp
+    unit/core/test_app_settings.cpp
+    unit/core/test_resource_monitor.cpp
+    unit/core/test_shutdown_watchdog.cpp
+    unit/core/test_health_report.cpp
+    unit/core/test_preflight.cpp
+    unit/core/test_countdown.cpp
+    unit/core/test_folder_usage.cpp
+    unit/storage/test_database.cpp
+    unit/storage/test_migrations.cpp
+    unit/application/test_project.cpp
+    unit/application/test_project_serializer.cpp
+    unit/application/test_project_manager.cpp
+    unit/application/test_project_recovery.cpp
+    unit/application/test_input_groups.cpp
+    unit/application/test_program_layers.cpp
+    unit/application/test_inputs_persistence.cpp
+    unit/application/test_transition_settings.cpp
+    unit/application/test_scenes.cpp
+    unit/application/test_audio_settings.cpp
+    unit/inputs/test_input_manager.cpp
+    unit/inputs/test_page_keys.cpp
+    unit/switcher/test_switcher.cpp
+    unit/scenes/test_scene_manager.cpp
+    unit/audio/test_audio_mixer.cpp
+    unit/audio/test_channel_dsp.cpp
+    unit/audio/test_stream_mixer.cpp
+    unit/audio/test_drift_compensator.cpp
+    unit/audio/test_aac_rtp_timestamps.cpp
+    unit/audio/test_loudness_meter.cpp
+    unit/playback/test_playback_director.cpp
+    unit/application/test_output_settings.cpp
+    unit/output/fake_output_sink.h
+    unit/output/test_timestamp_mapper.cpp
+    unit/output/test_drop_monitor.cpp
+    unit/streaming/test_streaming_manager.cpp
+    unit/streaming/test_ndi_output.cpp
+    unit/recording/test_recording_manager.cpp
+    unit/replay/test_replay_manager.cpp
+    unit/application/test_ptz_cameras.cpp
+    unit/application/test_text_input.cpp
+    unit/application/test_picture_placement.cpp
+    unit/ptz/test_ptz_manager.cpp
+    unit/ptz/test_onvif.cpp)
+
+target_link_libraries(fusion_unit_tests PRIVATE
+    fusion_ptz_onvif
+    fusion_ptz
+    fusion_streaming
+    fusion_recording
+    fusion_replay
+    fusion_output
+    fusion_audio
+    fusion_playback
+    fusion_scenes
+    fusion_switcher
+    fusion_inputs
+    fusion_application
+    fusion_storage
+    fusion_core
+    GTest::gtest
+    Qt6::Core
+    Qt6::Sql
+    Qt6::Network
+    Qt6::Test)
+fusion_set_warnings(fusion_unit_tests)
+
+gtest_discover_tests(fusion_unit_tests DISCOVERY_MODE PRE_TEST)
+
+# Integration tests: real GStreamer pipelines. Camera tests are skipped unless
+# FUSION_TEST_CAMERA=1 (hardware validation).
+add_executable(fusion_integration_tests
+    integration/test_main.cpp
+    integration/test_gstreamer_inputs.cpp
+    integration/test_program_output.cpp
+    integration/test_scene_source.cpp
+    integration/test_audio_engine.cpp
+    integration/test_output_sink.cpp
+    integration/test_sample_hub.cpp
+    integration/test_bgra_to_nv12.cpp
+    integration/test_picture_style.cpp
+    integration/test_overlay_picture.cpp
+    integration/test_ndi.cpp
+    integration/test_ip_camera.cpp
+    integration/test_window_input.cpp
+    integration/test_performance.cpp)
+target_link_libraries(fusion_integration_tests PRIVATE
+    fusion_gstreamer
+    fusion_audio
+    fusion_playback
+    fusion_scenes
+    fusion_switcher
+    fusion_inputs
+    fusion_application
+    GTest::gtest
+    Qt6::Gui
+    Qt6::Multimedia
+    Qt6::Network
+    Qt6::Test)
+fusion_set_warnings(fusion_integration_tests)
+if(FUSION_HAS_WEBENGINE)
+    target_sources(fusion_integration_tests PRIVATE
+        integration/test_browser_input.cpp
+        integration/test_text_input.cpp)
+    target_link_libraries(fusion_integration_tests PRIVATE fusion_browser)
+    target_compile_definitions(fusion_integration_tests PRIVATE FUSION_HAS_WEBENGINE=1)
+endif()
+if(FUSION_HAS_PDF)
+    target_sources(fusion_integration_tests PRIVATE integration/test_document_input.cpp)
+    target_link_libraries(fusion_integration_tests PRIVATE fusion_document Qt6::Pdf)
+    target_compile_definitions(fusion_integration_tests PRIVATE FUSION_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+endif()
+# Optional, tests only: an RTSP server on localhost for the IP camera input test (LGPL,
+# part of GStreamer; libgstrtspserver-1.0-dev on Ubuntu). Without it that test is skipped.
+pkg_check_modules(GST_RTSP_SERVER QUIET IMPORTED_TARGET gstreamer-rtsp-server-1.0)
+if(GST_RTSP_SERVER_FOUND)
+    target_link_libraries(fusion_integration_tests PRIVATE PkgConfig::GST_RTSP_SERVER)
+    target_compile_definitions(fusion_integration_tests PRIVATE FUSION_HAS_RTSP_SERVER=1)
+endif()
+gtest_discover_tests(fusion_integration_tests
+    DISCOVERY_MODE PRE_TEST
+    PROPERTIES LABELS integration TIMEOUT 60)
+
+# The offscreen platform renders web pages in software. The "minimal" platform shows no
+# window either but uses the real graphics path (Metal), where the bugs were.
+if(FUSION_HAS_WEBENGINE AND APPLE)
+    add_test(NAME browser_metal_tests
+        COMMAND fusion_integration_tests --gtest_filter=BrowserInputTest.*:TextInputTest.*)
+    set_tests_properties(browser_metal_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=metal"
+        FAIL_REGULAR_EXPRESSION "FAILED;null texture;SKIA: Failed;Leaking graphics"
+        LABELS integration TIMEOUT 120)
+endif()
+
+# Smoke test: the application starts, the QML main window loads without errors and
+# can be rendered. Uses the offscreen platform so it also runs on headless CI.
+add_test(NAME desktop_smoke_test
+    COMMAND fusion_live_studio --screenshot "${CMAKE_CURRENT_BINARY_DIR}/smoke_test.png")
+set_tests_properties(desktop_smoke_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    # Any QML warning (binding errors, unknown types, ...) or critical log fails the test.
+    FAIL_REGULAR_EXPRESSION "qrc:/;ReferenceError;TypeError;is not a type;\\[critical\\];\\[fatal\\]"
+    TIMEOUT 60)

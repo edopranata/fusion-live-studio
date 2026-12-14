@@ -1,0 +1,96 @@
+#pragma once
+
+#include "audio/loudness_meter.h"
+#include "audio/mix_state.h"
+
+#include <QHash>
+#include <QObject>
+#include <QString>
+#include <QUuid>
+
+#include <array>
+#include <limits>
+
+namespace fusion::audio {
+
+enum class AudioStatus { Stopped, Starting, Running, Error };
+
+[[nodiscard]] QString audioStatusName(AudioStatus status);
+
+// Level of a stereo signal in dBFS (−∞ for silence), measured over the last interval.
+struct Level {
+    static constexpr double kSilence = -std::numeric_limits<double>::infinity();
+    std::array<double, 2> peak{kSilence, kSilence};
+    std::array<double, 2> rms{kSilence, kSilence};
+};
+
+// Post-fader levels of the channels (by input id) and of the buses (after their fader
+// and limiter).
+struct AudioLevels {
+    QHash<QUuid, Level> channels;
+    Level master;
+    Level busA;
+    Level busB;
+
+    [[nodiscard]] const Level& bus(application::AudioBus which) const
+    {
+        switch (which) {
+        case application::AudioBus::A: return busA;
+        case application::AudioBus::B: return busB;
+        case application::AudioBus::Master: break;
+        }
+        return master;
+    }
+};
+
+// Where and how loud the monitor mix is heard (headphones/speakers). A machine setting,
+// not part of the project.
+struct MonitorSettings {
+    bool enabled = false;
+    QString deviceId; // empty: system default output
+    double volume = 1.0;
+    // Bus heard on the monitor (Milestone 7c).
+    application::AudioBus source = application::AudioBus::Master;
+
+    bool operator==(const MonitorSettings&) const = default;
+};
+
+// Mixes input audio into the master bus (and the monitor). Implemented by the media
+// integration; tests use fakes. Use from the UI thread; implementations do their real-time
+// work on their own threads and must never block it on the UI thread.
+class AudioEngine : public QObject {
+    Q_OBJECT
+
+public:
+    explicit AudioEngine(QObject* parent = nullptr) : QObject(parent) {}
+
+    // Starts mixing at the sample rate (silence until channels are set). Must not block.
+    virtual void start(int sampleRate) = 0;
+    virtual void stop() = 0;
+    virtual void stopBlocking() { stop(); }
+    // Channels, gains and AFV. Gain changes apply at once; a changed channel set may rebuild.
+    virtual void setState(const MixState& state) = 0;
+    virtual void setMonitor(const MonitorSettings& monitor) = 0;
+    // Newest measured levels. Safe to call often (meters poll it).
+    [[nodiscard]] virtual AudioLevels levels() const = 0;
+    // Loudness of the master (EBU R128), measured on what the encoders get. Engines that
+    // do not measure it report silence.
+    [[nodiscard]] virtual Loudness masterLoudness() const { return {}; }
+    // Starts the master's integrated loudness again (a new show or stream).
+    virtual void resetLoudness() {}
+
+    [[nodiscard]] AudioStatus status() const { return m_status; }
+    [[nodiscard]] const QString& statusMessage() const { return m_statusMessage; }
+
+signals:
+    void statusChanged();
+
+protected:
+    void setStatus(AudioStatus status, const QString& message = {});
+
+private:
+    AudioStatus m_status = AudioStatus::Stopped;
+    QString m_statusMessage;
+};
+
+} // namespace fusion::audio

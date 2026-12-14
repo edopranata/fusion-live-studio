@@ -1,0 +1,22 @@
+# Build output (the desktop app builds in apps/desktop/build; /build/ is the old place)
+/apps/desktop/build/
+/build/
+/out/
+CMakeUserPresets.json
+compile_commands.json
+
+# Qt / IDE
+*.user
+*.autosave
+.qtc_clangd/
+.cache/
+.idea/
+.DS_Store
+
+# Local project files created while testing
+*.flsproj
+*.flsproj-journal
+
+# Packages (apps/desktop/scripts/packaging; /dist/ is the old place)
+/apps/desktop/dist/
+/dist/

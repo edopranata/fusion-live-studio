@@ -1,0 +1,54 @@
+name: Desktop release
+
+# Pushing a tag desktop-v<version> (e.g. desktop-v0.1.0, desktop-v0.2.0-beta.1) builds the macOS package and
+# publishes a GitHub release with it, the version's notes from docs/CHANGELOG.md and the
+# sources of the bundled third-party parts. Steps: docs/RELEASING.md.
+on:
+  push:
+    tags: ['desktop-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    name: macOS package and release
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches the project version
+        run: |
+          tag="${GITHUB_REF_NAME#desktop-v}"
+          project="$(sed -n 's/^ *VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
+          # A pre-release tag (0.2.0-beta.1) belongs to project version 0.2.0.
+          if [[ "${tag%%-*}" != "$project" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match VERSION $project in CMakeLists.txt"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: brew install cmake ninja pkg-config qt gstreamer googletest qtkeychain
+
+      - name: Release notes
+        run: python3 scripts/packaging/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+
+      - name: Package
+        run: scripts/packaging/macos/package.sh
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 0.x versions and labelled ones (-alpha, -beta, -rc) are marked as pre-releases.
+          flags=()
+          version="${GITHUB_REF_NAME#desktop-v}"
+          if [[ "$version" == 0.* || "$version" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/*.dmg \
+            --title "Fusion Live Studio ${GITHUB_REF_NAME#desktop-v}" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

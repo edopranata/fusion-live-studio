@@ -1,0 +1,487 @@
+#include "gstreamer/device_monitor.h"
+
+#include "core/logging.h"
+#include "gstreamer/gst_ndi.h"
+#include "gstreamer/gst_runtime.h"
+#include "gstreamer/gst_utils.h"
+
+#include <QMetaObject>
+#include <QThreadPool>
+#include <QTimer>
+
+#include <gst/gst.h>
+
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+
+namespace fusion::media {
+
+namespace {
+
+// Property keys that carry a stable device id, per platform/provider.
+constexpr const char* kIdProperties[] = {
+    "avf.unique_id",           // macOS AVFoundation (cameras)
+    "unique-id",               // macOS Core Audio (osxaudio)
+    "node.name",               // Linux PipeWire
+    "device.name",             // Linux PulseAudio / ALSA
+    "api.v4l2.path",           // Linux V4L2
+    "device.path",             // Linux / Windows
+    "device.strmif.device-path", // Windows DirectShow (legacy)
+};
+
+QString deviceId(GstDevice* device)
+{
+    GstStructure* properties = gst_device_get_properties(device);
+    QString id;
+    if (properties) {
+        for (const char* key : kIdProperties) {
+            if (const gchar* value = gst_structure_get_string(properties, key)) {
+                id = QString::fromUtf8(value);
+                break;
+            }
+        }
+        gst_structure_free(properties);
+    }
+    if (id.isEmpty()) {
+        gchar* name = gst_device_get_display_name(device);
+        id = QString::fromUtf8(name);
+        g_free(name);
+    }
+    return id;
+}
+
+MediaDevice describe(GstDevice* device)
+{
+    gchar* name = gst_device_get_display_name(device);
+    MediaDevice info{deviceId(device), QString::fromUtf8(name)};
+    g_free(name);
+    return info;
+}
+
+// Providers that never report a device plugged in or out (GStreamer 1.28 on macOS: they
+// list the devices once). They are asked again from time to time; a provider asked
+// directly lists the devices present at that moment.
+constexpr const char* kPolledProviders[] = {"avfdeviceprovider", "osxaudiodeviceprovider"};
+// Properties of the ids these providers give their devices.
+constexpr const char* kPolledIdProperties[] = {"avf.unique_id", "unique-id"};
+constexpr int kCameraPollMs = 2000;
+constexpr int kAudioPollMs = 5000; // listing audio devices takes about 0.1 s
+
+bool fromPolledProvider(GstDevice* device)
+{
+    GstStructure* properties = gst_device_get_properties(device);
+    if (!properties) {
+        return false;
+    }
+    const bool polled = std::any_of(std::begin(kPolledIdProperties), std::end(kPolledIdProperties),
+                                    [&](const char* key) { return gst_structure_has_field(properties, key); });
+    gst_structure_free(properties);
+    return polled;
+}
+
+const char* deviceClassOf(DeviceMonitor::Kind kind)
+{
+    switch (kind) {
+    case DeviceMonitor::Kind::Camera:
+        return "Video/Source";
+    case DeviceMonitor::Kind::AudioInput:
+        return "Audio/Source";
+    case DeviceMonitor::Kind::AudioOutput:
+        return "Audio/Sink";
+    case DeviceMonitor::Kind::NdiSource:
+        break;
+    }
+    return "Video/Source";
+}
+
+const char* kindLabel(DeviceMonitor::Kind kind)
+{
+    switch (kind) {
+    case DeviceMonitor::Kind::Camera:
+        return "Camera";
+    case DeviceMonitor::Kind::AudioInput:
+        return "Audio input";
+    case DeviceMonitor::Kind::AudioOutput:
+        return "Audio output";
+    case DeviceMonitor::Kind::NdiSource:
+        return "NDI source";
+    }
+    return "Device";
+}
+
+} // namespace
+
+// Shared with GStreamer threads; owner is cleared under the mutex on destruction.
+struct DeviceMonitor::Bridge {
+    std::mutex mutex;
+    DeviceMonitor* owner = nullptr;
+    // Serializes listing the monitor's devices with restarting it (see poll()).
+    std::mutex probeMutex;
+    std::atomic<bool> polling{false};
+    // What the polled providers listed last time (only used by poll tasks, one at a time).
+    QStringList lastPresent;
+    bool polledOnce = false;
+
+    void notifyOwner()
+    {
+        std::lock_guard lock(mutex);
+        if (owner) {
+            QMetaObject::invokeMethod(owner, &DeviceMonitor::refresh, Qt::QueuedConnection);
+        }
+    }
+};
+
+DeviceMonitor::DeviceMonitor(Kind kind, QObject* parent)
+    : QObject(parent), m_kind(kind), m_bridge(std::make_shared<Bridge>())
+{
+    m_bridge->owner = this;
+}
+
+DeviceMonitor::~DeviceMonitor()
+{
+    {
+        std::lock_guard lock(m_bridge->mutex);
+        m_bridge->owner = nullptr;
+    }
+    if (m_monitor) {
+        std::lock_guard probeLock(m_bridge->probeMutex); // not while a poll restarts it
+        gst_device_monitor_stop(m_monitor);
+        gst_object_unref(m_monitor);
+    }
+    if (m_provider) {
+        gst_device_provider_stop(m_provider);
+        gst_object_unref(m_provider);
+    }
+    for (Entry& entry : m_entries) {
+        gst_object_unref(entry.device);
+    }
+}
+
+core::Result<void> DeviceMonitor::start()
+{
+    if (isStarted()) {
+        return {};
+    }
+    if (auto initialized = initializeGStreamer(); !initialized) {
+        return initialized;
+    }
+    if (m_kind == Kind::NdiSource) {
+        return startNdi();
+    }
+
+    m_monitor = gst_device_monitor_new();
+    const bool video = m_kind == Kind::Camera;
+    GstCaps* caps = gst_caps_new_empty_simple(video ? "video/x-raw" : "audio/x-raw");
+    gst_device_monitor_add_filter(m_monitor, deviceClassOf(m_kind), caps);
+    gst_caps_unref(caps);
+
+    GstBus* bus = gst_device_monitor_get_bus(m_monitor);
+    gst_bus_set_sync_handler(
+        bus,
+        [](GstBus*, GstMessage* message, gpointer data) -> GstBusSyncReply {
+            const GstMessageType type = GST_MESSAGE_TYPE(message);
+            if (type == GST_MESSAGE_DEVICE_ADDED || type == GST_MESSAGE_DEVICE_REMOVED ||
+                type == GST_MESSAGE_DEVICE_CHANGED) {
+                (*static_cast<std::shared_ptr<Bridge>*>(data))->notifyOwner();
+            }
+            return dropBusMessage(message);
+        },
+        new std::shared_ptr<Bridge>(m_bridge),
+        [](gpointer data) { delete static_cast<std::shared_ptr<Bridge>*>(data); });
+    gst_object_unref(bus);
+
+    // Probing can take a noticeable time (and may wait for OS permission), so it never
+    // runs on the UI thread.
+    GstDeviceMonitor* monitor = GST_DEVICE_MONITOR(gst_object_ref(m_monitor));
+    std::shared_ptr<Bridge> bridge = m_bridge;
+    const char* label = kindLabel(m_kind);
+    QThreadPool::globalInstance()->start([monitor, bridge, label]() {
+        {
+            std::lock_guard probeLock(bridge->probeMutex);
+            if (!gst_device_monitor_start(monitor)) {
+                qCWarning(lcMedia) << label << "device monitor could not start; no devices will be listed";
+            }
+        }
+        gst_object_unref(monitor);
+        bridge->notifyOwner();
+    });
+    auto* timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, [this] { poll(); });
+    timer->start(video ? kCameraPollMs : kAudioPollMs);
+    return {};
+}
+
+void DeviceMonitor::rescan()
+{
+    if (m_kind == Kind::NdiSource) {
+        refresh();
+        return;
+    }
+    poll(true);
+}
+
+void DeviceMonitor::poll(bool force)
+{
+    if (!m_monitor || m_bridge->polling.exchange(true)) {
+        return;
+    }
+    GstDeviceMonitor* monitor = GST_DEVICE_MONITOR(gst_object_ref(m_monitor));
+    std::shared_ptr<Bridge> bridge = m_bridge;
+    const char* deviceClass = deviceClassOf(m_kind);
+    const char* label = kindLabel(m_kind);
+    QThreadPool::globalInstance()->start([monitor, bridge, deviceClass, label, force]() {
+        // The devices of the polled providers now, and as the monitor lists them.
+        QStringList present;
+        gchar** providers = gst_device_monitor_get_providers(monitor);
+        for (gchar** name = providers; name && *name; ++name) {
+            if (std::none_of(std::begin(kPolledProviders), std::end(kPolledProviders),
+                             [&](const char* polled) { return g_strcmp0(*name, polled) == 0; })) {
+                continue;
+            }
+            GstDeviceProvider* provider = gst_device_provider_factory_get_by_name(*name);
+            GList* list = provider ? gst_device_provider_get_devices(provider) : nullptr;
+            for (GList* item = list; item; item = item->next) {
+                auto* device = GST_DEVICE(item->data);
+                if (gst_device_has_classes(device, deviceClass)) {
+                    present.append(deviceId(device));
+                }
+            }
+            g_list_free_full(list, gst_object_unref);
+            if (provider) {
+                gst_object_unref(provider);
+            }
+        }
+        const bool anyPolled = providers && *providers;
+        g_strfreev(providers);
+
+        bool changed = false;
+        if (anyPolled) {
+            std::lock_guard probeLock(bridge->probeMutex);
+            QStringList listed;
+            GList* list = gst_device_monitor_get_devices(monitor);
+            for (GList* item = list; item; item = item->next) {
+                if (fromPolledProvider(GST_DEVICE(item->data))) {
+                    listed.append(deviceId(GST_DEVICE(item->data)));
+                }
+            }
+            g_list_free_full(list, gst_object_unref);
+            present.sort();
+            listed.sort();
+            bool alive = false;
+            {
+                std::lock_guard lock(bridge->mutex);
+                alive = bridge->owner != nullptr;
+            }
+            // Only after a change of the providers' own list: a device the monitor filters
+            // out would otherwise restart it on every poll.
+            const bool news = !bridge->polledOnce || present != bridge->lastPresent;
+            bridge->lastPresent = present;
+            bridge->polledOnce = true;
+            changed = alive && (force || (news && present != listed));
+            if (changed) {
+                // The monitor keeps its first list: started again, it lists them anew.
+                qCInfo(lcMedia) << label << "devices plugged in or out; listing them again";
+                gst_device_monitor_stop(monitor);
+                gst_device_monitor_start(monitor);
+            }
+        }
+        gst_object_unref(monitor);
+        bridge->polling = false;
+        if (changed || force) {
+            bridge->notifyOwner();
+        }
+    });
+}
+
+QList<MediaDevice> DeviceMonitor::devices() const
+{
+    QList<MediaDevice> result;
+    for (const Entry& entry : m_entries) {
+        result.append(entry.info);
+    }
+    return result;
+}
+
+std::optional<MediaDevice> DeviceMonitor::find(const QString& id, const QString& name) const
+{
+    for (const Entry& entry : m_entries) {
+        if (!id.isEmpty() && entry.info.id == id) {
+            return entry.info;
+        }
+    }
+    for (const Entry& entry : m_entries) {
+        if (!name.isEmpty() && entry.info.displayName == name) {
+            return entry.info;
+        }
+    }
+    return std::nullopt;
+}
+
+GstDevice* DeviceMonitor::findDevice(const MediaDevice& device) const
+{
+    for (const Entry& entry : m_entries) {
+        if (entry.info == device) {
+            return entry.device;
+        }
+    }
+    return nullptr;
+}
+
+GstDevice* DeviceMonitor::currentDevice(const MediaDevice& device) const
+{
+    GstDevice* listed = findDevice(device);
+    if (!listed) {
+        return nullptr;
+    }
+    // A listed device of a polled provider can be out of date: its element opens the
+    // device by its place in the provider's list (avfvideosrc device-index), and that place
+    // changes when a device is plugged in or out between two polls (another camera would
+    // open). Its capabilities change with the signal of a capture device. The provider asked
+    // now gives the device as it is.
+    if (fromPolledProvider(listed)) {
+        for (const char* providerName : kPolledProviders) {
+            GstDeviceProvider* provider = gst_device_provider_factory_get_by_name(providerName);
+            if (!provider) {
+                continue;
+            }
+            GstDevice* found = nullptr;
+            GList* list = gst_device_provider_get_devices(provider);
+            for (GList* item = list; item && !found; item = item->next) {
+                auto* candidate = GST_DEVICE(item->data);
+                if (gst_device_has_classes(candidate, deviceClassOf(m_kind)) &&
+                    deviceId(candidate) == device.id) {
+                    found = GST_DEVICE(gst_object_ref(candidate));
+                }
+            }
+            g_list_free_full(list, gst_object_unref);
+            gst_object_unref(provider);
+            if (found) {
+                return found;
+            }
+        }
+        return nullptr; // unplugged since the last poll
+    }
+    return GST_DEVICE(gst_object_ref(listed));
+}
+
+GstElement* DeviceMonitor::createElement(const MediaDevice& device) const
+{
+    GstDevice* gstDevice = currentDevice(device);
+    if (!gstDevice) {
+        return nullptr;
+    }
+    GstElement* element = gst_device_create_element(gstDevice, nullptr);
+    gst_object_unref(gstDevice);
+    return element;
+}
+
+GstCaps* DeviceMonitor::capabilities(const MediaDevice& device) const
+{
+    GstDevice* gstDevice = currentDevice(device);
+    if (!gstDevice) {
+        return nullptr;
+    }
+    GstCaps* caps = gst_device_get_caps(gstDevice);
+    gst_object_unref(gstDevice);
+    return caps;
+}
+
+core::Result<void> DeviceMonitor::startNdi()
+{
+    if (auto available = ndiAvailability(); !available) {
+        return available;
+    }
+    // The NDI provider is kept out of the generic device monitors (its devices are also
+    // "Video/Source" and "Audio/Source"), so it is used directly here.
+    m_provider = gst_device_provider_factory_get_by_name("ndideviceprovider");
+    if (!m_provider) {
+        return core::makeError(core::ErrorCode::NotFound, "media.ndi",
+                               QStringLiteral("The NDI device provider is not available."),
+                               QStringLiteral("Install GStreamer with the NDI plugin."));
+    }
+    GstBus* bus = gst_device_provider_get_bus(m_provider);
+    gst_bus_set_sync_handler(
+        bus,
+        [](GstBus*, GstMessage* message, gpointer data) -> GstBusSyncReply {
+            const GstMessageType type = GST_MESSAGE_TYPE(message);
+            if (type == GST_MESSAGE_DEVICE_ADDED || type == GST_MESSAGE_DEVICE_REMOVED ||
+                type == GST_MESSAGE_DEVICE_CHANGED) {
+                (*static_cast<std::shared_ptr<Bridge>*>(data))->notifyOwner();
+            }
+            return dropBusMessage(message);
+        },
+        new std::shared_ptr<Bridge>(m_bridge),
+        [](gpointer data) { delete static_cast<std::shared_ptr<Bridge>*>(data); });
+    gst_object_unref(bus);
+
+    GstDeviceProvider* provider = GST_DEVICE_PROVIDER(gst_object_ref(m_provider));
+    std::shared_ptr<Bridge> bridge = m_bridge;
+    QThreadPool::globalInstance()->start([provider, bridge]() {
+        if (!gst_device_provider_start(provider)) {
+            qCWarning(lcMedia) << "NDI discovery could not start; no NDI sources will be listed";
+        }
+        gst_object_unref(provider);
+        bridge->notifyOwner();
+    });
+    return {};
+}
+
+void DeviceMonitor::refresh()
+{
+    if (!isStarted()) {
+        return;
+    }
+    std::vector<Entry> current;
+    GList* list = nullptr;
+    {
+        std::lock_guard probeLock(m_bridge->probeMutex);
+        list = m_provider ? gst_device_provider_get_devices(m_provider) : gst_device_monitor_get_devices(m_monitor);
+    }
+    for (GList* item = list; item; item = item->next) {
+        auto* device = GST_DEVICE(item->data); // reference transferred to us
+        current.push_back(Entry{describe(device), device});
+    }
+    g_list_free(list);
+
+    const auto contains = [](const std::vector<Entry>& entries, const MediaDevice& info) {
+        for (const Entry& entry : entries) {
+            if (entry.info == info) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    QList<MediaDevice> added;
+    QList<MediaDevice> removed;
+    for (const Entry& entry : current) {
+        if (!contains(m_entries, entry.info)) {
+            added.append(entry.info);
+        }
+    }
+    for (const Entry& entry : m_entries) {
+        if (!contains(current, entry.info)) {
+            removed.append(entry.info);
+        }
+    }
+
+    for (Entry& entry : m_entries) {
+        gst_object_unref(entry.device);
+    }
+    m_entries = std::move(current);
+
+    for (const MediaDevice& device : std::as_const(removed)) {
+        qCInfo(lcMedia) << kindLabel(m_kind) << "removed:" << device.displayName;
+        emit deviceRemoved(device);
+    }
+    for (const MediaDevice& device : std::as_const(added)) {
+        qCInfo(lcMedia) << kindLabel(m_kind) << "available:" << device.displayName << device.id;
+        emit deviceAdded(device);
+    }
+    if (!added.isEmpty() || !removed.isEmpty()) {
+        emit devicesChanged();
+    }
+}
+
+} // namespace fusion::media

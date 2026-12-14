@@ -1,0 +1,149 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Transport of the clip on a monitor (Preview or Program): restart, play/pause, position
+// with seek, remaining time, audio, loop and the auto play / auto pause options. Without
+// a clip the bar stays, empty, so the Preview and Program pictures keep the same size.
+Rectangle {
+    id: root
+
+    required property PlaybackControlModel control
+
+    implicitHeight: 34
+    radius: Theme.radius
+    color: Theme.surfaceRaised
+
+    function timeText(ms) {
+        const total = Math.max(0, Math.round(ms / 1000))
+        const minutes = Math.floor(total / 60)
+        const seconds = total % 60
+        return minutes + ":" + (seconds < 10 ? "0" : "") + seconds
+    }
+
+    component TransportButton: Button {
+        id: button
+        property color onColor: Theme.accent
+        property bool lit: false
+        implicitWidth: Math.max(30, contentItem.implicitWidth + 12)
+        implicitHeight: 24
+        padding: 0
+        font.pixelSize: Theme.fontSmall
+        font.bold: true
+        background: Rectangle {
+            radius: Theme.radius
+            color: button.lit ? button.onColor : (button.hovered ? Theme.surfaceHover : Theme.surface)
+            border.color: Theme.border
+        }
+        contentItem: Text {
+            text: button.text
+            font: button.font
+            color: button.lit ? "black" : Theme.textPrimary
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        ToolTip.visible: hovered
+        ToolTip.delay: 600
+    }
+
+    RowLayout {
+        visible: root.control.available
+        anchors.fill: parent
+        anchors.leftMargin: 6
+        anchors.rightMargin: 6
+        spacing: 6
+
+        TransportButton {
+            text: "|◀"
+            onClicked: root.control.restart()
+            ToolTip.text: root.control.playing ? qsTr("Play again from the beginning")
+                                               : qsTr("Back to the beginning, stopped")
+        }
+        TransportButton {
+            text: root.control.playing ? "❚❚" : "▶"
+            lit: root.control.playing
+            onColor: Theme.previewTally
+            onClicked: root.control.togglePlay()
+            ToolTip.text: root.control.playing ? qsTr("Pause") : qsTr("Play")
+        }
+        Text {
+            text: root.timeText(seek.pressed ? seek.value : root.control.positionMs)
+            color: Theme.textSecondary
+            font.pixelSize: Theme.fontSmall
+            font.family: "Menlo"
+        }
+        MiniSlider {
+            id: seek
+            Layout.fillWidth: true
+            from: 0
+            to: Math.max(1, root.control.durationMs)
+            enabled: root.control.durationMs > 0
+            value: pressed ? value : root.control.positionMs
+            // Seek once on release: dragging does not flood the pipeline.
+            onPressedChanged: if (!pressed) root.control.seek(value)
+        }
+        Text {
+            text: "−" + root.timeText(root.control.durationMs - (seek.pressed ? seek.value : root.control.positionMs))
+            color: root.control.durationMs - root.control.positionMs < 10000 && root.control.playing
+                   ? Theme.programTally : Theme.textPrimary
+            font.pixelSize: Theme.fontSmall
+            font.family: "Menlo"
+            font.bold: true
+            ToolTip.visible: remainingHover.hovered
+            ToolTip.text: qsTr("Remaining time")
+            HoverHandler { id: remainingHover }
+        }
+        TransportButton {
+            visible: root.control.hasAudio
+            text: root.control.audioMuted ? qsTr("MUTED") : qsTr("AUDIO")
+            lit: true
+            onColor: root.control.audioMuted ? Theme.programTally : Theme.previewTally
+            onClicked: root.control.setAudioMuted(!root.control.audioMuted)
+            ToolTip.text: qsTr("Audio on/off (the M button of the Audio Mixer)")
+        }
+        TransportButton {
+            // AFV on: heard only on Program. Playing off air with AFV on means the clip
+            // is not heard, which the button says, so it can be switched off for a backsound.
+            readonly property bool silentOffAir: root.control.followsVideo && root.control.playing
+                                                 && !root.control.onAir && !root.control.audioMuted
+            visible: root.control.hasAudio
+            text: silentOffAir ? qsTr("AFV · NOT HEARD") : qsTr("AFV")
+            lit: root.control.followsVideo
+            onColor: silentOffAir ? Theme.warning : Theme.previewTally
+            onClicked: root.control.setFollowsVideo(!root.control.followsVideo)
+            ToolTip.text: root.control.followsVideo
+                          ? qsTr("Audio follows video: heard only while the clip is on Program. Click to hear it from Preview too (backsound).")
+                          : qsTr("Always heard, also while the clip is not on Program (backsound). Click to hear it only on Program.")
+        }
+        TransportButton {
+            text: qsTr("LOOP")
+            lit: root.control.loop
+            onClicked: root.control.setLoop(!root.control.loop)
+            ToolTip.text: qsTr("Loop: start again at the end")
+        }
+        TransportButton {
+            id: autoButton
+            text: qsTr("AUTO ▾")
+            lit: root.control.autoPlay
+            onColor: Theme.warning
+            onClicked: autoMenu.popup(autoButton, 0, autoButton.height)
+            ToolTip.text: qsTr("What the clip does when it goes on and off air")
+
+            Menu {
+                id: autoMenu
+                MenuItem {
+                    text: qsTr("Auto play when on air")
+                    checkable: true
+                    checked: root.control.autoPlay
+                    onTriggered: root.control.setAutoPlay(checked)
+                }
+                MenuItem {
+                    text: qsTr("Pause and rewind when off air")
+                    checkable: true
+                    checked: root.control.autoPause
+                    onTriggered: root.control.setAutoPause(checked)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,1057 @@
+# Progress Plan
+
+Last updated: 2026-12-14
+
+**Current milestone:** M7l (documents): drag and drop, the PDF input with its page bar and
+the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
+the user. M7j (window capture input, output on top): implemented; tested with a
+capturer made for the tests; needs a check in the native app with Microsoft Teams and an external display
+(planned for Monday 2026-12-14). M7i (Program layers, see below) and M7h (text inputs): implemented; tested offscreen only; needs a check
+in the native app. M7g (browser input) is committed and runs in the user's app (about 29
+fps in the health log); its points for the user to check are open. M7f (multiple stream destinations): implemented; tested with fake
+encoder pipelines and in the app (offscreen); streaming to several real services at once
+needs a check by the user. M7e (IP camera input over RTSP, PTZ control over ONVIF, PTZ
+Controller window) is committed; a real camera (the user's Feelworld 4K12X) needs
+hardware validation. M7d (NDI) is
+committed; sending and receiving need the NDI runtime (NDI Tools) for validation. M7c (audio
+routing) is committed and waits for the user's check by ear. M7b (fullscreen output,
+multiview) is committed and was checked by the user on a second display. M7a (instant
+replay, slow motion, ISO recording, MP4 copies) is committed and waits for the user's
+check in the native app.
+M7 was split with the user (2026-12-11): M7a first; NDI, PTZ, MIDI, virtual camera,
+remote guest and advanced audio routing follow in later parts. M6 is done (YouTube stream
+checked by the user). The backsound follow-up (sound-only files, AFV button) was checked
+by the user on 2026-12-12 ("sudah berhasil").
+**Deferred by the user (2026-12-12):** virtual camera, remote guest and MIDI controller,
+the remaining M7 parts. They will be developed on Windows first, later (see "Deferred M7
+parts" below). No code for them yet.
+
+## M0: Development environment: Done
+
+| Task | Status | Evidence |
+|---|---|---|
+| C++ compiler | Done | Apple clang 21 (Command Line Tools) |
+| Qt 6 | Done | 6.12.1 (Homebrew) |
+| GStreamer | Done | 1.28.9 incl. avfvideosrc, vtenc_h264, rtmp2sink, srtsink, mp4mux, matroskamux |
+| FFmpeg | Done | 9.0.2 (Homebrew; includes GPL libx264, see TECH_STACK.md) |
+| CMake, Ninja | Done | 4.5.1, 1.13.2 |
+| VS Code configuration | Done | `.vscode/` |
+| Repository | Done | Private GitHub repository `fusion-live-studio`, branch `main` |
+| Documentation | Done | `docs/` |
+| Basic CI | Done | Linux job (Ubuntu 24.04, GCC, Qt 6.8.3 via aqtinstall; `scripts/ci/`) runs on every push and pull request and has passed on GitHub (runs 48595204657, 48610218115). The macOS job runs only on manual dispatch: hosted macOS arm64 runners were never acquired for this private repo. |
+
+## M1: Application foundation: Done
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Application launches | Done | `desktop_smoke_test`; manual launch on macOS |
+| Main window renders correctly | Done | Offscreen render of welcome screen and workspace (no QML warnings) |
+| Project can be created and saved | Done | `ProjectManagerTest.*` |
+| Project can be reopened | Done | `ProjectManagerTest.CreatedProjectCanBeReopened`, `SavedChangesPersist`; app opens a project from the command line |
+| Settings persist after restart | Done | `AppSettingsTest.PersistsAcrossInstances` |
+
+Build: no warnings. Tests: 58 unit tests + 1 smoke test, all passing.
+
+Not yet verified manually: interactive dialog flows (New Project → file dialog, Save As,
+unsaved-changes prompt on quit) through the real UI. Their logic is covered by unit tests
+of the underlying services.
+
+## M2: Video input engine: Done
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Camera can be opened | Done (built-in camera) | Manual check in the app on 2026-12-10: MacBook Pro Camera runs live in Preview at landscape 1080p next to a video-file input. USB cameras and unplug/replug still need hardware validation. |
+| Video file can be played | Done | `GstInputsTest.VideoFilePlaysAndFinishesWithoutLoop`, `VideoFileLoops` |
+| Multiple sources can be managed | Done | `InputManagerTest.*`, `GstInputsTest.MultipleSourcesRunTogetherWithInputManager`; native render with 4 live inputs |
+| Input errors are handled | Done | `MissingFileReportsError`, `CorruptFileReportsError`; error state shown on the tile |
+| UI remains responsive | Done by design, not measured | Pipeline state changes run on the serial executor, frame conversion on streaming threads; no profiling yet |
+
+Image input and test pattern: done (`ImageIsShownContinuously`, `TestPatternProducesFramesAtProjectFormat`).
+Device disconnect handling: implemented (status `disconnected`, auto-restart on reconnect); needs
+hardware validation with a USB camera or capture card.
+
+Tests: 76 unit tests, 10 integration tests (+1 opt-in hardware test), 1 smoke test; all pass
+locally. Build has no warnings (`-Werror`).
+
+## CPU use (2026-12-12): Measured, first savings done (user check pending)
+
+Asked by the user (90 % and more of one core with a photo, a ticker and a web page). CPU in
+percent of one core, measured on the user's machine (Apple M4 Pro) with a copy of the
+project, without a display (so without drawing the window):
+
+| Case | Before | After |
+|---|---|---|
+| Empty project, Program 1080p60 | 13 | 12 |
+| With the replay buffer (encodes Program all the time) | 20 | 20 |
+| With a 4112×2336 picture | 26 | 12 |
+| All (picture, replay, ticker, web page) | 46 | 33 |
+| One web page that stands still (Metal) | not measured | 1 |
+| Two animated 1080p pages (Metal) | 49 | 21 |
+
+A release build makes no difference: the time goes into copying and converting frames.
+In the user's app (picture, replay buffer, ticker, web page on Preview and Program): 85 to
+100 before, 68 on average after the first savings (2026-12-12 14:52). A profile showed the
+rest to be mostly memory copies. Second round: frames shown without a copy,
+tiles at 15 fps, a 16×16 black source under compositors; the app measured 78 with a page
+that moved all the time (not comparable with the 68), most of it the conversion of that page
+to NV12. Third round: own conversion (`bgraToNv12`).
+The app then measured 48, but its window only drew 10 to 25 frames a second (Program stayed
+at 60): the conversion had moved to the UI thread, which also waited for the GPU for every
+page picture; the Mac was in Low Power Mode. Fourth round: the conversion and the way
+into the pipeline have a thread of their own. Drawing and read-back stay on the UI thread (two
+moving 1080p pages hold it up for 11 % of the time): on a render thread Qt WebEngine leaked the
+pictures of every page it left.
+Open: Qt WebEngine itself keeps about 14 MB of graphics memory for every 1080p page closed or
+left (test program without our code; the user's app shows no clear growth over a few pages).
+Restarting the application frees it. Compare only intervals with the window in view (macOS stops drawing a covered window, the
+health line then says "UI 0 fps") and a page that moves: 90 to 111 % in five sessions before,
+65 % after, with the window and Program at 60 fps (2026-12-12 17:44; on AC power, the
+sessions before partly on battery).
+
+## Publishing as open source: Planned
+
+Asked for by the user on 2026-12-12. Decided the same day: the public repository will be a **new
+one without the history of this one**, which stays private. A public repository shows its whole
+history, also files deleted later.
+
+| Task | Status |
+|---|---|
+| List of all third-party software (`THIRD_PARTY.md`) | Done |
+| License of Fusion Live Studio itself (`LICENSE`) | To be decided by the user |
+| New repository with one first commit | Planned; only files that belong to the project, so without `laporan-undian-S3TJ89-batch-4.xlsx` (names of people) |
+| Commits there with GitHub's no-reply address instead of a private email address | Planned |
+| Read the documents for private notes (plans, equipment, events) | Open |
+| README: status and features are those of Milestone 1 | Open |
+| Contribution guide, security contact | Open |
+| License texts inside the installers | Open, with packaging |
+
+## M7l: Documents (PDF, PowerPoint) and files by drag and drop: In progress
+
+Asked for by the user on 2026-12-12. All parts implemented.
+
+| Task | Status | Notes |
+|---|---|---|
+| Drop files on the Inputs panel to add inputs | Done, needs a check in the native app (Finder) | `InputFiles.ExtensionTellsTheKindOfInput`; app run offscreen with a simulated drop of a picture, a video and a text file. PDF and PPTX followed with their inputs |
+| PDF as an input: one page is the picture | Done, needs a check in the native app | Qt PDF (PDFium, optional; TECH_STACK.md). `DocumentInputTest` (page change without restart, rapid choices, missing and damaged file, stop at any moment, build without Qt PDF, thumbnails), `DocumentInput.*` |
+| Page indicator: current page and number of pages; click a page to go there at once | Done, needs a check in the native app (pointing at a page for its small picture) | Page bar under Preview and Program, previous/next on the input's tile; works on air. Last page saved in the project. App run offscreen with a simulated click: page 3 to 6 on both monitors |
+| PowerPoint (.pptx) as an input | Done with the built-in converter, checked by the user with own files (2026-12-12) | Converted to PDF once, then the same as a PDF. `SlideRendererTest` (real deck with chart, damaged file, cancelled at any moment), `PresentationInputTest` (converted once, reload keeps the old pages, failure, quitting, choice of program); app run offscreen |
+| Missing fonts downloaded from Google Fonts | Done (checked by the user, 2026-12-12) | `OpenFontsTest` (candidates, once only, only free fonts, no connection), `ANoticeIsShownAndReloadConvertsAgain`; a deck with Montserrat SemiBold, Calibri, Lobster and Aptos converted with the real Google Fonts |
+| Microsoft PowerPoint as the other converter | Implemented (macOS), needs validation with a licensed PowerPoint | The user's PowerPoint has no license. `PowerPointTest` with `FUSION_TEST_PPTX=<file>`. Windows: open, with the Windows build |
+
+Order proposed: drag and drop, PDF, page indicator, PowerPoint.
+
+Decided by the user (2026-12-12): a library inside the application converts (pptx-renderer);
+Microsoft PowerPoint stays as a choice in the application settings. Not LibreOffice.
+
+- Animations, slide transitions, videos and sound in slides are lost by the conversion. For
+  those, a running slide show can be taken with the window capture input (M7j).
+
+## M7k: Picture of an input: Done (checked by the user in the native app, 2026-12-12)
+
+Asked by the user (2026-12-12): a captured window leaves black bars left and right; adjust
+the picture of an input by dragging, as in vMix.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Fit, Fill, Stretch, free box, crop; same arithmetic for Preview and Program | Done | `PicturePlacement.*` (5 unit tests) |
+| On Program, also for a picture that stands still and partly or wholly off the screen | Done | `ProgramOutputTest.PictureIsFilledStretchedMovedAndCropped` |
+| Follows cuts and transitions; changes on air at once; the input does not restart | Done | `SwitcherTest.ProgramGetsThePicturePlacementOfItsInputs`, `GstInputsTest.ClipOptionsChangeWithoutRestart` |
+| Panel and frame with handles on Preview | Done offscreen | App run with simulated drags |
+| Works in the native app | Done | Checked by the user, 2026-12-12 |
+| A Program layer looks as on Preview (asked for after that check) | Done (seen in the user's app, 2026-12-12) | `ProgramOutputTest.LayersAreDrawnOverProgramWithTheirTransparency`, `SwitcherTest.ProgramGetsThePicturePlacementOfItsInputs` |
+| Main window rearranged: aligned dividers, Replay under Transition, mixer of equal cards | Done (arrangement given by the user, 2026-12-12) | Offscreen at four sizes |
+| Settings menu; window at start windowed, maximized or fullscreen; open the last project | Done (checked by the user, 2026-12-12) | `AppSettingsTest.PersistsAcrossInstances`, `AppSettingsTest.UnknownWindowModeFallsBackToFullscreen` |
+
+## M7j: Window capture, output on top: Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-12): Microsoft Teams "Optimize for room" opens its gallery
+full-size on the second display, over the Program output. Chosen: capture that window while
+it is covered, and keep the output above it (decision D16). macOS only so far.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Window as an input; follows the window's size; a still window keeps its picture | Done with a fake capturer | `WindowInputTest.ShowsTheWindowAndFollowsItsSize`, `StillWindowKeepsSendingItsPicture` |
+| Sound of the application as a mixer channel, can be left out; a silent application still shows its picture | Done with a fake capturer | `WindowInputTest.SoundGoesToTheMixerOnlyIfWanted` |
+| Closed window: reported, waited for, taken again; only the same kind of window | Done with a fake capturer | `WindowInputTest.WaitsForAClosedWindowAndTakesItAgain`, `InputDefinitions.WindowTitleMatchesTheSameKindOfWindowOnly` |
+| Choosing the window; the output covers the external display, never the main one; switching on and off | Done offscreen | App runs with two simulated displays and a made-up window list |
+| ScreenCaptureKit: permission, list, picture of the window | Done | The user's app, 2026-12-12: Teams meeting window on Preview, Program and tile; Program 60 fps, CPU 66 % |
+| ScreenCaptureKit: sound of the application | Needs a check in the native app | |
+| Mouse pointer not in the picture | Implemented (`showsCursor` off) | A pointer seen with a Teams screen share is probably drawn by Teams itself; to be confirmed by the user |
+| The output stays above the Teams room window on an external display; Esc closes it | Needs hardware validation | |
+| Windows and Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
+
+## M7i: Program layers: Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-12): layers 1–8 on the inputs that go straight to Program, for
+the running text. Chosen: blend finished program frames on the CPU (decision D15).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Eight layers, one input each; on and off from the input tile | Done | `SwitcherTest.LayersStayOverProgramThroughCutsAndAreNotSaved`; app run (offscreen) |
+| Transparent over Program, also in the frames for stream and recording; order, position, format change | Done | `ProgramOutputTest.LayersAreDrawnOverProgramWithTheirTransparency` |
+| Clips play and AFV audio is heard while on a layer | Done | `PlaybackDirectorTest.ClipOnALayerPlaysUntilTheLayerGoesOff`, `AudioMixerTest.InputOnALayerIsHeardWhateverIsOnProgram` |
+| 1080p60 stays at 60 fps | Done | `PerformanceTest.ProgramLayers` (Apple Silicon, % of one core): no layer 21, ticker 29, full picture 56, eight tickers 98; 59.5 fps or more |
+| Own size and free position per layer, scenes on layers | Later | |
+
+## M7h: Text inputs: Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-12): ticker over a picture or small video, highlight (chosen:
+a news box), timer, countdown and others; "all at once". Specification 4.6 (text overlay,
+lower thirds, ticker) and 4.7 (editor, font, color, background, alignment, animation,
+live updates). Drawn by one page template on the renderer of M7g.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Seven kinds, transparent, at the project size | Done offscreen | `TextInputTest.EveryKindShowsItsBoxAndText`, `TextInput.*` (3 unit tests); pictures of every kind looked at |
+| Text and look change on air without a restart; text is never markup | Done | `TextInputTest.TextAndLookChangeWhileRunning` |
+| Timer and countdown: start, pause, reset, text at the end; stopped at first | Done | `TextInputTest.TimerWaitsForStartAndPauses`, `CountdownEndsWithItsText` |
+| Countdown to a time of day | Implemented, not covered by a test | |
+| Ticker; show and hide | Done | `TextInputTest.TickerMovesOnlyWhileShown` |
+| Picture and video behind the text; a missing file is reported | Done | `TextInputTest.PictureAndVideoBackgrounds` (WebM); MP4/H.264 tried once in a prototype |
+| A still text costs little | Done | `TextInputTest.StillTextIsNotGrabbedAllTheTime` |
+| Text of an opened project appears by itself | Done (checked by the user) | Reported by the user (macOS); `TextPage.TakesItsSizeWhenItArrivesAfterTheText` (failed before the fix). Not reproducible in the app offscreen. The user's log shows Qt WebEngine delivering no picture ("null texture") while the still text was grabbed once a second only; now it is grabbed at the full rate, and laid out again, until its first picture |
+| Own position by dragging in the editor, opacity slider (asked 2026-12-12) | Done offscreen | `TextInputTest.OwnPositionFollowsTheAlignedSideAndStaysInside`, `TickerOnlyMovesUpAndDown`, `BackgroundOpacityCoversPicturesToo`; drag and arrow keys simulated in the app; checked by the user (2026-12-13) |
+| Editor with live picture | Done offscreen | App run: fields follow the edited text, on-air state recognised; the live picture needs the native app |
+| Scoreboard, own templates, entry animations per letter | Later | Scoreboard needs its own control panel |
+
+## M9: Optimization and release: Started (2026-12-13)
+
+- Repository layout (user request 2026-12-14): one repository, the desktop application in
+  `apps/desktop/` (executable in `apps/desktop/app/`), room for an Android app under
+  `apps/`; CI `desktop.yml` with path filters; release tags `desktop-v*`. Checked: full
+  build and ctest at the new place (552/552), disk image built from it (252 MB, signature
+  verified). CI on GitHub at the new place: pending the push of the branch.
+- Open source preparation (user request 2026-12-14): license GPL-3.0-or-later (`LICENSE`),
+  website `website/` (Vue 3 + Vite, English and Indonesian; screenshot from a demo project;
+  checked in headless Chrome at desktop and phone widths), Pages workflow (runs only in a
+  public repository), README updated. The public repository will be a new one, starting
+  with an initial release of the current version (user decision). Not yet: the new
+  repository and its first release. Release process (decided 2026-12-14,
+  `docs/RELEASING.md`): first public release `desktop-v0.1.0` marked as pre-release; work branches
+  and pull requests once public; tags `desktop-v*` build and publish the release on CI (not yet
+  tried: needs a tag in the public repository).
+- Windows preparation (user request 2026-12-14): CI job `windows` (MSVC 2022, Qt 6.8.3,
+  GStreamer 1.28.9 MSVC installer, QtKeychain from source, warnings not yet errors). The
+  whole project compiles with MSVC; tests run (497 without Qt WebEngine and Qt PDF). Fixed
+  on the way: `NOMINMAX`, static GoogleTest, transitions waiting out early timers, a stats
+  test that depended on timer order, MSVC debug speed limit of a picture test. Open: SRT
+  crash on exit (test skipped on Windows). `docs/WINDOWS_PORT.md` lists the work left
+  (network totals, window capture, output on top, installer). Needs the user's Windows PC
+  for a first run of the app.
+
+- macOS package (2026-12-14): `scripts/packaging/macos/package.sh` and `bundle_dylibs.py`
+  make `dist/FusionLiveStudio-0.1.0-macOS-arm64.dmg` (248 MB; about 600 MB unpacked); the
+  runtime uses the bundled GStreamer, GIO TLS module and CA certificates
+  (`gst_runtime.cpp`). Checked: copied out of the disk image and run offscreen with a
+  scratch home: no library loaded from Homebrew (146 checked), inputs, audio and replay
+  buffer work, GnuTLS from the package. The user's first install showed text inputs
+  "Disconnected" (Qt WebEngine's QML module and its helper's libraries were missing): fixed
+  (`qml_imports`, `@rpath` for the helper); text pages load in the package. Needs a check on a Mac without Homebrew and with a
+  real RTMPS destination. Not for publication before the license review (GPL x264 and
+  FFmpeg, see `docs/PACKAGING.md`). Windows and Linux packages: not started.
+
+- Files (user requests 2026-12-14): output folder (`AppSettingsData::outputFolder`, default
+  *Movies/Fusion Live Studio*, `RecordingManager::setDefaultDirectory`), Program snapshot
+  (`RecordingManager::snapshotPath`, `ui::SnapshotModel`: `ProgramOutput::lastFrame` to
+  PNG on a worker thread), cache and logs (`core::folderUsage` / `removeFolderContents`,
+  `PresentationConverter::clearCache` keeps shown PDFs and refuses during a conversion,
+  `OpenFonts::clear`, `ui::StorageModel`, `CacheLogsDialog.qml`). The application has no
+  other cache of its own: the replay buffer is removed at exit, recovery copies are not a
+  cache, web pages use an off-the-record profile. Tests: `FolderUsage.*` (3),
+  `RecordingManagerTest.TheDefaultFolderCanChangeAndSnapshotsGoWithTheRecordings`,
+  `AppSettingsTest` extended. Offscreen: snapshot 1920×1080 written, cache (3 files) cleared,
+  19 old logs deleted, dialogs shown. Done; tried by the user.
+- Rehearsal checklist (user request 2026-12-14): `docs/REHEARSAL_CHECKLIST.md` gathers the
+  points of this plan that need a check in the native app or hardware validation, in the
+  order of a show (set up, inputs, switching, sound, outputs, load and shutdown), and lists
+  what the user's shows already used. Waits for the user's rehearsal; its results update
+  the statuses here.
+- Small settings (user request 2026-12-14): interface size (`AppSettingsData::uiScale`; Main.qml
+  scales the header, the workspace, the status bar and the window's overlay at once, no
+  restart: user request after a first version that needed a restart), countdown in the header (`core/countdown`, `ui::ClockModel`,
+  `HeaderClock.qml`, `countdownTarget` in the settings), Help › Open Logs Folder
+  (`AppSettingsModel::openLogsFolder`). Tests: `Countdown.*` (3), `AppSettingsTest`
+  extended; offscreen screenshots at 125 % and of a change to 150 % while running. Done; tried by the user.
+- T-bar (user request 2026-12-14): `Switcher::moveTransition` (a fade at the T-bar's
+  position, `ActiveTransition::position`; AFV audio follows through `AfvFade::position`),
+  AUTO finishes it from where it is, CUT at once, back to the start: no switch.
+  `SwitcherViewModel::moveTBar` / `tBarValue` (rests at either end), slider in the
+  Transition panel. Tests: `SwitcherTest.TBarMovesTheTransitionByHand`,
+  `SwitcherTest.AutoOrCutFinishTheTBarTransitionAndTheTBarWaitsForAuto`. Done; tried by
+  the user.
+- Program layers kept in the project (user request 2026-12-14, "ready to use": nothing on
+  air until Restore Layers): migration 0012 `program_layers`, `Project::programLayers`,
+  `ProjectManager::setProgramLayers`, `Switcher::restoreLayers` / `canRestoreLayers`
+  (kept on toggleLayer; Layers Off and going to Program keep the arrangement), Restore
+  Layers button in the Inputs panel. Tests: `ProgramLayersTest.*` (3),
+  `SwitcherTest.LayersAreKeptAndRestoredWithOneClick`. Done; tried by the user.
+- Input tile actions fit narrow tiles (user report 2026-12-14): the buttons shrink to
+  15 px instead of leaving the tile (offscreen screenshot of an IP camera with PTZ on
+  layer 4). Done; tried by the user.
+- LUFS meter and bandwidth (user request 2026-12-14): `audio::LoudnessMeter` (K-weighting
+  for any sample rate, momentary, short-term, gated integrated in 0.1 LU bins) on the
+  master appsink of `GstAudioEngine` (kept across pipeline rebuilds; integrated reset when
+  streaming starts); `LoudnessReadout.qml` in the mixer; loudness target setting; pre-flight
+  loudness item; status bar stream upload and computer network traffic
+  (`core::networkTotals`: sysctl NET_RT_IFLIST2 on macOS, /proc/net/dev on Linux, not yet
+  on Windows). Tests: `LoudnessMeter.*` (EBU Tech 3341 cases 1 and 3 shape, one channel,
+  44.1 kHz, gating, reset), `Preflight.LoudnessAgainstTheTarget`,
+  `ResourceMonitor.ReadsNetworkTrafficOfTheComputer`, `NetworkRateInBitsASecond`,
+  `AppSettingsTest`, `AudioEngineTest.MasterLoudnessOfTheTone` (real pipeline: tone at
+  −18.07 dBFS peak reads −18.06 LUFS). Tried by the user (Demo project: S −13.7,
+  I −14.2 LUFS).
+- Pre-flight check (user request 2026-12-14): `core::evaluatePreflight` (inputs, Program,
+  sound, each destination's key and server, upload, recording folder and space, CPU,
+  lost frames), `ui::PreflightModel` gathers the facts, listens to the master for 3 s and
+  opens a TCP connection to each RTMP server (5 s at most); `PreflightDialog.qml` from
+  Settings › Pre-flight Check and from STREAM (application setting `preflight_on_stream`,
+  on by default; all OK starts the stream at once). Done; tried by the user, live on
+  Facebook and YouTube at the same time. Tests: `Preflight.*` (7), `OutputSettings.StreamServerAddressForTheConnectionTest`,
+  `AppSettingsTest`; app run offscreen: items as expected for a project with a failing IP
+  camera, black Program, no sound and no key; the server test (temporary patch, removed)
+  gave "Connection refused" on a closed local port and OK on a listening one.
+- An input on a Program layer leaves its layer when it goes to Program (user request
+  2026-12-14): at once with CUT, at the end of the transition with AUTO (no jump while it
+  runs); other layers stay. Done; needs the user's check. Test:
+  `SwitcherTest.InputLeavesItsLayerWhenItGoesToProgram`.
+- Tile pictures a second as an application setting (user request 2026-12-14): 15
+  (default), 5 or 1, for every source now and later; monitors and outputs unchanged.
+  Done; tried by the user in the native app (CPU in the status bar with many inputs: the
+  offscreen platform draws no video, so it shows no difference, 88 % both ways with 12
+  test patterns). Tests: `InputManagerTest.TileRateReachesEverySourceNowAndLater`,
+  `TilesGetAtMostTheirRateWhileMonitorsGetEveryFrame` (50 frames in 1 s: monitor 50,
+  tile about 5), `AppSettingsTest`.
+
+- Keys of CUT and AUTO as an application setting (user request 2026-12-14, after the
+  recommendation of safer keys): "plain" (Enter, Space; default), "shift" (Shift+Enter,
+  Shift+Space) or "off"; 1–9 stay. Done (checked by the user 2026-12-14). Tests: `AppSettingsTest`
+  (saved, unknown values fall back). App run offscreen with key events through the
+  shortcut path (temporary hook, removed, rebuilt): each mode switches only with its keys
+  (plain: Enter cuts, Shift+Enter does nothing, Space runs AUTO; shift: the reverse; off:
+  Program never changes), 1–9 change Preview in all three.
+
+- Autosave and recovery (user request 2026-12-14, first of the recommendations after the
+  layout; on or off and the interval as application settings, as the user asked):
+  `application::ProjectRecovery`, `ProjectManager::writeRecoveryCopy` / `restoreFrom` /
+  `projectSaved`, *Unsaved Changes Found* dialog, *Don't Save* deletes the copy. Done
+  (checked by the user 2026-12-14). Tests: `ProjectRecoveryTest.*` (9: nothing without changes, copy
+  written while the file stays as saved, offered and restored after a run that ended
+  unsaved, deleted on save and on discard, not offered when the file is newer or for a
+  copy of the file elsewhere, switched off, timer), `AppSettingsTest` (autosave settings).
+  App run offscreen (scratch home, temporary change hook removed): copy written after 15 s,
+  `kill -9`, the project file unchanged, next start shows the dialog with the time.
+
+- Layout (user request 2026-12-14, after a review of the user's screenshots, maximized and
+  fullscreen, 12 inputs): Scenes and the editor in one column with tabs (`TabbedPanel`;
+  editor forward on *Adjust Picture*, new scene, *Edit Layers*); mixer channels in one row
+  while they fit, names on two lines; tiles with one **L** button (layer popup) instead of
+  the row 1–8; **FULLSCREEN** in the top bar; status bar shows the file name only. Done
+  (checked by the user 2026-12-14). Checked offscreen at 2053 × 1213 (the user's maximized size)
+  and 1600 × 900 with 12 inputs: mixer from 1.5 to 4 channels visible at 1600 px, 6 at
+  2053 px; tabs, auto switch to the picture tab, dimmed FULLSCREEN without a second display.
+  The commit before (500b561) is the way back. Start positions after the user's check
+  (arranged by hand, wanted as the default, the same on both sides): Transition column
+  260 px; Inputs, scenes/editor and mixer continue the dividers of Preview, Transition and
+  Program. Offscreen at 2053 × 1288 (the user's fullscreen): monitors and the panels below
+  them equally wide, 7 mixer channels in one row.
+
+- Endurance test of eight hours (release build, offscreen, 1080p60: clips, page, document,
+  texts, scenes, Program layers, replays; recording and RTMP stream without a break). After
+  six hours: Program at 60 fps in every health line, no crash, no stream interruption. The
+  last two hours do not count: the lid was closed on battery and the Mac slept; the application
+  went on after each wake and closed cleanly, with a recording that plays to its end. Found:
+  - Memory grew from about 0.8 to 3.6 GB in five hours, and two open files stayed behind for
+    every pipeline start. Cause: the bus handlers dropped messages without releasing them,
+    which is the handler's task. Fixed (`dropBusMessage`), with tests that count open files;
+    a second endurance run with the fix is still to be done.
+  - The test is now part of the repository (`scripts/endurance`, `EnduranceDriver`, started
+    with `FUSION_ENDURANCE`). Trial run of two minutes (release, on power): Program at
+    60 fps, recording and stream without gaps, sound 60 to 80 ms after the picture in both
+    (the generated source clip itself: 45 ms), clean shutdown by the stop file.
+  - Second run, eight hours with the fix (2026-12-13 21:23 to 2026-12-14 05:22, release,
+    commit ed70044; on battery from 21:47 on, the charger had come off, 100 to 36 %): no
+    crash, Program at 60 fps in 955 of 956 health lines (once 59.9), 0 frames dropped by the
+    recording and the stream, no reconnection, 20 replays (the most kept), shutdown in 0.1 s.
+    Memory stays flat: footprint 420 to 475 MB, resident 550 to 720 MB, 325 to 327 open files
+    and 154 to 167 threads from the first half hour to the end (the first run: 0.8 to 3.6 GB).
+    CPU median 81 %, p90 144 %. Recording 7 h 57 min, 16.4 GB, one gap of 0.21 s.
+  - Open: two short stalls of all outputs (100 ms at 23:01, 200 ms at 05:19; nothing in the
+    application's log before them) made the outputs move their timing ("timing moved"). After
+    the first, the sound stayed 45 ms later than before in the recording (75 to 120 ms after
+    the picture, the source clip 46 ms) for the rest of the run: the recording's audio timing
+    was moved and its video timing was not. Same effect as the 80 to 140 ms after the overload
+    in the first run. Fixed (2026-12-14): the per-second shortest delay (arrival minus source
+    time) of sound and picture stayed the same to the millisecond before and after a stall:
+    only the late buffers re-anchored the mapping (`TimestampMapper`). Late buffers now keep
+    their place; the mapping moves forward only when every buffer of the 2 s window was more
+    than 100 ms late. Reproduced with the endurance driver and three stalls of 150 ms
+    (`kill -STOP`): before, 63 to 120 ms after the second stall; after, 69 to 80 ms
+    throughout, in the recording and the stream, no gaps. Tests
+    `TimestampMapper.ABriefStallKeepsTheMapping`, `SoundAndPictureStayTogetherThroughAStall`,
+    `MovesForwardWhenEveryBufferOfAWindowIsLate` (they fail with the old mapping).
+  - The recorder dropped 8834 frames while a second instance of the application was encoding
+    too, on battery in Low Power Mode; none afterwards.
+- Hardware encoders at once (M4 Pro, battery, Low Power Mode, 1080p60 H.264, VideoToolbox):
+  1 to 3 keep 60 fps; 4 reach about 48 fps, 5 about 43, 6 about 36 (bars moving sideways).
+  A picture of pure noise, the worst case, gives 55 fps with one encoder and 25 with three.
+  Each output is an encoder: recording, each ISO file, each stream destination, the replay
+  buffer. On power, without Low Power Mode (2026-12-13, `scripts/endurance/encoders.c`):
+  the same, 1 to 3 keep 60 fps, 4 reach 47, 5 38, 6 32; noise 54, 33 and 23 fps for one to
+  three. The limit is the hardware encoder, not the power mode.
+- Warning **FRAMES LOST** in the top bar (`output::DropMonitor`, `OutputViewModel`): checked
+  offscreen with four extra encoders running beside the application (the replay buffer lost
+  frames, the warning appeared). Needs a check in the native app.
+- Picture style (user request 2026-12-13): border, round corners, shadow, opacity, mirror
+  (`application::PictureStyle`, `media::picture_style`, `PlacedVideo.qml` with MultiEffect).
+  Cost with -O2 for a whole 1080p picture: border and corners 2.5 ms a frame, opacity 0.9,
+  mirror 0.6, all 4.2; a shadow 10.6 ms once per change. Checked by tests (pixels on Program
+  and on a layer) and offscreen (border on Preview); round corners and the shadow on Preview
+  use GPU effects that the offscreen platform does not draw: needs a check in the native app.
+- Fixed (2026-12-13): closing the application while the encoders are overloaded waited for
+  the replay buffer until the shutdown watchdog ended the process after 8 s. Cause (a stack
+  `sample` of the hang): the end-of-stream was sent through the pipeline, which also hands it
+  to the live audio mixer and waits for the mixer's streaming thread; that thread waited for
+  room before the slow encoder, while the muxer waited for video whose end-of-stream had not
+  been sent yet. Now each source gets its end-of-stream without waiting
+  (`gst_app_src_end_of_stream`, the silence source's pending end-of-stream). Reproduced with a
+  1080p60 replay buffer and 4 or 6 more hardware encoders: it never stopped before (killed
+  after 120 s); with the fix it stops in 1.3 s and recordings given 10 s finish their files
+  in 1 to 2.6 s. Test `OutputSinkTest.FinishesWhenTheVideoStopsComingAndTheAudioQueueIsFull`
+  (a stalled video source, no load needed): hung with the old code. Needs a check by the user
+  (closing the app while it is busy).
+  - The sound stayed 80 to 140 ms behind the picture after that overload instead of returning
+    to about 26 ms. Fixed: the timing of each output follows the shortest delay of the last
+    two seconds (`output::TimestampMapper`). Measured offscreen with a sync clip on Program,
+    recorded while four or five extra encoders ran for 25 to 40 s: with the fix the sound
+    was back at its usual place (+19 to +36 ms) in all eight runs; with the old behaviour
+    one of two runs stayed at +120 ms. One early run (before the timing log existed) stayed
+    at +101 ms; it could not be repeated and its cause is unknown.
+- Keys for presentations on the web (user request 2026-12-13): buttons in *Control Page*
+  and a bar under Preview/Program for browser inputs (`PageKeysModel`, `PageKeysBar.qml`),
+  Page Down/Up from a clicker to the page or document on Program, else Preview; a page's
+  full-screen request is granted. Tests: `PageKeysTest`, and
+  `BrowserInputTest.PageKeysReachAPageAndFullScreenIsGranted` (fails without the grant).
+  Offscreen: the bar shows under Preview; two Page Down on a document on Program went from
+  page 1 to 3 (called on the QML function; the key binding itself needs a check in the
+  native app). Google Slides, Canva and PowerPoint for the web were not tried (they need
+  sign-in): needs a check by the user.
+- A scene with a transparent layer (text, transparent page, chroma key) on Program cost
+  several CPU cores, because the whole scene blended in AYUV. Done (2026-12-13): from the
+  first such layer up, layers are drawn onto the finished NV12 frames (`OverlayPicture`, also
+  used for the visible part of Program layers); a keyed layer is keyed in its own branch
+  (appsrc → videoconvert → alpha → appsink) at the input's size. The scene compositor always
+  blends in NV12 now. Measured with `PerformanceTest.TextSceneFormats` (release, battery, Low
+  Power Mode; two test inputs, a lower third changing 30 times a second; one scene at a time;
+  CPU cores, old code → new, all at full frame rate):
+
+  | Scene | 1080p30 | 1080p60 | 4K30 | 4K60 |
+  |---|---|---|---|---|
+  | PiP, no text (reference) | 0.44 / 0.48 | 0.73 / 0.75 | 1.10 / 1.16 | 2.08 / 2.07 |
+  | PiP with a text layer | 1.42 → 0.45 | 2.45 → 0.80 | 4.78 → 1.25 | 9.85 → 2.23 |
+  | One input with a text layer | 1.05 → 0.22 | 1.77 → 0.44 | 3.09 → 0.78 | 6.48 → 1.36 |
+  | PiP with chroma key | 1.16 → 0.66 | 1.93 → 1.26 | 3.46 → 2.10 | 6.97 → 3.90 |
+  | Full-picture chroma key | 1.06 → 0.40 | 1.67 → 0.91 | 3.14 → 1.38 | 6.33 → 2.70 |
+
+  The first figures given for this change (commit 80406b1) were too high: the test left
+  every measured scene running, so each figure included the scenes before it. Tests:
+  `SceneSourceTest.TransparentLayer…`, `…LayersAboveATransparentLayerStayOnTop`,
+  `…KeyedLayerInItsBoxChangesLive`, `OverlayPictureTest`. Two full test runs hit timeouts
+  while the Mac went to idle sleep; with `caffeinate -i` all 469 passed. Needs a check in
+  the native app with real texts and a green screen.
+- Elgato Cam Link 4K (user's device, 2026-12-13): seen by macOS as a UVC camera and a USB
+  audio input (2 channels, 48 kHz), currently 1080p60. It was missing from *Add Input ›
+  Camera* because it was plugged in after the application started: GStreamer 1.28's
+  `avfdeviceprovider` and `osxaudiodeviceprovider` list devices once and report no
+  plugging, and the device monitor keeps its first list. `DeviceMonitor::poll` asks these
+  providers again (cameras every 2 s at 0.2 ms, audio every 5 s at about 0.1 s, on a worker
+  thread) and restarts the monitor when their list changed. Test
+  `GstInputsTest.PolledDeviceListsStayStable` (listing only). Plugging in and out while the
+  application runs, and capture from the Cam Link: needs a check by the user.
+  At 14:06 the input failed with "Invalid video capture device index": the Cam Link kept
+  dropping off USB (listed in one of five probes) and reported changing formats (1080p60,
+  3840×340 at 2147 fps, 2160p29.97), so it was gone when the input opened it. A camera or
+  audio input now also starts again from the error state when its device comes back.
+  14:11–14:14 (user's screenshots): the Cam Link gave 1 fps with vertical stripes, and
+  reported 3840×1022 at 29.97 fps (an odd HDMI mode from the source laptop, so no project
+  format matched and the capture took the device's only format); after *Reconnect* the
+  MacBook camera opened instead (portrait 1080×1920): `avfvideosrc` opens a device by
+  `device-index`, and the monitor's listed device kept an index from before the Cam Link
+  came back. `DeviceMonitor::currentDevice` now asks the polled provider for the device by
+  id when the element is made and its caps are read. Camera sound: settings
+  `audio_device_id` / `audio_device_name` on camera inputs (`application::hasAudio`), an
+  audio branch in the camera pipeline (`GstInputSource::addCameraSound`), paired by name
+  when a camera is added, chosen in right-click › *Camera Sound*. Test
+  `AudioMixerTest.CameraWithSoundGetsAChannel`. Capture and sound from the Cam Link:
+  needs a check by the user.
+  Cameras in use by another application (user's request, 2026-12-13): `media::cameraInUseElsewhere`
+  (`device_in_use.mm`, AVFoundation; false on other platforms) greys them out in *Add Input ›
+  Camera*, refuses `addCamera`, and a camera input waits for the camera (retry every few
+  seconds). Test `GstInputsTest.CameraInUseIsReadWithoutOpeningIt` (reads only; both cameras
+  free at the time). With a camera really open in another application: needs a check by the user.
+  14:36–14:37 (user's check with the build above): the Cam Link input stayed *Starting…*
+  (never running) and after *Reconnect* the MacBook camera opened again; the Cam Link's
+  meter stayed empty (the channel meter is before fader and AFV, so no sound reached the
+  application). GStreamer 1.28's `avfvideosrc` opens `devicesWithMediaType` at
+  `device-index` (no unique id; main has `unique-id`), the same list as `avfdeviceprovider`,
+  but read again when the source opens on the pipeline thread. `media::cameraIndex`
+  (AVFoundation) now sets `device-index` just before the pipeline starts
+  (`pointCameraAtItsDevice`); a camera that is gone gets an index past the end. Test
+  `CameraInUseIsReadWithoutOpeningIt` checks that it matches the provider's index. The Cam
+  Link's sound: not found yet, needs a capture of its audio input.
+  14:42–14:45 (user's check): picture and sound of the Cam Link worked, then stripes, falling
+  frame rate (27 → 15 fps) and a frozen picture; after *Reconnect* the log said "Camera … is
+  now at place 0 (was 1)" (it had dropped off USB) and the Cam Link opened, black. The Cam
+  Link reported 3840×1264 at 29.97 fps (earlier 3840×340 and 3840×1022): a 4K signal from the
+  laptop, about 4 Gb/s uncompressed, through a USB 3.1 hub at 5 Gb/s. Advised: 1080p60 from
+  the laptop, Cam Link straight into the Mac. Stall watchdog (`GstInputSource::checkCameraPicture`):
+  a camera without a frame for 4 s, or without a first frame for 10 s (× tries in a row, up
+  to 6), is started again. Needs hardware validation (no test can freeze a camera).
+  Cam Link checks with the application closed (user's consent, 5 s captures to fakesink,
+  `videoanalyse`, no picture kept): 3840×1264 and 3840×2160 at 29.97 fps, flat black (luma
+  7/255, variance 0) while no HDMI signal reached it; after the HDMI cable was plugged in
+  again a real 2160p29.97 picture (the laptop sends 4K although its desktop is 1080p: the
+  Cam Link 4K's EDID cannot be changed). With *Extend* at 1080p it stayed 4K and black. To
+  be tried again on Windows.
+  Vention HDMI capture (MacroSilicon MS2109, USB 2.0): camera "usb video"
+  (`0x2120000534d2109`), audio input "usb audio"
+  (`AppleUSBAudioEngine:MACROSILICON:usb video:2120000:3`). `media::audioOfCamera` matches
+  by name, product or USB location; test `CameraSound.FindsTheAudioInputOfACamera` with these
+  ids. Its sound in the application: needs a check by the user.
+  Measured with the application closed (user's consent; fakesink, `videoanalyse`, `level`):
+  1080p60 1 frame in 6 s (flat), 1080p30 none, 720p30 122 frames in 6 s with a real picture;
+  audio input 96 kHz mono F32 (the MS2109's known wrong descriptor: really 48 kHz stereo,
+  see the Linux quirk) and digital silence (-700 dB: no sound sent over HDMI). The capture
+  mode now steps down (`cameraCapsChoices`, `GstInputSource::checkCameraPicture`) on no
+  picture or a rate under a quarter of the mode's. Needs a check by the user.
+  15:22–15:28 (user's checks, log fusion-20261213-152259): both devices ran well at first and
+  failed after about 25 s: the Cam Link (4K) dropped off USB (input in error: "Invalid video
+  capture device index", sound "could not be opened"), and later dropped off again while no
+  input used it (the Vention's place moved from 1 to 0), the moment the Vention fell from 30
+  to 8 fps. Both sit on the same bus-powered Ugreen hub (Cam Link 4 W, Vention 2.5 W
+  allocated); CPU 88–98 % with the 4K input. Advised: one capture device per hub, the
+  charger on the hub's PD port, or a powered hub. Device inputs now retry after an error
+  (5 × 3 s); a mode that ran well is kept when the picture slows down later.
+- YouTube warned of 711 kbps instead of the recommended 6800 while a still picture was
+  streamed (user's screenshot, 2026-12-13): `vtenc_h264_hw` defaults to an average bitrate.
+  Streams (FLV, MPEG-TS) now use `rate-control=cbr`; measured with gst-launch on 10 s of a
+  still 1080p60 picture at 6000 kbps: average 27 062 kbps (offline, unpaced), constant
+  5985 kbps. Test `OutputEncoderSettings.StreamsUseAConstantBitrate`. Needs a check with
+  YouTube by the user.
+- Frames lost in the user's stream at 13:47 and 13:56 (2482 frames by the replay buffer the
+  first time): both while builds and tests ran on the same Mac, on battery, with the debug
+  build of the application (115–120 % CPU without a stream). Builds and tests are not run
+  while the user streams.
+- Add Input dialog (user request 2026-12-13) instead of the drop-down menu: categories on the
+  left (Camera & Capture, Audio, Files, Web & Apps, Text & Graphics, Network, Other), Refresh
+  for devices plugged in after the start (`DeviceMonitor::rescan`,
+  `InputListModel::refreshDevices`), per camera "video and sound", "video only" or "in use by
+  another app", a name and a sound for the camera. The Browser, Window and IP Camera dialogs
+  became forms in it (`BrowserForm`, `WindowCaptureForm`, `IpCameraForm`); *Browser
+  Settings…* and *Window Settings…* open the same dialog on that page. No camera preview (agreed
+  with the user). Checked offscreen (screenshots of four pages); test
+  `GstInputsTest.RescanListsTheDevicesAgain`. Needs a check by the user in the native app.
+- Sound stopped briefly when an input was added or removed (user report 2026-12-13; log:
+  "replay buffer audio timing moved by 60292 ms" when the Vention was added): a change of the
+  channel set rebuilt the audio pipeline. Channels now join and leave the running pipeline
+  (`updateChannels`, on the executor; a full rebuild only if a channel cannot be added). Test
+  `AudioEngineTest.ChannelsJoinAndLeaveWithoutInterruptingTheMix`: the master's time stamps
+  started again 8 times with the old code, never with the new one. Needs a check by ear.
+- Teams window input (user's try 2026-12-13, 16:58): the chosen window "Meeting join |
+  Microsoft Teams meeting" closes when the meeting starts and the meeting window has another
+  title, so the input waited for the old window and never showed the shared screen. Window
+  titles during a meeting and a share: to be looked at if it happens again. The user's next try
+  (meeting window chosen) worked: "teams masih aman".
+- Program as a camera in Teams/Zoom/Meet (user request 2026-12-13): on this Mac (no Xcode, no
+  Apple Developer account) through the NDI output and NDI Virtual Input of NDI Tools (chosen by
+  the user). NDI Tools 6 for Mac installs no `libndi.dylib` for other applications; the NDI SDK
+  for Apple (`brew install --cask libndi`) is needed. It installs `/usr/local/lib/libndi.dylib`,
+  which dyld no longer finds by its bare name (checked with dlopen on macOS 27): Fusion now
+  names the folder and sets `NDI_RUNTIME_DIR_V6` for the plugin. The native virtual camera stays planned
+  (Windows first, see "Deferred M7 parts"). Confirmed by the user 2026-12-13: Fusion's program
+  shows in Teams as NDI Virtual Camera (NDI Tools 6.4; the camera extension had to be approved
+  in System Settings › Login Items & Extensions › Camera Extensions, and the source chosen in
+  the NDI Virtual Input menu bar app, else the camera is black).
+- Browser input with sound (user request 2026-12-13): Qt WebEngine gives no access to a page's
+  sound, so `page_sound.js` (resource of `fusion_browser`) runs in every frame before the page's
+  scripts: `<audio>`/`<video>` (createMediaElementSource) and the page's own Web Audio (its
+  connections to the speakers, bridged through a media stream) go into one capture graph per
+  frame at 48 kHz; blocks of 1024 frames leave as 16-bit base64 in console messages (the page
+  stays muted, silent blocks are not sent). `audio::StreamMixer` mixes the frames' streams;
+  the sound goes into an appsrc like the window input's. Setting `page_audio` (default false).
+  Tests: `BrowserInputTest.PageWebAudioReachesTheMixer`, `PageAudioElementReachesTheMixer`,
+  `SoundOfAFrameInThePageReachesTheMixer`, `PageWithoutSoundSettingSendsNoSound`, unit
+  `StreamMixer.*`. Limits: media from another origin without CORS is silent. Checked by the
+  user 2026-12-13 (page sound in the mixer).
+- Buttons on every input tile, always visible (user request 2026-12-13), in a third row
+  below the name and the layers: freeze on air, mute, reconnect or reload, groups (☰),
+  done (▼), settings (web page and window dialogs, text editor, else the Picture panel) and
+  remove (with a confirmation that warns when the input is on air; the context menu's Remove
+  asks too). Freeze on air (changed at the user's request the same day: first it froze the
+  input everywhere): `Switcher::setHeld` only for an input on air (Program, a running
+  transition, a layer), released when it goes off air; `ProgramState::held` makes
+  `GstProgramOutput` (program and layers) skip the input's samples, so the compositor keeps
+  its last picture; the source keeps its sound out (`InputSource::setFrozen`) and goes on
+  delivering pictures to its tile, Preview and ISO recording. Inputs inside a scene on
+  Program are not covered (the scene is on air, not the input). Tests
+  `SwitcherTest.InputIsFrozenOnlyOnAirAndLiveAgainOffAir`,
+  `ProgramOutputTest.HeldInputKeepsItsPictureOnProgramWhileItGoesOn`,
+  `GstInputsTest.FrozenInputKeepsItsPictureGoingAndHoldsItsSound`. Needs a check by the user
+  in the native app (log in on a page, find a page of a PDF while frozen). User's try
+  2026-12-13 19:24: three inputs frozen and live again on Program (PDF among them), a group
+  added, Program 60/60 fps throughout. Checked by the user 2026-12-13 (log in on a page and
+  finding a document's page while frozen).
+- Inputs panel order, groups and done mark (user request 2026-12-13): drag a tile onto
+  another to move it (`ProjectManager::moveInput`; the model moves its rows, so tiles and
+  their pictures stay); groups as tabs (`InputGroup`, migration 0011, members per group, an
+  input in several groups; *All* is not stored); `mini` input setting (no restart) shows the
+  input as a small chip under *Done*. The panel filters with `InputFilterModel` (group, mini).
+  Tests `InputGroupsTest.*` (order, groups, members, saving); the user project's copy was
+  migrated and shown offscreen with groups and done inputs. Checked by the user 2026-12-13 in
+  the native app: dragging tiles to another place and onto group tabs.
+  Fix (user report 2026-12-14: a tile could not be dropped onto a group tab): the dragged
+  ghost, and so the drop place, was 29 px below the pointer (positioned in the panel's
+  coordinates, while it lives in the panel's body under the title); a tab is 22 px high, so
+  the drop went to the tile below. Checked in an app run offscreen with a simulated drag
+  (temporary patch, removed): drop on the group tab adds the input to the group, moving a
+  tile still works. Checked by the user in the app (2026-12-14).
+- PTZ camera dialog (user report 2026-12-13): its hint ran under OK and Cancel in the
+  440-pixel-high controller window; the window grows to fit it and the form scrolls on low
+  screens. Checked by the user.
+- Not covered by this test: the picture on a real display, cameras, NDI, sound devices.
+
+## Opened projects start stopped (2026-12-12): Done (user check pending)
+
+Asked by the user: a video playing on Preview or Program when the project is closed must
+be stopped when the saved project is opened again. Play state was never saved; the case
+that failed was opening the file that was still open (same input ids, so sources and
+Program were kept). `ProjectManager::projectOpened` now resets `InputManager` and
+`Switcher`. Verified by `PlaybackDirectorTest.OpeningTheProjectAgainLeavesEveryClipStopped`
+(opened again while open: failed before the fix; closed and opened; Save As keeps playing).
+
+## M7g: Browser input: Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-12) instead of capturing a window. The system web views (Qt
+WebView) only show a native window and deliver no video frames, so the user accepted Qt
+WebEngine (decision D14).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Web page or HTML file as a video input at its size and frame rate | Done offscreen | `BrowserInputTest.TransparentPageKeepsItsAlphaAtThePageSize`, `OpaquePageIsDeliveredLikeAnyInput`; app run (offscreen, 1920×1080 at 30 fps) |
+| Transparent page as an overlay in a scene; switching it applies to a running scene | Done | `BrowserInputTest.TransparentPageIsAnOverlayInAScene` |
+| Pages keep their picture; page changes with animations do not crash | Fixed, user check pending | Reported by the user (white page, crash in Qt WebEngine's GPU thread). Cause: `grabWindow` of a hidden window builds a graphics device per grab. `BrowserInputTest.StillPageKeepsItsPicture`, `ManyPageChangesWithAnimations`; `browser_metal_tests` runs the browser and text tests on Metal without a window; 25 restarts and two 1080p pages at 30 fps, CPU 47 % of one core (`FUSION_PERF=1`) |
+| Extra CSS, reload | Done | `BrowserInputTest.CustomCssIsApplied`, `ReloadShowsTheChangedPage` |
+| Page not reachable: disconnected and tried again; page dialogs do not block | Done | `BrowserInputTest.PageThatCannotBeLoadedIsDisconnectedAndTriedAgain`, `PageDialogsDoNotStopThePage` |
+| Operating the page from a window of any size; no cursor and unchanged resolution on Program (asked 2026-12-12) | Done offscreen | `BrowserInputTest.PageCanBeOperated`, `LinksAndNavigationStayInThePage`, `ClicksForwardedFromAnotherWindowReachThePage`, `TypingReachesThePageWhileAnotherWindowIsActive` (typing failed in the user's app: the hidden window is never active); app run: a click in the 1100×680 control window followed a link of the 1920×1080 page (4 of 4 runs; 0 of 4 without a pointing device of its own, which no automated test reproduces) |
+| Addresses validated, no keys in the log | Done | `InputDefinitions.BrowserInputNeedsAWebOrFileAddress`; app run with a token in the address |
+| Builds without Qt WebEngine | Done | Local build with the module disabled; Linux CI (installs no Qt WebEngine, so the browser tests do not run there) |
+| Native app: hidden page window never seen, page keeps running while the app is in the background, Retina size, UI stays smooth | User check pending | Not run: only the offscreen platform was used |
+
+Open: drop-down lists of a page (`<select>`) open as a separate window and are not in the picture;
+page sound; cost of reading back frames on the UI thread at 1080p (not measured
+natively); H.264 video in pages depends on the Qt WebEngine build.
+
+## Backsound from sound-only files (2026-12-12): Done (checked by the user)
+
+Asked by the user after M7f: play music on Preview while Program shows another source,
+its sound on the output or a chosen bus. Clips already do this with AFV off and the
+routing buttons (MS / A / B); sound-only files were missing (no picture, so the input
+never became ready). Implemented after the user said "terapkan" (2026-12-12).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Sound-only file plays as a clip (paused at start, play, end, loop) with a picture | Done | `GstInputsTest.AudioOnlyFilePlaysItsSoundWithAStillPicture`, `AudioOnlyFileLoops`, `Mp3FilePlays` (skipped without lamemp3enc) |
+| Its sound reaches the audio hub only while playing | Done | `GstInputsTest.AudioOnlyFilePlaysItsSoundWithAStillPicture` |
+| Added with AFV off (heard without being on Program); video files unchanged | Done | `InputDefinitions.SoundOnlyFilesAreAlwaysOnForABacksound`; video file tests unchanged |
+| Add Input offers audio files | Done | File dialog filters (video and audio, video, audio, all) |
+| Clip controls say when a playing clip is not heard (AFV on, off air) and switch AFV | Done | Added after the user's screenshot (clip playing on Preview, not heard). App run (offscreen, test clip with sound): "AFV · NOT HEARD" while playing on Preview; after switching AFV off, the mixer's AFV is off and the master meter shows the clip's sound while Program is black |
+| Heard on the stream while Program shows a camera | Done | User check on 2026-12-12 ("sudah berhasil") |
+
+## M7f: Multiple stream destinations: Implemented (user check with real services pending)
+
+Chosen by the user (2026-12-12, "lanjut ke bagian M7 berikutnya" → "Multi-destinasi
+stream"). Specification 4.8 Advanced: multiple streaming destinations, independent output
+profiles; "never expose stream keys in logs". One encoder pipeline per destination (as
+D11: one encoder per output), so destinations can use different bitrates and audio buses.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Up to 4 additional destinations with their own settings, saved with the project | Done | `OutputSettings.ValidatesAdditionalStreamDestinations`, `AdditionalDestinationsPersistInOrderAndExportWithoutKeys`; migration 0010 |
+| Projects from before M7f keep their stream (main row by its derived id, else the first row) | Done | `OutputSettings.ProjectFromSchemaVersionNineHasOnlyTheMainStream` |
+| Own key per destination in the keychain; main key account unchanged | Done | `MultiStreamTest.StartsTheMainAndEveryEnabledDestinationWithItsOwnKey`, `RemovedDestinationKeepsItsKeyUntilTheRemovalIsUndone` |
+| STREAM starts every enabled destination; stop stops all; one can be stopped/started alone | Done | `MultiStreamTest.StopStopsEveryDestination`, `StopDestinationStopsOnlyThatOne`, `AdditionalDestinationAloneCanStream` |
+| One failing destination does not affect the others; its own reconnection | Done | `MultiStreamTest.OneFailingDestinationDoesNotStopTheOthers` |
+| Combined status (live while any is live; totals) | Done | `MultiStreamTest.CombinedStatusAddsUpTheDestinations`; the 14 single-destination tests unchanged |
+| Removing or disabling a live destination stops it | Done | `MultiStreamTest.RemovingOrDisablingALiveDestinationStopsIt` |
+| No key or server address in the log | Done | `MultiStreamTest.NoKeyOrServerIsLogged` |
+| UI: settings, per-destination status, stop/start one | Done | App run (offscreen, scratch project with a new id): Output Settings with two destinations (RTMPS/Bus A, disabled RTMP); *Stop Streaming* dialog listing Main, Facebook, Twitch with Start buttons |
+| Streaming to several real services at once | User check pending | Needs upload bandwidth for the sum of the bitrates |
+| Adaptive bitrate | Later | Not part of M7f |
+
+Full `ctest`: 359 tests; 350 pass, 9 skipped (hardware, NDI, performance), none failed
+(`OutputSinkTest.StreamsOverSrtToLocalListener` passed this time).
+
+## M7e: IP cameras and PTZ control: Implemented (needs hardware validation)
+
+Proposed after the user asked (2026-12-12) whether their Feelworld 4K12X PTZ camera
+(RTSP, ONVIF, VISCA over IP; switched by an ATEM Mini over HDMI, PTZ driven by the IR
+remote today) can be added by IP and controlled over ONVIF from the app, in a separate
+PTZ dialog; accepted with "lanjutkan sesuai usulan". Specification 4.11: discovery,
+connection, pan, tilt, zoom, focus, presets, speed; one adapter per protocol.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| IP camera input (RTSP, video and audio), password in the keychain | Done; needs a real camera | `IpCameraTest.ReceivesVideoAndAudioWithThePasswordFromTheCredentialStore` (local gst-rtsp-server with basic auth, H.264 + Opus) |
+| Unreachable camera / wrong password: disconnected and retried, no credentials shown | Done | `IpCameraTest.UnreachableCameraIsDisconnectedAndRetried`, `WrongPasswordIsNotConnected`; URL with credentials rejected (`InputDefinitions.IpCameraNeedsAnRtspAddressWithoutCredentials`) |
+| PTZ cameras saved with the project (no password), link to an input | Done | `PtzCameras.*` (5 tests), `PtzCamera.*`; migration 0009 |
+| Separate adapter per protocol (ONVIF now) | Done | `ptz::PtzAdapter`, `PtzAdapterFactory`; `OnvifPtzAdapter` in `integrations/ptz` |
+| Discovery | Done; needs a real network | `OnvifDiscovery.CollectsProbeMatches` (probe answered over UDP on localhost) |
+| Connection (WS-Security digest with the camera's clock, HTTP digest) | Done; needs a real camera | `OnvifAdapter.ConnectsWithTheCameraClockAndReadsProfilePresetsAndStream` (fake camera 1 h ahead), `WrongPasswordIsAnError`, `UnreachableCameraIsAnError` |
+| Pan, tilt, zoom, focus, auto focus, home | Done; needs a real camera | `OnvifAdapter.MovesAreSentOneAtATimeAndTheLatestWins`, `PresetsHomeAndFocusCommands`, `CameraWithoutPtzConnectsWithoutControls` |
+| Presets (camera's own: recall, save, overwrite) | Done; needs a real camera | `OnvifAdapter.PresetsHomeAndFocusCommands` |
+| Speed configuration | Done | `PtzManagerTest.CommandsAreScaledByTheCameraSpeeds` |
+| Camera follows Preview | Done | `PtzManagerTest.SelectionFollowsThePreviewInputLink` |
+| UI | Done | App run (offscreen, scratch project with a new id, simulated ONVIF camera): PTZ window connected with 6 presets; an offline camera's error shown; PTZ button in the header |
+| VISCA over IP | Later | Second adapter if the user's camera needs it (its ONVIF profile and VISCA port are not published) |
+
+Checked with a real camera by the user (2026-12-14, PTZ camera at the user's venue, ONVIF on
+port 2000): connected, pan/tilt, zoom and presets work; its video came in as an IP camera
+input from the stream address the camera reported (about 27 fps in the health line).
+Found and fixed the same day, with the user's further requests:
+
+| Item | Status | Verified by |
+|---|---|---|
+| Discovery listed a device under a host name the Mac could not resolve (`cam-…:5357`): the address of the answer replaces a host name; devices that are no video transmitter are left out | Done | `OnvifSoap.HostNamesTheComputerMayNotKnowAreReplaced` |
+| Service and stream addresses under such a host name use the device's host | Done | `OnvifAdapter.ServicesUnderAnUnknownHostNameUseTheDeviceAddress` |
+| The error of a camera stayed in the controller after it connected: it goes once that camera is connected | Done | App code; needs the user's check |
+| Presets named like their key number showed "1  1": the number once | Done | QML |
+| Binding loop warning of the remove dialog (logged 9 times) | Done | Reproduced with a minimal QML file (Qt's macOS dialog style); fixed width; no warning in an app run |
+| Picture settings of the camera (user request): image (brightness, contrast, saturation, sharpness), white balance (mode, red/blue gain), exposure (mode, shutter, gain, iris), backlight, wide dynamic range, day/night; what the camera offers over ONVIF imaging, stored in the camera. Hue, styles, noise reduction and AWB sensitivity of its web page are not part of ONVIF | Done; needs the user's check | `OnvifSoap.ReadsAndChangesPictureSettings`, `OnvifAdapter.ReadsAndChangesPictureSettingsOneAtATime` (changes one at a time from what the camera reports, so a gain does not put the white balance mode back) |
+| Auto focus box shows the camera's focus mode | Done | Same tests (focus mode read) |
+| PTZ button on the tile of an input linked to a PTZ camera, and *PTZ Controller…* in its menu: opens the controller on that camera (user request) | Done | App run offscreen: button on the linked input's tile only, no QML warnings |
+| PTZ bar under Preview and Program when the input there is linked to a PTZ camera (user request): joystick (proportional pan/tilt, dead zone, stops on release), zoom −/+ (hold), the camera's presets, ⋯ opens the controller. Commands go to that camera, the controller's selection stays | Done; needs the user's check with the camera | `PtzManagerTest.CommandsForAGivenCameraLeaveTheSelectionAlone`; app run offscreen with a linked camera: bar on Preview ("Connecting…", controls off until connected), no QML warnings |
+| Pan / tilt as buttons or joystick in the PTZ Controller, home from the joystick (double click on its centre), also on the monitors' bar (user request 2026-12-14) | Done; needs the user's check | `AppSettingsTest` (`ptz_pad_style`), `PtzManagerTest.CommandsForAGivenCameraLeaveTheSelectionAlone` (home per camera); `PtzJoystick.qml` rendered and its moves checked with Qt's `qml` tool (dead zone, full right, up, stop at the centre, clamped diagonal, stop on release); app run offscreen with the joystick setting: no QML warnings |
+| IP camera input settings and PTZ camera address shown (user request 2026-12-14: after adding, only the name was left): *IP Camera Settings…* in the input menu (name, RTSP address, user name; empty password keeps the stored one, a new one reconnects); PTZ Controller shows host:port of the selected camera and in its list | Done (checked by the user 2026-12-14) | `PtzCamera.EndpointShowsHostAndPort`; app offscreen (temporary hooks, removed): dialog with the input's values and "Unchanged" password, PTZ status "192.0.2.20:8080 · Connecting…" and list "Stage Cam — 192.0.2.20:8080" |
+| Still clicks (user report 2026-12-14; log: 0 lost packets, clock 0.015 %, ~31 timestamp gaps of ~19 ms ahead per 10 s): the camera stamps its AAC sound (MPEG4-GENERIC, 48 kHz) on a 20 ms grid, so every 15th packet steps two frames; `rtpmp4gdepay` took that for interleaving and reordered frames (a click every 0.32 s; also found at multiples of 0.32 s in the user's replay buffer). `audio::AacRtpTimestamps` rewrites the RTP timestamps before the depayloader to follow the frames while sequence numbers continue (camera time again after lost packets or > 3 frames off) | Done (checked by the user with the real camera 2026-12-14: sound clean) | `AacRtpTimestamps.*` (5 tests: frame length from the config, frames from the AU headers, 20 ms grid followed incl. wrap-around, correct streams unchanged, resync after loss or jump); test server with 20 ms-grid timestamps: click spikes every 0.32 s before, 1 at the start after; no regressions with jitter 150 ms, clock −240 Hz, 2 % loss (spikes only at lost packets) |
+| Fewer clicks but some left (user report 2026-12-14; no breaks in the log after the start): lost packets made the compensator speed up to its limit (2 % loss on a test server: up to 62 breaks per 10 s). Lost packets are now reported by the jitter buffer (`do-lost`) and filled with silence of their length; the log notes gaps, lost and late packets per 10 s and the camera's sound clock per minute, to tell network loss from the camera's own sound | Done (superseded by the AAC timestamp fix below; checked by the user 2026-12-14) | Test servers: 2 % audio packet loss: 0 breaks after the start (lost packets logged); clock +0.5 % / −0.5 %: 0 breaks, clock logged as +0.503 % / −0.499 %; uneven stamps and 150 ms jitter: breaks only in the first 10 s; `DriftCompensator.*` incl. gap and restart counts |
+| Clicks again with a re-added and another IP camera (user report 2026-12-14): no breaks in the log after the start, so inside the input. Cause: the camera's sound clock differs from the computer's; `audiorate` filled or cut 100 ms at a time (shown with a test server 0.5 % slow: 2 fills of 100 ms in 45 s). Now `audio::DriftCompensator` resamples by the measured drift (linear interpolation, at most 2 %, ratio smoothed over 0.5 s, differences worked off over 2 s) in a probe before the sound appsink, with even timestamps | Done (checked by the user 2026-12-14) | `DriftCompensator.*` (5 tests: no change without drift, ±0.5 % and 0.02 % followed within 10 ms over 60 s with ±3 ms jitter and no jump in a tone, even output timestamps with ±20 ms jitter, restart after a gap, limit); app with local RTSP servers: 0 breaks for clock +0.5 %, −0.5 %, uneven stamps; 150 ms network jitter: breaks only in the first 10 s |
+| Crackling sound of the IP camera (user report 2026-12-14): pictures and sound leave the input at their time (sync, receive latency) instead of at network arrival; unevenly stamped camera sound made even (`audiorate`); the audio engine logs breaks of an input's sound | Done; checked by the user with the camera (2026-12-14): no clicks heard in 2–5 min, no break in the log over 4 min (the try before `audiorate`: 1–4 breaks of ~30 ms per 10 s) | Local RTSP server with 0–60 / 0–150 ms jitter after the payloader (scratch tool, gst-rtsp-server + netsim): 174 breaks in 70 s before, 9 in the first 10 s after and none later; a server stamping its sound unevenly: 69 before, 0 with `audiorate`; video 30/30 fps; `IpCameraTest` (loopback) passes |
+
+Full `ctest`: 347 tests; all pass (9 hardware/performance/NDI tests skipped) except
+`OutputSinkTest.StreamsOverSrtToLocalListener`, which failed in all three full runs on
+macOS on 2026-12-12. It uses only `SampleHub`, `GstOutputSink` and its own SRT receiver,
+none of which M7e changed; it is listed as flaky since 2026-12-11 and passed on Linux CI
+for M7d.
+Finding during the app run: copies of the user's project share its project id, so the
+app read the stored stream key, and macOS asked for keychain access (the rebuilt binary
+is not the one the user allowed); the run waited on that prompt. Later runs used a copy
+with a new project id.
+
+## M7d: NDI: Implemented (needs NDI runtime for validation)
+
+Chosen by the user (2026-12-12) as the next M7 part. The GStreamer NDI plugin is
+installed; the NDI runtime is not (it is the user's install, not shipped).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| NDI input: video and audio of a network source, as an input like a camera | Implemented, needs hardware validation | `buildNdi` pipeline; `InputDefinitions.NdiInputNeedsASourceNameAndCarriesVideoAndAudio`, `InputsPersistence.NdiInputIsSavedAndReloaded` |
+| Discovery of NDI sources | Implemented, needs runtime | `DeviceMonitor::Kind::NdiSource`; starts only from *Add Input › NDI Source* |
+| Reconnection when a source disappears | Implemented, needs runtime | Error → Disconnected, retry every 3 s |
+| NDI output of Program (video + master audio) | Implemented, needs runtime | `Container::Ndi` in `GstOutputSink`; `NdiOutputTest` (7 tests: config, rename, invalid name, no project, failure, format change, project close, shutdown) |
+| Clear message without the runtime | Done | `NdiTest.WithoutTheRuntimeInputsOutputsAndDiscoveryExplainWhatToInstall` (input, output, discovery) |
+| NDI sources not listed as cameras/microphones | Done | `NdiTest.ProviderIsKeptOutOfGenericDeviceMonitors` |
+| Loopback send/receive | Pending | `NdiTest.LoopbackSendsAndReceivesVideoAndAudio` with NDI Tools installed and `FUSION_TEST_NDI=1` |
+| UI | Done | Offscreen screenshot: NDI button in the header; NDI submenu and Output Settings section load without QML errors (smoke test) |
+
+## Diagnostics after the lag report (2026-12-12): Implemented
+
+The user reported lag after a few minutes. Logs: two runs hung at shutdown in
+"Finishing output replay buffer" (their replay folders 50452 and 52368 stayed in the
+cache); the next run was slow before anything was on air. Not reproduced offscreen (90 s
+idle, 4 min with Scene 1 on air: Program 60 fps, RAM stable about 400 MB, clean exit;
+two of the user's clips were not readable from the test session).
+
+| Item | Status | Verified by |
+|---|---|---|
+| Health line every 30 s (CPU, RAM, Program, UI, per-source pipeline/display fps) | Done | `HealthReport` tests; app run (offscreen): lines every 30 s |
+| Shutdown watchdog (per-step budget, logged, forced exit) | Done | `ShutdownWatchdog` tests; app run with a simulated 60 s hang: ended after 8 s with "Shutdown hung in step replay buffer" in the log file |
+| Stale replay folders removed at start | Done | `ReplayWorkDirectories` test; app run removed the 2 leftover folders |
+| Cause of the replay-buffer shutdown hang | Fixed 2026-12-13 | End-of-stream waited for the live audio mixer under overload; see "Fixed (2026-12-13)" above and `OutputSinkTest.FinishesWhenTheVideoStopsComingAndTheAudioQueueIsFull` |
+
+Full `ctest`: 305/305 on macOS. Windows process check (`OpenProcess`) not built yet.
+
+## M7c: Audio routing and channel processing: Implemented (user check by ear pending)
+
+Chosen by the user (2026-12-11) as the next M7 part ("advanced audio routing").
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Buses Master, A, B with fader, mute, meter, limiter | Done | `AudioEngineTest.ChannelRoutedToBusAIsHeardThereAndNotOnMaster`, `LimiterKeepsTheBusBelowTheCeiling`; `MixState.BusFactorsFollowRoutingAndMonitorBus` |
+| Per-channel routing to any set of buses | Done | Engine and mixer tests above; `AudioMixerTest.RoutingProcessingAndBusesReachEngine` |
+| Stream and recording take a chosen bus | Done | `StreamingManagerTest.StreamsTheChosenAudioBus`, `RecordingManagerTest.RecordsTheChosenAudioBus` |
+| Monitor hears a chosen bus | Done | `MixState` tests; `AppSettingsTest` (`audio_monitor.source`, unknown value falls back to master) |
+| Pan, delay 0–500 ms | Done | `PanToTheLeftSilencesTheRightSide`; `ChannelDelayPostponesItsAudio` (300 ms measured 306 ms) |
+| Noise gate, 3-band EQ, compressor | Done | `ChannelDsp` (7 offline tests: EQ response, neutral settings, compressor ratio, gate closing and opening, pan, limiter ceiling) |
+| Noise suppression | Deferred | No suitable element in the GStreamer build (decision D13); listed in Open items |
+| Settings saved, migrated and exported | Done | `RoutingFiltersAndBusesPersist` (including filter rows deleted with their input), `RoutingAndFiltersAreExported`; migration 0008 |
+| UI | Done | Offscreen screenshot: channel strip (pan, AFV, FX, MS/A/B), Bus A/B strips, LIM, Hear combo; Output Settings audio source combos |
+| Sound check by ear (filters, buses on a stream) | Pending | User |
+
+Full `ctest`: 295/295 on macOS (8 hardware/performance tests skipped).
+`OutputSinkTest.StreamsOverSrtToLocalListener` failed in several runs alone on
+2026-12-11 (known flaky, see Open items; no output code changed in M7c).
+
+## M7b: Fullscreen output and multiview: Implemented (needs hardware validation)
+
+Asked by the user (2026-12-11): show Program or a multiview fullscreen on an extended
+display. No milestone covered it; it became the second M7 part.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Program fullscreen on a chosen display | Implemented, needs hardware validation | *View › Fullscreen Program On ›* lists every connected display (size, "this window", "main display"); `OutputWindow.qml` opens on that screen fullscreen; one display only here |
+| Multiview: Preview, Program, all inputs; labels, tally, audio meters, connection status | Done | App run (offscreen, copy of a project): multiview window screenshot shows both layouts with labels, tally borders and input status |
+| Layouts | Done | Standard (Preview and Program large, inputs below) and Grid (equal tiles); saved in the machine settings (`AppSettingsTest`) |
+| Window mode | Done | *Program in a Window*, *Multiview in a Window* |
+| Close: Esc, menu, window close, display unplugged, project closed | Done (unplug needs hardware validation) | `DisplayOutputModel::onScreenRemoved` closes the output and tells the user |
+| Output is not opened at start | Done | The output is opened only from the menu |
+| Extra monitors do not disturb the main window | Done | `SwitcherViewModel` keeps several Preview and Program sinks; the input sinks already allowed several |
+| Fullscreen opens on the chosen display (user check) | Done | Checked by the user on a second display (2026-12-11) after the fix |
+| Closing the main window closes the output and quits | Done | App run (offscreen): output open, main window closed, process exits with 0 |
+| Program monitor clip transport, monitors aligned (user request) | Done | Screenshot: both bars at the same height, Program bar empty without a clip |
+| Display stays awake while the app runs (user request) | Done on macOS; Windows/Linux need validation | `pmset -g assertions` shows `PreventUserIdleDisplaySleep` from the app while it runs, gone after exit; Linux build in Docker |
+
+## M7a: Instant replay, slow motion, ISO recording, MP4 copies: Implemented (user check pending)
+
+Decisions chosen with the user (2026-12-11, D12): M7 starts with replay + ISO (no
+external SDK or hardware); the replay buffer is encoded segments on disk.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Rolling replay buffer | Done | `OutputSinkTest.RollingSegmentsJoinIntoAPlayableClip` (old segments deleted, start times reported, joined clip decodes); `ReplayManagerTest.BuffersTheProgramInRollingSegments` |
+| Replay selection (IN/OUT, last n seconds), duration | Done | `ReplayManagerTest.MarkInAndOutCutsTheCoveringSegmentsIntoAClip`, `InstantReplayTakesTheLastSeconds`, `ReplayStartIsClampedToTheBuffer`, `RefusesWithoutBufferOrMarkIn` |
+| Slow motion, playback speed | Done | `GstInputsTest.ReplayPlaysItsRangeAtTheChosenSpeed` (600 ms range: 612 ms at 100 %, 1207 ms at 50 %); `SpeedAppliesToTheReplayInput` |
+| Replay transition to Program | Done | Replay is an input: CUT/AUTO/Take; app run (offscreen, copy of a project): replay cut from the buffer, taken to Program at 50 %, Program title "Replay" (screenshot) |
+| Replay storage management | Done | Buffer bounded by `max-files`; at most 20 clips (`KeepsAtMostTheNewestClips`); work folder removed when the project closes and at exit (`ClosingTheProjectStopsTheBufferAndRemovesClips`; checked after the app run) |
+| ISO recording | Done | `OutputSinkTest.IsoRecordingTakesTheInputsSamples`, `SilentAudioTrackWhenTheSourceHasNoAudio`; `RecordingManagerTest.RecordsMarkedInputsAsIsoFilesWithTheProgram`, `IsoFailureDoesNotStopTheRecording`; app run: program and ISO file 1080p60 H.264 + AAC, ~9.9 s each (ffprobe) |
+| Remux MKV → MP4 | Done | `OutputSinkTest.RemuxesMatroskaToMp4` (same frame count), `RemuxReportsAMissingFile`; `RecordingManagerTest.ConvertsFinishedMatroskaToMp4`; app run: both MP4 copies have the MKV's frame counts |
+| Unsupported hardware reported clearly | Done | Missing `splitmuxsink` or encoder → replay buffer error in the panel and dialog (`BufferFailureIsReported`) |
+
+Needs a check in the native app: Replay panel (IN/OUT, REPLAY LAST, speeds, Take) with a
+camera, the Output Settings ISO and MP4 options, playing ISO and MP4 files in a player.
+
+## M6: Streaming and recording: Done
+
+Decisions chosen with the user (2026-12-11, D11): stream keys in the OS keychain; MKV as
+default recording format (MP4 available); a separate encoder per output; hardware
+encoder by default with x264 as fallback.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Live stream starts and stops correctly | Done; user-checked with YouTube (native app, camera, 2026-12-11) | `OutputSinkTest.StreamsOverSrtToLocalListener`, `StreamsOverRtmpToLocalServer` (ffmpeg as RTMP server, received FLV decoded); `StreamingManagerTest.*`; app run (offscreen, copy of a project): SRT stream from the real program output received, 1080p60 H.264 + AAC (ffprobe: 229 frames in 3.8 s) |
+| Recording can be started and stopped | Done | `RecordingManagerTest.*`; app run: REC started and the file finished at exit |
+| Recording files can be played | Done | `OutputSinkTest.RecordsPlayableMatroska`, `RecordsPlayableMp4`, `RecordsWithSoftwareEncoder` (decoded to the end, video + audio); app recording: ffprobe 1920×1080 60 fps H.264, AAC 48 kHz stereo, 242 frames in 4.04 s |
+| Errors are logged | Done | Every failure goes to `fusion.output` and the error dialog; `FailedConnectionReportsErrorWithoutStreamKey`, `NeverLogsTheStreamKey` |
+| Resource usage is monitored | Done | `ResourceMonitor` tests; CPU/RAM in the status bar; stream bitrate and dropped frames |
+| RTMP, SRT output | Done | See above; RTMPS uses the same `rtmp2sink` path (TLS), needs a check with a real service |
+| Recording profiles, MP4, MKV | Done | `OutputSettings.PersistWithProjectAndExportWithoutKey`, recording tests |
+| Hardware encoding | Done on macOS (`vtenc_h264_hw`); NVENC/QSV/AMF/VA/MF need hardware validation | `OutputSinkTest.EncoderSelectionFindsAnEncoder` |
+| A/V sync of encoded output (open from M5) | Done for the encoder path | Recorded audio and video tracks start and end within 30 ms (bound 100 ms) |
+
+Checked by the user in the native app (2026-12-11): Output Settings with a stream key,
+STREAM to YouTube (picture received live), REC saved to the Movies folder. Still open:
+RTMPS and other services, hardware encoders other than VideoToolbox.
+
+## M5b: Clip playback controls: Implemented (user check pending)
+
+Added at the user's request after M5 (vMix-like clip handling; not in the original
+roadmap, placed before M6 because clips must start on air, not before). Decisions
+(2026-12-11, D10): auto play on by default; pause and rewind when off air; controls under
+Preview and on tiles; videos in scenes follow the same rule; cameras and other live
+sources always run.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Clips open paused on their first frame (thumbnail) | Done | `GstInputsTest.VideoFileStartsPausedOnFirstFrame`; offscreen screenshot (0:00, −0:36, play icon on the tile) |
+| Play, pause, restart, seek, loop, end on last frame | Done | `VideoFilePlaysAndHoldsLastFrameWithoutLoop`, `VideoFilePauseAndSeek`, `VideoFileLoops` |
+| Auto play on air, pause and rewind off air (inputs and scenes, CUT and AUTO) | Done | `PlaybackDirectorTest.*` (8 tests) |
+| Audio and loop on/off from the clip controls | Done | Same settings as the Audio Mixer M button and the loop option; `ClipOptionsChangeWithoutRestart`, `ChangingClipOptionsDoesNotRestartIt` |
+
+Needs a check in the native app: the transport bar and tile controls, CUT/AUTO with
+clips (start exactly on air), clips inside scenes.
+
+UI polish (user request, 2026-12-11): Scene Editor restyled (small sliders, check boxes,
+− / + steppers, compact buttons) and responsive (stacked layout below 460 px); Audio
+Mixer scroll bar visible on overflow. Checked with offscreen screenshots of both
+layouts; ctest 206/206. Then the same controls across the whole app (Transition, Inputs,
+Scenes, Audio Mixer, Welcome, dialogs); offscreen screenshots of the workspace, Welcome
+and the project dialog. Needs a check in the native app (stepper hold-to-repeat, typing,
+drop-down pop-ups, dialogs).
+
+Open finding: `AudioEngineTest.MasterFaderScalesMix` timed out once waiting for the
+test tone in 9 stress runs (media suites 3× in parallel); not reproduced standalone or in
+the 8 other runs. To investigate.
+
+Tests: 156 unit tests, 49 integration tests (+8 opt-in), 1 smoke test; all pass.
+
+## M5: Audio engine: Done (microphone needs hardware validation)
+
+Design chosen with the user (2026-12-11, decision D9): sources are video-file audio,
+audio inputs (microphone / interface) and the test-pattern tone; per-channel
+audio-follows-video switch; one master bus; headphone/speaker monitoring with a device
+choice. Monitoring was first off by default; after the native check the user chose on
+by default (system default output).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Multiple inputs | Done (automated); microphone needs hardware validation | `AudioMixerTest.StartsEngineAtProjectRateWithChannelsOfInputsWithAudio`, `AudioEngineTest.ChangingChannelSetRebuildsAndKeepsRunning`; app with a copy of the user's project: video-file audio and test tone metered side by side (offscreen screenshot) |
+| Levels shown | Done | `AudioEngineTest.ToneOnAirReachesMasterAndChannelMeter`, `MutedChannelIsSilentOnMasterAndMeter`, `MasterFaderScalesMix` (−20 dB measured ± 2 dB); meters in the Audio Mixer panel |
+| A/V in sync | Done for the mixer path; end-to-end check in M6 | Audio and video are both stamped on arrival in one time base; input-to-master latency 1–9 ms (`InputAudioReachesMasterWithLowLatency`, bound 120 ms); video files decode audio and video against the same clock. Sync of encoded output can only be measured once encoding exists (M6) |
+| No blocking in audio callbacks | Done | `AudioEngineTest.MasterKeepsRunningWhileUiThreadIsBlocked` (≥ 35 of ~50 blocks while the UI thread sleeps 500 ms); gains evaluated on the mixer thread; meters stored by the bus sync handler; UI polls levels at 20 Hz |
+
+Also done: AFV following Program inputs and visible layers of the Program scene,
+AFV fades during AUTO (`AfvFadeOutFollowsTransitionTiming`), solo as pre-fader listen on
+the monitor only, monitor branch (tested with `fakesink`; a failing device falls back
+to running without monitor), settings persistence and migration 0005
+(`AudioSettingsTest.*`, `AudioMigration.*`), monitor settings in `settings.json`.
+
+Native check (user, 2026-12-11, 1080p60 project with two video files, the camera in a
+2-layer scene on Program): monitor heard on Bluetooth headphones (soundcore V20i),
+meters, mute and AFV of the Program scene's layers as expected.
+
+Still to check in the native app: the
+built-in microphone (macOS asks for microphone permission), fader/meter feel, AFV
+during CUT/AUTO by ear. External microphones and audio interfaces need hardware
+validation.
+
+Not in M5 (later work, M7 "advanced audio routing"): more buses, EQ/compressor,
+per-channel delay, pan.
+
+Tests: 148 unit tests, 46 integration tests (+8 opt-in), 1 smoke test; all pass locally
+(macOS); test media suites repeated 5× under parallel load without failure.
+
+## M4: Scenes and compositing: Done
+
+Design chosen with the user: a scene is a switcher source like an input (vMix model,
+decision D8); editing by properties panel, layout presets and drag/resize on the Preview
+monitor.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Multiple sources composited | Done | `SceneSourceTest.LayersStackBottomToTop`, `SameInputInTwoLayers`, `OpacityAndVisibility`, `CropRemovesPartOfTheSource`, `ChromaKeyRevealsLayerBelow` (colours measured in pixels) |
+| Layer order works | Done | `SceneSourceTest.LayersStackBottomToTop` (reorder while running), `ScenesTest.LayerOrderPersists` |
+| Scene switching works | Done (automated); native check pending | `SceneSourceTest.SceneGoesToProgramLikeAnInput`, `SceneManagerTest.*` (scene on Preview/Program/transition, removal, format change) |
+| Transforms persist | Done | `ScenesTest.ScenesAndLayersPersist` (geometry, opacity, crop, chroma key round trip), `ScenesMigration.ProjectFromSchemaVersionThreeOpensWithoutScenes` |
+
+Also done: live editing without rebuilding the pipeline (`PositionAndSizeChangeLive`),
+structural edits rebuild it (`AddingLayerRebuildsAndRestarts`), layout presets, Scenes
+panel and Scene editor panel, layer boxes on the Preview monitor (offscreen screenshot
+checked: boxes, selection, resize handle, editor layout).
+
+Needs a manual check in the native app (video is black offscreen): drag/resize on the
+Preview monitor, chroma key on real footage, CPU use with a 1080p60 scene on Program
+(the scene is composited twice, see D8).
+
+Native check (user, 2026-12-11, 1920×1080 @ 60 fps project, two video files and a test
+pattern): a 2-layer scene (full-screen video + PiP video) shows correctly on Program after
+CUT. Program output reached only 33.2 of 60 fps with the scene on Program: the CPU
+compositor composites the scene and then Program again (D8). Next step: measure and
+reduce compositing cost (e.g. skip the second pass when a scene is on Program alone,
+or move compositing to the GPU, D7).
+
+Performance fix (2026-12-11). Cause: compositors left the pixel format open, chose AYUV,
+and each 1080p frame was converted back on a single thread; even the program output
+alone reached only 37 fps. Now everything blends in NV12 (AYUV only for chroma-keyed
+scenes). `PerformanceTest` on this Mac (debug build, 1920×1080 @ 60, two 1080p60
+test-pattern inputs):
+
+| Scenario | Before | After |
+|---|---|---|
+| Black on Program | 34 fps, 2.2 cores | 60 fps, 0.6 cores |
+| Input on Program | 27 fps, 2.6 cores | 60 fps, 0.7 cores |
+| 1-layer scene on Program | 19 fps, 3.6 cores | 59 fps, 0.7 cores |
+| PiP scene on Program | 20 fps, 4.6 cores | 60 fps, 1.1 cores |
+| PiP scene with chroma key on Program | — | 60 fps, 2.4 cores |
+
+App check with a copy of the user's project (video file + test pattern, 2-layer scene
+on Program, offscreen): status bar 60.0 / 60 fps. The second compositing pass of a scene
+on Program costs little (0.70 vs. 0.66 cores for an input), so it stays (D8).
+
+Native check after the fix (user, 2026-12-11, 1080p60 project with two video files, a
+test pattern and the MacBook camera; 2-layer scene with PiP on Program): status bar
+60.2 / 60 fps.
+
+User check of the scene on Program at 60.2 / 60 fps completed M4.
+
+Not in M4 (later work): nested scenes, layer rotation, borders/shadows, scene
+thumbnails, JSON import of scenes.
+
+Tests: 125 unit tests, 29 integration tests (+1 opt-in hardware test), 1 smoke test;
+all pass locally (macOS) and the build has no warnings (`-Werror`).
+
+## M3: Live switcher: Done
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Preview and Program are independent | Done | `SwitcherTest.PreviewSelectionDoesNotChangeProgram`, `CutSwapsPreviewAndProgram`; Program is rendered by its own pipeline |
+| Cut works reliably | Done | `ProgramOutputTest.CutSwitchesProgramInput` (< 500 ms), `SwitchNeverShowsStaleInput`, `CutHasNoBlackGap`; 5 consecutive runs without failure |
+| Fade works reliably | Done | `ProgramOutputTest.FadeBlendsFromProgramToPreview` (mid-fade mix measured in pixels), `SwitcherTest.AutoFadeRunsForTheConfiguredDuration`, `CutDuringFadeCompletesIt` |
+| Switching does not freeze the UI | Done by design, not measured | CUT/AUTO only change state on the UI thread; fades advance in the compositor's streaming thread; pipeline state changes on the program executor |
+| Output frame rate is monitored | Done | `ProgramOutputTest.RendersBlackAtProjectRateWithoutInputs` (30 ± 4 fps), `ProgramOutputStats.ReportsDegradedOutputAfterTwoSlowSeconds`; status bar shows measured / target fps |
+
+Also done: transition type and duration stored in the project (migration `0003`),
+keyboard shortcuts (1–9 Preview, Enter Cut, Space Auto), red/green tally on input tiles,
+"Cut to Program" in the input context menu. Native render checked: Preview shows live
+input, Program renders black until the first switch, status bar shows 31.5 / 30 fps
+shortly after start.
+
+Manual check on 2026-12-11 (user, 1920×1080 @ 60 fps project with a video file and a
+test pattern): Preview, tally and transition controls worked, but the Program output
+rendered no frames for the whole session (log: "0 of 60 fps"). Not reproducible in 45
+later automated and app runs. Fixed by creating the compositor with `force-live` and
+adding a stall watchdog that restarts the output after 3 s without frames
+(`ProgramOutputStats.RecoversAfterThreeSecondsWithoutFrames`); new tests
+`RendersFullHdAt60Fps` and `StartsReliably`.
+
+Repeat check after the fix (user, 2026-12-11, same 1080p60 project): CUT and AUTO work,
+Program shows video at 60 fps. Still open: CPU use with several 1080p inputs. Note: on
+hosted CI runners (2 vCPU, debug build) the CPU compositor reaches only ~33 of 60 fps at
+1080p60, so 1080p60 needs a reasonably fast machine until a GPU path exists (D7).
+
+Tests at the end of M3: 103 unit tests, 19 integration tests (+1 opt-in hardware test),
+1 smoke test.
+
+## Deferred M7 parts (2026-12-12)
+
+Decided with the user after M7f ("Tunda dan catat dulu ketiganya, nanti akan
+dikembangkan di Windows saja terlebih dahulu"). The user's development Mac has no code
+signing identity and only the Command Line Tools (no Xcode).
+
+| Part | Specification | Notes for the Windows work |
+|---|---|---|
+| Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
+| Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | GStreamer `webrtcbin`; guest joins from a browser link; LAN first, internet needs a TURN/relay server (decide hosting and cost first) |
+| MIDI controller | Integration list, `midi_mappings` table | Needs a MIDI library (e.g. RtMidi, MIT; document in TECH_STACK first); learn mode mapping notes/CC to CUT, AUTO, Preview selection, faders |
+
+## Open items carried forward
+
+- Hardware validation: USB webcam, USB HDMI capture card, unplug/replug, external
+  microphone and audio interface.
+- CI: run the macOS job manually (Actions → CI → Run workflow) before releases.
+- Measure UI responsiveness and CPU use with several 1080p inputs (performance tests),
+  including the CPU compositor for Program (decision D7).
+- Move project file I/O off the UI thread once projects contain scenes and inputs.
+- JSON configuration import in the UI.
+- Windows and Linux builds (Qt ≥ 6.5 required).
+- LGPL FFmpeg build and codec licensing review before any distribution.
+- Flaky test: `OutputSinkTest.StreamsOverSrtToLocalListener` sometimes receives no
+  frames on macOS (about 1 run in 5–8) while the sink reports running; cause not found
+  yet. Passes on Linux.
+- Audio: noise suppression and echo cancellation need a DSP library (decision D13).
+- NDI: validate with NDI Tools installed (loopback test, a real NDI camera or OBS/vMix
+  sender, NDI output seen in NDI Studio Monitor); macOS local-network permission prompt.
+- Shutdown hang in "Finishing output replay buffer" (2026-12-11, twice in the native
+  app): fixed 2026-12-13 (end-of-stream to each source without waiting); the shutdown
+  watchdog stays as a safety net.
+- Lag after a few minutes (scene with two clips, fullscreen output): read the `Health:`
+  lines of the next occurrence.
+- Flaky test: `SceneSourceTest.AddingLayerRebuildsAndRestarts` failed once in a full
+  parallel run in Docker (Ubuntu 24.04, 2026-12-11); it passed 5 of 5 runs alone.

@@ -1,0 +1,1280 @@
+#include "gstreamer/gst_audio_engine.h"
+
+#include "audio/channel_dsp.h"
+#include "core/logging.h"
+#include "gstreamer/device_monitor.h"
+#include "gstreamer/gst_runtime.h"
+#include "gstreamer/gst_utils.h"
+
+#include <QMetaObject>
+
+#include <gst/app/gstappsink.h>
+#include <gst/app/gstappsrc.h>
+#include <gst/audio/audio.h>
+#include <gst/gst.h>
+
+#include <algorithm>
+#include <array>
+#include <string_view>
+#include <chrono>
+#include <cmath>
+#include <utility>
+#include <vector>
+
+namespace fusion::media {
+
+using core::ErrorCode;
+using core::makeError;
+using core::Result;
+
+namespace {
+
+constexpr auto kModule = "media.audio";
+constexpr auto kStateChangeFailed = "fusion-state-change-failed";
+// A channel could not be added to the running mix: the pipeline is built anew.
+constexpr auto kRebuildNeeded = "fusion-audio-rebuild";
+constexpr auto kMonitorPrefix = "monitor-";
+// Extra time the mixers wait for input blocks: absorbs scheduling jitter of the inputs.
+constexpr GstClockTime kMixerLatency = 40 * GST_MSECOND;
+// An input block whose arrival time deviates more than this from the continuation of the
+// previous block is restamped at its arrival time (below kMixerLatency, so it is never late).
+constexpr GstClockTime kResyncThreshold = 30 * GST_MSECOND;
+// Breaks in an input's sound (restamps) are logged at most this often per input.
+constexpr GstClockTime kBreakReportInterval = 10 * GST_SECOND;
+constexpr GstClockTime kOutputBlock = 10 * GST_MSECOND;
+constexpr GstClockTime kLevelInterval = 50 * GST_MSECOND;
+// Meters fall back to silence when their level element has not reported for this long.
+constexpr auto kLevelStale = std::chrono::milliseconds(300);
+constexpr double kMaxPadVolume = 10.0;
+// Queues between a channel and the bus mixers hold the channel delay (up to 500 ms) plus
+// the mixer latency.
+constexpr GstClockTime kBranchQueueTime = 1000 * GST_MSECOND;
+constexpr std::size_t kBusCount = application::kAudioBusCount;
+
+using SteadyClock = std::chrono::steady_clock;
+
+struct MeasuredLevel {
+    audio::Level level;
+    SteadyClock::time_point at;
+};
+
+} // namespace
+
+struct GstAudioEngine::Shared {
+    struct Channel {
+        GstElement* appSrc = nullptr;      // owned reference
+        std::array<GstPad*, kBusCount> busPads{}; // owned references (master, A, B)
+        GstPad* monitorPad = nullptr;      // owned reference, or null
+        GstCaps* caps = nullptr;           // caps last set on appSrc; owned reference
+        GstClockTime next = GST_CLOCK_TIME_NONE; // running time where the next block continues
+        // Restamps since the last report (each one is a gap or an overlap: a click).
+        int breaks = 0;
+        GstClockTime largestBreak = 0;
+        GstClockTime lastBreakReport = GST_CLOCK_TIME_NONE;
+        GstElement* level = nullptr;       // identity only
+        std::vector<GstElement*> elements; // owned references, upstream first
+
+        // Drops the references (the pipeline keeps the elements while they are in it).
+        void release()
+        {
+            if (appSrc) {
+                gst_object_unref(std::exchange(appSrc, nullptr));
+            }
+            for (GstPad*& pad : busPads) {
+                if (pad) {
+                    gst_object_unref(std::exchange(pad, nullptr));
+                }
+            }
+            if (monitorPad) {
+                gst_object_unref(std::exchange(monitorPad, nullptr));
+            }
+            if (caps) {
+                gst_caps_unref(std::exchange(caps, nullptr));
+            }
+            for (GstElement* element : elements) {
+                gst_object_unref(element);
+            }
+            elements.clear();
+        }
+    };
+
+    std::mutex mutex;
+    GstAudioEngine* owner = nullptr; // cleared on teardown; guarded by mutex
+    GstElement* pipeline = nullptr;  // owned reference
+    SampleHub* audioHub = nullptr;   // outlives the pipeline
+    QHash<QUuid, Channel> channels;
+    int sampleRate = 0;
+    std::array<GstElement*, kBusCount> mixers{}; // identity only (the pipeline holds them)
+    GstElement* monitorMixer = nullptr;          // identity only, or null
+    std::array<GstElement*, kBusCount> busVolumes{}; // owned references
+    QHash<GstElement*, QUuid> levelElements; // borrowed keys (identity only)
+    std::array<GstElement*, kBusCount> busLevels{}; // identity only
+    audio::MixState state;
+    QHash<QUuid, MeasuredLevel> channelLevels;
+    std::array<MeasuredLevel, kBusCount> busLevelValues;
+
+    std::mutex pushMutex; // serializes caps changes and pushes
+
+    Shared() = default;
+    Shared(const Shared&) = delete;
+    Shared& operator=(const Shared&) = delete;
+    ~Shared()
+    {
+        for (Channel& channel : channels) {
+            channel.release();
+        }
+        for (GstElement* volume : busVolumes) {
+            if (volume) {
+                gst_object_unref(volume);
+            }
+        }
+        if (pipeline) {
+            gst_object_unref(pipeline);
+        }
+    }
+};
+
+namespace {
+
+using SharedPtr = std::shared_ptr<GstAudioEngine::Shared>;
+using Channel = GstAudioEngine::Shared::Channel;
+
+void deleteShared(gpointer data, GClosure* = nullptr)
+{
+    delete static_cast<SharedPtr*>(data);
+}
+
+void deleteSharedNotify(gpointer data)
+{
+    deleteShared(data);
+}
+
+GstCaps* mixCaps(int sampleRate)
+{
+    return gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, GST_AUDIO_NE(F32), "layout",
+                               G_TYPE_STRING, "interleaved", "channels", G_TYPE_INT, 2, "rate",
+                               G_TYPE_INT, sampleRate, nullptr);
+}
+
+double clampVolume(double volume)
+{
+    return std::clamp(volume, 0.0, kMaxPadVolume);
+}
+
+// Current running time of the pipeline, or GST_CLOCK_TIME_NONE before it has a clock.
+GstClockTime runningTime(GstElement* pipeline)
+{
+    GstClock* clock = gst_element_get_clock(pipeline);
+    if (!clock) {
+        return GST_CLOCK_TIME_NONE;
+    }
+    const GstClockTime now = gst_clock_get_time(clock);
+    gst_object_unref(clock);
+    const GstClockTime base = gst_element_get_base_time(pipeline);
+    return now > base ? now - base : 0;
+}
+
+void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample)
+{
+    GstBuffer* input = gst_sample_get_buffer(sample);
+    GstCaps* caps = gst_sample_get_caps(sample);
+    if (!input || !caps) {
+        return;
+    }
+    GstAudioInfo info;
+    if (!gst_audio_info_from_caps(&info, caps) || info.bpf <= 0 || info.rate <= 0) {
+        return;
+    }
+    const GstClockTime duration = gst_util_uint64_scale_int(
+        gst_buffer_get_size(input) / static_cast<gsize>(info.bpf), GST_SECOND, info.rate);
+
+    std::lock_guard pushLock(shared->pushMutex);
+    GstElement* appSrc = nullptr;
+    GstCaps* newCaps = nullptr;
+    GstClockTime pts = GST_CLOCK_TIME_NONE;
+    int breaks = 0;
+    qint64 largestBreakMs = 0;
+    qint64 reportSeconds = 0;
+    {
+        std::lock_guard lock(shared->mutex);
+        auto it = shared->channels.find(inputId);
+        if (it == shared->channels.end() || !shared->owner) {
+            return;
+        }
+        const GstClockTime now = runningTime(shared->pipeline);
+        if (!GST_CLOCK_TIME_IS_VALID(now)) {
+            return; // not playing yet
+        }
+        Channel& channel = it.value();
+        int delayMs = 0;
+        for (const audio::ChannelMix& mix : shared->state.channels) {
+            if (mix.id == inputId) {
+                delayMs = mix.delayMs;
+                break;
+            }
+        }
+        pts = now;
+        if (GST_CLOCK_TIME_IS_VALID(channel.next)) {
+            const GstClockTime diff = channel.next > now ? channel.next - now : now - channel.next;
+            if (diff <= kResyncThreshold) {
+                pts = channel.next; // continuous: no clicks from arrival jitter
+            } else {
+                ++channel.breaks;
+                channel.largestBreak = std::max(channel.largestBreak, diff);
+            }
+        }
+        if (!GST_CLOCK_TIME_IS_VALID(channel.lastBreakReport)) {
+            channel.lastBreakReport = now;
+        } else if (now - channel.lastBreakReport >= kBreakReportInterval) {
+            if (channel.breaks > 0) {
+                breaks = channel.breaks;
+                largestBreakMs = static_cast<qint64>(channel.largestBreak / GST_MSECOND);
+                reportSeconds = static_cast<qint64>((now - channel.lastBreakReport) / GST_SECOND);
+            }
+            channel.breaks = 0;
+            channel.largestBreak = 0;
+            channel.lastBreakReport = now;
+        }
+        channel.next = pts + duration;
+        // Delay (lip-sync): the mixers play the block later; the branch queues hold it.
+        pts += static_cast<GstClockTime>(delayMs) * GST_MSECOND;
+        appSrc = GST_ELEMENT(gst_object_ref(channel.appSrc));
+        if (!channel.caps || !gst_caps_is_equal(channel.caps, caps)) {
+            gst_caps_replace(&channel.caps, caps);
+            newCaps = gst_caps_ref(caps);
+        }
+    }
+
+    if (breaks > 0) {
+        // Blocks that came too early or too late to continue the previous one: the sound
+        // jumps there. Many of them point at an input delivering its sound unevenly.
+        qCInfo(lcAudio).noquote() << "Audio of input" << inputId.toString(QUuid::WithoutBraces) << "broke"
+                                  << breaks << "time(s) in" << reportSeconds << "s; largest jump"
+                                  << largestBreakMs << "ms";
+    }
+    if (newCaps) {
+        gst_app_src_set_caps(GST_APP_SRC(appSrc), newCaps);
+        gst_caps_unref(newCaps);
+    }
+    GstBuffer* buffer = gst_buffer_copy(input); // shares the memory
+    GST_BUFFER_PTS(buffer) = pts;
+    GST_BUFFER_DTS(buffer) = GST_CLOCK_TIME_NONE;
+    GST_BUFFER_DURATION(buffer) = duration;
+    GST_BUFFER_FLAG_UNSET(buffer, GST_BUFFER_FLAG_DISCONT);
+    gst_app_src_push_buffer(GST_APP_SRC(appSrc), buffer);
+    gst_object_unref(appSrc);
+}
+
+// Called by the master mixer before it mixes each output block: applies channel gains,
+// routing, AFV (including running fades), solo and the bus faders.
+void onSamplesSelected(GstAggregator*, GstSegment*, guint64, guint64, guint64, GstStructure*,
+                       gpointer data)
+{
+    const SharedPtr& shared = *static_cast<SharedPtr*>(data);
+    std::lock_guard lock(shared->mutex);
+    const audio::MixState& state = shared->state;
+    const auto now = audio::Clock::now();
+    for (const audio::ChannelMix& mix : state.channels) {
+        auto it = shared->channels.constFind(mix.id);
+        if (it == shared->channels.constEnd()) {
+            continue;
+        }
+        for (application::AudioBus bus : application::kAudioBuses) {
+            if (GstPad* pad = it->busPads[static_cast<std::size_t>(application::busIndex(bus))]) {
+                g_object_set(pad, "volume", clampVolume(audio::busFactor(state, mix, bus, now)),
+                             nullptr);
+            }
+        }
+        if (it->monitorPad) {
+            g_object_set(it->monitorPad, "volume",
+                         clampVolume(audio::monitorFactor(state, mix, now)), nullptr);
+        }
+    }
+    for (application::AudioBus bus : application::kAudioBuses) {
+        if (GstElement* volume = shared->busVolumes[static_cast<std::size_t>(application::busIndex(bus))]) {
+            g_object_set(volume, "volume", clampVolume(state.busGain(bus)), nullptr);
+        }
+    }
+}
+
+// User data of a bus appsink: publishes the bus mix to the hub under the bus id.
+struct BusSink {
+    SharedPtr shared;
+    QUuid hubId;
+    // The master's loudness meter; null for the other buses.
+    std::shared_ptr<GstAudioEngine::MasterLoudness> loudness;
+};
+
+// Interleaved stereo F32 samples of a bus buffer into the loudness meter.
+void measureLoudness(GstAudioEngine::MasterLoudness& loudness, GstSample* sample)
+{
+    GstBuffer* buffer = gst_sample_get_buffer(sample);
+    GstMapInfo map;
+    if (!buffer || !gst_buffer_map(buffer, &map, GST_MAP_READ)) {
+        return;
+    }
+    const std::size_t frames = map.size / (2 * sizeof(float));
+    {
+        std::lock_guard lock(loudness.mutex);
+        if (loudness.meter) {
+            loudness.meter->process(reinterpret_cast<const float*>(map.data), frames);
+        }
+    }
+    gst_buffer_unmap(buffer, &map);
+}
+
+void deleteBusSink(gpointer data)
+{
+    delete static_cast<BusSink*>(data);
+}
+
+GstFlowReturn onBusSample(GstAppSink* sink, gpointer data)
+{
+    const auto* busSink = static_cast<BusSink*>(data);
+    const SharedPtr& shared = busSink->shared;
+    GstSample* sample = gst_app_sink_pull_sample(sink);
+    if (!sample) {
+        return GST_FLOW_OK;
+    }
+    bool active = false;
+    {
+        std::lock_guard lock(shared->mutex);
+        active = shared->owner != nullptr;
+    }
+    if (active) {
+        if (busSink->loudness) {
+            measureLoudness(*busSink->loudness, sample);
+        }
+        shared->audioHub->publish(busSink->hubId, sample);
+    }
+    gst_sample_unref(sample);
+    return GST_FLOW_OK;
+}
+
+// Interleaved stereo F32 samples of a buffer, made writable in place of the probe's data.
+template <typename Process>
+void processInPlace(GstPadProbeInfo* info, Process&& process)
+{
+    GstBuffer* buffer = gst_buffer_make_writable(GST_PAD_PROBE_INFO_BUFFER(info));
+    GST_PAD_PROBE_INFO_DATA(info) = buffer;
+    GstMapInfo map;
+    if (gst_buffer_map(buffer, &map, GST_MAP_READWRITE)) {
+        process(reinterpret_cast<float*>(map.data), map.size / (2 * sizeof(float)));
+        gst_buffer_unmap(buffer, &map);
+    }
+}
+
+// Channel processing (gate, EQ, compressor, pan) on the channel's streaming thread. Holds
+// the shared state weakly: the pipeline (which owns the probe) is owned by it.
+struct ChannelProbe {
+    std::weak_ptr<GstAudioEngine::Shared> shared;
+    QUuid id;
+    int sampleRate = 0;
+    bool configured = false;
+    application::ChannelAudio applied;
+    audio::ChannelProcessor processor;
+};
+
+void deleteChannelProbe(gpointer data)
+{
+    delete static_cast<ChannelProbe*>(data);
+}
+
+GstPadProbeReturn onChannelBuffer(GstPad*, GstPadProbeInfo* info, gpointer data)
+{
+    auto* probe = static_cast<ChannelProbe*>(data);
+    const SharedPtr shared = probe->shared.lock();
+    if (!shared) {
+        return GST_PAD_PROBE_OK;
+    }
+    application::ChannelAudio settings;
+    bool found = false;
+    {
+        std::lock_guard lock(shared->mutex);
+        for (const audio::ChannelMix& mix : shared->state.channels) {
+            if (mix.id == probe->id) {
+                settings = mix.processing;
+                found = true;
+                break;
+            }
+        }
+    }
+    if (!found) {
+        return GST_PAD_PROBE_OK;
+    }
+    if (!probe->configured || settings != probe->applied) {
+        probe->processor.configure(probe->sampleRate, settings);
+        probe->applied = settings;
+        probe->configured = true;
+    }
+    if (probe->processor.active()) {
+        processInPlace(info, [probe](float* samples, std::size_t frames) {
+            probe->processor.process(samples, frames);
+        });
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+// Limiter of a bus, after its fader.
+struct LimiterProbe {
+    std::weak_ptr<GstAudioEngine::Shared> shared;
+    application::AudioBus bus = application::AudioBus::Master;
+    bool wasOn = false;
+    audio::Limiter limiter;
+};
+
+void deleteLimiterProbe(gpointer data)
+{
+    delete static_cast<LimiterProbe*>(data);
+}
+
+GstPadProbeReturn onBusBuffer(GstPad*, GstPadProbeInfo* info, gpointer data)
+{
+    auto* probe = static_cast<LimiterProbe*>(data);
+    const SharedPtr shared = probe->shared.lock();
+    if (!shared) {
+        return GST_PAD_PROBE_OK;
+    }
+    bool on = false;
+    {
+        std::lock_guard lock(shared->mutex);
+        on = shared->state.limiterOn(probe->bus);
+    }
+    if (on && !probe->wasOn) {
+        probe->limiter.reset();
+    }
+    probe->wasOn = on;
+    if (on) {
+        processInPlace(info, [probe](float* samples, std::size_t frames) {
+            probe->limiter.process(samples, frames);
+        });
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+void addBufferProbe(GstElement* element, GstPadProbeCallback callback, gpointer data,
+                    GDestroyNotify destroy)
+{
+    GstPad* pad = gst_element_get_static_pad(element, "src");
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, callback, data, destroy);
+    gst_object_unref(pad);
+}
+
+// Reads a GValueArray of doubles from a level message (level still uses GValueArray).
+std::array<double, 2> readLevelValues(const GstStructure* structure, const char* field)
+{
+    std::array<double, 2> values{audio::Level::kSilence, audio::Level::kSilence};
+    const GValue* value = gst_structure_get_value(structure, field);
+    if (!value || !G_VALUE_HOLDS_BOXED(value)) {
+        return values;
+    }
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    const auto* array = static_cast<const GValueArray*>(g_value_get_boxed(value));
+    if (!array || array->n_values == 0) {
+        return values;
+    }
+    for (guint i = 0; i < 2; ++i) {
+        // A mono measurement is shown on both sides.
+        const GValue* item = &array->values[std::min(i, array->n_values - 1)];
+        if (G_VALUE_HOLDS_DOUBLE(item)) {
+            const double db = g_value_get_double(item);
+            values[i] = std::isfinite(db) ? db : audio::Level::kSilence;
+        }
+    }
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    return values;
+}
+
+void storeLevel(const SharedPtr& shared, GstMessage* message)
+{
+    const GstStructure* structure = gst_message_get_structure(message);
+    if (!structure || !gst_structure_has_name(structure, "level")) {
+        return;
+    }
+    MeasuredLevel measured;
+    measured.level.peak = readLevelValues(structure, "peak");
+    measured.level.rms = readLevelValues(structure, "rms");
+    measured.at = SteadyClock::now();
+
+    auto* source = GST_ELEMENT(GST_MESSAGE_SRC(message));
+    std::lock_guard lock(shared->mutex);
+    for (std::size_t bus = 0; bus < kBusCount; ++bus) {
+        if (source == shared->busLevels[bus]) {
+            shared->busLevelValues[bus] = measured;
+            return;
+        }
+    }
+    if (auto it = shared->levelElements.constFind(source);
+               it != shared->levelElements.constEnd()) {
+        shared->channelLevels.insert(it.value(), measured);
+    }
+}
+
+GstBusSyncReply onBusMessage(GstBus*, GstMessage* message, gpointer data)
+{
+    const SharedPtr shared = *static_cast<SharedPtr*>(data);
+    switch (GST_MESSAGE_TYPE(message)) {
+    case GST_MESSAGE_ELEMENT:
+        storeLevel(shared, message); // on the streaming thread: meters never wait for the UI
+        return dropBusMessage(message);
+    case GST_MESSAGE_ERROR:
+    case GST_MESSAGE_APPLICATION:
+        break;
+    case GST_MESSAGE_STATE_CHANGED:
+        if (GST_MESSAGE_SRC(message) != GST_OBJECT(shared->pipeline)) {
+            return dropBusMessage(message);
+        }
+        break;
+    case GST_MESSAGE_WARNING: {
+        GError* error = nullptr;
+        gst_message_parse_warning(message, &error, nullptr);
+        qCWarning(lcAudio).noquote() << "GStreamer warning from audio engine"
+                                     << GST_OBJECT_NAME(GST_MESSAGE_SRC(message)) << ":"
+                                     << takeGErrorMessage(error);
+        return dropBusMessage(message);
+    }
+    default:
+        return dropBusMessage(message);
+    }
+
+    std::shared_ptr<GstMessage> held(gst_message_ref(message),
+                                     [](GstMessage* m) { gst_message_unref(m); });
+    std::lock_guard lock(shared->mutex);
+    if (shared->owner) {
+        QMetaObject::invokeMethod(
+            shared->owner,
+            [shared, held]() {
+                GstAudioEngine* owner = nullptr;
+                {
+                    std::lock_guard innerLock(shared->mutex);
+                    owner = shared->owner;
+                }
+                if (owner) {
+                    owner->handleBusMessage(held.get());
+                }
+            },
+            Qt::QueuedConnection);
+    }
+    return dropBusMessage(message);
+}
+
+core::Error buildFailure()
+{
+    return makeError(ErrorCode::Unknown, kModule,
+                     QStringLiteral("Could not build the audio mixer pipeline."));
+}
+
+GstPad* linkToMixer(GstElement* src, GstElement* mixer)
+{
+    GstPad* sinkPad = gst_element_request_pad_simple(mixer, "sink_%u");
+    if (!sinkPad) {
+        return nullptr;
+    }
+    GstPad* srcPad = gst_element_get_static_pad(src, "src");
+    const bool linked = gst_pad_link(srcPad, sinkPad) == GST_PAD_LINK_OK;
+    gst_object_unref(srcPad);
+    if (!linked) {
+        gst_element_release_request_pad(mixer, sinkPad);
+        gst_object_unref(sinkPad);
+        return nullptr;
+    }
+    return sinkPad;
+}
+
+// Request pad on a tee linked to a new queue's sink; returns the queue (in bin) or null.
+GstElement* branchFromTee(GstBin* bin, GstElement* tee, std::vector<GstElement*>& elements)
+{
+    GstElement* queue = gst_element_factory_make("queue", nullptr);
+    if (!queue) {
+        return nullptr;
+    }
+    elements.push_back(GST_ELEMENT(gst_object_ref(queue)));
+    // Holds the channel delay; leaky: a slow monitor device never holds up the bus mixes.
+    g_object_set(queue, "max-size-time", static_cast<guint64>(kBranchQueueTime),
+                 "max-size-buffers", 0u, "max-size-bytes", 0u, nullptr);
+    gst_util_set_object_arg(G_OBJECT(queue), "leaky", "downstream");
+    gst_bin_add(bin, queue);
+    return gst_element_link(tee, queue) ? queue : nullptr;
+}
+
+GstElement* makeMixer(const char* name)
+{
+    GstElement* mixer = makeLiveAggregator("audiomixer");
+    if (!mixer) {
+        return nullptr;
+    }
+    gst_object_set_name(GST_OBJECT(mixer), name);
+    g_object_set(mixer, "latency", static_cast<guint64>(kMixerLatency), nullptr);
+    if (hasProperty(mixer, "output-buffer-duration")) {
+        g_object_set(mixer, "output-buffer-duration", static_cast<guint64>(kOutputBlock), nullptr);
+    }
+    if (hasProperty(mixer, "ignore-inactive-pads")) {
+        g_object_set(mixer, "ignore-inactive-pads", TRUE, nullptr);
+    }
+    return mixer;
+}
+
+// Silent live source that keeps a mixer producing blocks when no channel delivers audio.
+bool addSilence(GstBin* bin, GstElement* mixer, int sampleRate, const char* name)
+{
+    auto made = makeElements({"audiotestsrc", "capsfilter"}, kModule);
+    if (!made) {
+        return false;
+    }
+    auto& e = made.value();
+    gst_object_set_name(GST_OBJECT(e[0]), name);
+    g_object_set(e[0], "is-live", TRUE, "samplesperbuffer",
+                 static_cast<gint>(sampleRate / 100), nullptr);
+    gst_util_set_object_arg(G_OBJECT(e[0]), "wave", "silence");
+    setCaps(e[1], mixCaps(sampleRate));
+    gst_bin_add_many(bin, e[0], e[1], nullptr);
+    if (!gst_element_link(e[0], e[1])) {
+        return false;
+    }
+    GstPad* pad = linkToMixer(e[1], mixer);
+    if (!pad) {
+        return false;
+    }
+    gst_object_unref(pad);
+    return true;
+}
+
+// A channel: appsrc ─ convert ─ resample ─ caps (processing probe) ─ level ─ tee, then a
+// queue to every bus mixer and to the monitor mixer. Its elements are added to the
+// pipeline (in the NULL state); false if it could not be built or linked (the caller
+// releases what was made, see discardChannel).
+bool buildChannel(const SharedPtr& sharedPtr, GstBin* bin, const QUuid& id, Channel& channel)
+{
+    GstAudioEngine::Shared& shared = *sharedPtr;
+    auto made = makeElements(
+        {"appsrc", "audioconvert", "audioresample", "capsfilter", "level", "tee"}, kModule);
+    if (!made) {
+        return false;
+    }
+    auto& e = made.value();
+    g_object_set(e[0], "is-live", TRUE, "format", GST_FORMAT_TIME, "do-timestamp", FALSE,
+                 "block", FALSE, "min-latency", static_cast<gint64>(0), "max-latency",
+                 static_cast<gint64>(-1), nullptr);
+    if (hasProperty(e[0], "max-buffers")) {
+        g_object_set(e[0], "max-buffers", static_cast<guint64>(16), nullptr);
+    }
+    if (hasProperty(e[0], "leaky-type")) {
+        gst_util_set_object_arg(G_OBJECT(e[0]), "leaky-type", "downstream");
+    }
+    setCaps(e[3], mixCaps(shared.sampleRate));
+    g_object_set(e[4], "interval", static_cast<guint64>(kLevelInterval), "post-messages", TRUE,
+                 nullptr);
+    for (GstElement* element : e) {
+        channel.elements.push_back(GST_ELEMENT(gst_object_ref(element)));
+        gst_bin_add(bin, element);
+    }
+    channel.appSrc = GST_ELEMENT(gst_object_ref(e[0]));
+    channel.level = e[4];
+    if (!gst_element_link_many(e[0], e[1], e[2], e[3], e[4], e[5], nullptr)) {
+        return false;
+    }
+    auto* processing = new ChannelProbe;
+    processing->shared = sharedPtr;
+    processing->id = id;
+    processing->sampleRate = shared.sampleRate;
+    addBufferProbe(e[3], &onChannelBuffer, processing, &deleteChannelProbe);
+
+    for (std::size_t bus = 0; bus < kBusCount; ++bus) {
+        GstElement* queue = branchFromTee(bin, e[5], channel.elements);
+        if (!queue || !(channel.busPads[bus] = linkToMixer(queue, shared.mixers[bus]))) {
+            return false;
+        }
+    }
+    if (shared.monitorMixer) {
+        GstElement* queue = branchFromTee(bin, e[5], channel.elements);
+        if (!queue || !(channel.monitorPad = linkToMixer(queue, shared.monitorMixer))) {
+            return false;
+        }
+    }
+    // Silent until the next samples-selected callback applies the gains.
+    for (GstPad* pad : channel.busPads) {
+        g_object_set(pad, "volume", 0.0, nullptr);
+    }
+    if (channel.monitorPad) {
+        g_object_set(channel.monitorPad, "volume", 0.0, nullptr);
+    }
+    return true;
+}
+
+// Takes a channel out of the running pipeline: its elements stop first (so no queue
+// pushes into a released mixer pad), then the mixer pads are released. On the pipeline's
+// executor thread.
+void discardChannel(GstElement* pipeline, Channel& channel)
+{
+    for (GstElement* element : channel.elements) {
+        gst_element_set_locked_state(element, TRUE);
+        gst_element_set_state(element, GST_STATE_NULL);
+    }
+    std::array<GstPad*, kBusCount + 1> pads{};
+    std::copy(channel.busPads.begin(), channel.busPads.end(), pads.begin());
+    pads[kBusCount] = channel.monitorPad;
+    for (GstPad* pad : pads) {
+        if (!pad) {
+            continue;
+        }
+        if (GstPad* peer = gst_pad_get_peer(pad)) {
+            gst_pad_unlink(peer, pad);
+            gst_object_unref(peer);
+        }
+        if (GstElement* mixer = gst_pad_get_parent_element(pad)) {
+            gst_element_release_request_pad(mixer, pad);
+            gst_object_unref(mixer);
+        }
+    }
+    for (GstElement* element : channel.elements) {
+        if (GST_OBJECT_PARENT(element) == GST_OBJECT(pipeline)) {
+            gst_bin_remove(GST_BIN(pipeline), element);
+        }
+    }
+    channel.release();
+}
+
+// Makes the running pipeline's channels those of `wanted`: removes the others and adds
+// the new ones without stopping the mix (sound of the other channels goes on). False if a
+// channel could not be added. On the pipeline's executor thread.
+bool updateChannels(const SharedPtr& shared, const std::vector<QUuid>& wanted)
+{
+    std::vector<QUuid> removed;
+    std::vector<QUuid> added;
+    {
+        std::lock_guard lock(shared->mutex);
+        if (!shared->owner) {
+            return true; // torn down meanwhile
+        }
+        for (auto it = shared->channels.cbegin(); it != shared->channels.cend(); ++it) {
+            if (std::find(wanted.begin(), wanted.end(), it.key()) == wanted.end()) {
+                removed.push_back(it.key());
+            }
+        }
+        for (const QUuid& id : wanted) {
+            if (!shared->channels.contains(id)) {
+                added.push_back(id);
+            }
+        }
+    }
+    for (const QUuid& id : removed) {
+        Channel channel;
+        {
+            std::lock_guard pushLock(shared->pushMutex); // no push into it from now on
+            std::lock_guard lock(shared->mutex);
+            channel = shared->channels.take(id);
+            shared->levelElements.remove(channel.level);
+            shared->channelLevels.remove(id);
+        }
+        discardChannel(shared->pipeline, channel);
+    }
+    for (const QUuid& id : added) {
+        Channel channel;
+        if (!buildChannel(shared, GST_BIN(shared->pipeline), id, channel)) {
+            discardChannel(shared->pipeline, channel);
+            return false;
+        }
+        // Downstream first, so the source starts into running elements.
+        for (auto it = channel.elements.rbegin(); it != channel.elements.rend(); ++it) {
+            if (!gst_element_sync_state_with_parent(*it)) {
+                discardChannel(shared->pipeline, channel);
+                return false;
+            }
+        }
+        std::lock_guard pushLock(shared->pushMutex);
+        std::lock_guard lock(shared->mutex);
+        shared->levelElements.insert(channel.level, id);
+        shared->channels.insert(id, channel);
+    }
+    return true;
+}
+
+struct BuiltPipeline {
+    GstElement* pipeline = nullptr;                  // floating reference
+    GstElement* masterMixer = nullptr;               // borrowed
+    std::array<GstElement*, kBusCount> busSinks{};   // borrowed appsinks
+};
+
+const char* busElementName(application::AudioBus bus, const char* part)
+{
+    // Stable names (the master names predate the auxiliary buses).
+    static const std::array<std::array<const char*, 4>, kBusCount> names{{
+        {"master-mixer", "master-volume", "master-level", "master-silence"},
+        {"bus_a-mixer", "bus_a-volume", "bus_a-level", "bus_a-silence"},
+        {"bus_b-mixer", "bus_b-volume", "bus_b-level", "bus_b-silence"},
+    }};
+    const std::size_t index = std::string_view(part) == "mixer"    ? 0
+                              : std::string_view(part) == "volume" ? 1
+                              : std::string_view(part) == "level"  ? 2
+                                                                   : 3;
+    return names[static_cast<std::size_t>(application::busIndex(bus))][index];
+}
+
+Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& channels,
+                                    GstElement* monitorSink, double monitorVolume,
+                                    const SharedPtr& sharedPtr)
+{
+    GstAudioEngine::Shared& shared = *sharedPtr;
+    GstElement* pipeline = gst_pipeline_new("fusion-audio");
+    GstBin* bin = GST_BIN(pipeline);
+    const auto fail = [pipeline, &monitorSink](core::Error error) -> Result<BuiltPipeline> {
+        if (monitorSink) {
+            gst_object_unref(gst_object_ref_sink(monitorSink));
+        }
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return error;
+    };
+
+    // Bus mixers: mixer ─ caps ─ volume (fader; limiter probe) ─ level ─ appsink → hub.
+    BuiltPipeline built;
+    built.pipeline = pipeline;
+    std::array<GstElement*, kBusCount> mixers{};
+    for (application::AudioBus bus : application::kAudioBuses) {
+        const auto index = static_cast<std::size_t>(application::busIndex(bus));
+        GstElement* mixer = makeMixer(busElementName(bus, "mixer"));
+        if (!mixer) {
+            return fail(missingElement("audiomixer", kModule));
+        }
+        gst_bin_add(bin, mixer);
+        auto tail = makeElements({"capsfilter", "volume", "level", "appsink"}, kModule);
+        if (!tail) {
+            return fail(tail.error());
+        }
+        auto& t = tail.value();
+        setCaps(t[0], mixCaps(sampleRate));
+        gst_object_set_name(GST_OBJECT(t[1]), busElementName(bus, "volume"));
+        gst_object_set_name(GST_OBJECT(t[2]), busElementName(bus, "level"));
+        g_object_set(t[2], "interval", static_cast<guint64>(kLevelInterval), "post-messages",
+                     TRUE, nullptr);
+        GstCaps* sinkCaps = mixCaps(sampleRate);
+        g_object_set(t[3], "caps", sinkCaps, "max-buffers", 32u, "drop", TRUE, "sync", FALSE,
+                     "enable-last-sample", FALSE, nullptr);
+        gst_caps_unref(sinkCaps);
+        gst_bin_add_many(bin, t[0], t[1], t[2], t[3], nullptr);
+        if (!gst_element_link_many(mixer, t[0], t[1], t[2], t[3], nullptr) ||
+            !addSilence(bin, mixer, sampleRate, busElementName(bus, "silence"))) {
+            return fail(buildFailure());
+        }
+        auto* limiter = new LimiterProbe;
+        limiter->shared = sharedPtr;
+        limiter->bus = bus;
+        limiter->limiter.configure(sampleRate);
+        addBufferProbe(t[1], &onBusBuffer, limiter, &deleteLimiterProbe);
+        shared.busVolumes[index] = GST_ELEMENT(gst_object_ref(t[1]));
+        shared.busLevels[index] = t[2];
+        built.busSinks[index] = t[3];
+        mixers[index] = mixer;
+    }
+    built.masterMixer = mixers[0];
+    g_object_set(built.masterMixer, "emit-signals", TRUE, nullptr);
+
+    GstElement* monitorMixer = nullptr;
+    if (monitorSink) {
+        monitorMixer = makeMixer("monitor-mixer");
+        auto out = makeElements({"volume", "audioconvert", "audioresample"}, kModule);
+        if (!monitorMixer || !out) {
+            if (monitorMixer) {
+                gst_object_unref(gst_object_ref_sink(monitorMixer));
+            }
+            return fail(monitorMixer ? out.error() : missingElement("audiomixer", kModule));
+        }
+        auto& o = out.value();
+        gst_object_set_name(GST_OBJECT(o[0]), "monitor-volume");
+        g_object_set(o[0], "volume", clampVolume(monitorVolume), nullptr);
+        GstElement* sink = std::exchange(monitorSink, nullptr);
+        gst_bin_add_many(bin, monitorMixer, o[0], o[1], o[2], sink, nullptr);
+        if (!gst_element_link_many(monitorMixer, o[0], o[1], o[2], sink, nullptr) ||
+            !addSilence(bin, monitorMixer, sampleRate, "monitor-silence")) {
+            return fail(buildFailure());
+        }
+    }
+
+    shared.sampleRate = sampleRate;
+    shared.mixers = mixers;
+    shared.monitorMixer = monitorMixer;
+    for (const QUuid& id : channels) {
+        Channel channel;
+        const bool made = buildChannel(sharedPtr, bin, id, channel);
+        if (made) {
+            shared.levelElements.insert(channel.level, id);
+        }
+        shared.channels.insert(id, channel); // released by ~Shared
+        if (!made) {
+            return fail(buildFailure());
+        }
+    }
+
+    return built;
+}
+
+std::vector<QUuid> channelIds(const audio::MixState& state)
+{
+    std::vector<QUuid> ids;
+    ids.reserve(state.channels.size());
+    for (const audio::ChannelMix& channel : state.channels) {
+        ids.push_back(channel.id);
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+audio::Level currentLevel(const MeasuredLevel& measured, SteadyClock::time_point now,
+                          double gain = 1.0)
+{
+    if (measured.at.time_since_epoch().count() == 0 || now - measured.at > kLevelStale ||
+        gain <= 0.0) {
+        return {};
+    }
+    const double offset = 20.0 * std::log10(gain);
+    audio::Level level = measured.level;
+    for (std::size_t i = 0; i < 2; ++i) {
+        level.peak[i] += offset;
+        level.rms[i] += offset;
+    }
+    return level;
+}
+
+} // namespace
+
+GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor,
+                               QString monitorSinkFactory, QObject* parent)
+    : AudioEngine(parent), m_audioHub(audioHub), m_outputMonitor(outputMonitor),
+      m_monitorSinkFactory(std::move(monitorSinkFactory))
+{
+    m_consumerId = m_audioHub.addConsumer([this](const QUuid& inputId, GstSample* sample) {
+        SharedPtr shared;
+        {
+            std::lock_guard lock(m_sharedMutex);
+            shared = m_shared;
+        }
+        if (shared) {
+            pushSample(shared, inputId, sample);
+        }
+    });
+}
+
+GstAudioEngine::~GstAudioEngine()
+{
+    m_audioHub.removeConsumer(m_consumerId);
+    teardown(false);
+    for (application::AudioBus bus : application::kAudioBuses) {
+        m_audioHub.forget(application::audioBusHubId(bus));
+    }
+    // m_executor's destructor finishes the pending teardown before joining.
+}
+
+QUuid GstAudioEngine::masterBusId()
+{
+    return application::audioBusHubId(application::AudioBus::Master);
+}
+
+void GstAudioEngine::start(int sampleRate)
+{
+    if (m_pipeline && m_sampleRate == sampleRate) {
+        return;
+    }
+    m_sampleRate = sampleRate;
+    rebuild();
+}
+
+void GstAudioEngine::stop()
+{
+    teardown(false);
+    m_sampleRate = 0;
+    setStatus(audio::AudioStatus::Stopped);
+}
+
+void GstAudioEngine::stopBlocking()
+{
+    teardown(true);
+    m_sampleRate = 0;
+    setStatus(audio::AudioStatus::Stopped);
+}
+
+void GstAudioEngine::setState(const audio::MixState& state)
+{
+    const std::vector<QUuid> channels = channelIds(state);
+    const bool structural = channels != channelIds(m_state);
+    m_state = state;
+    SharedPtr shared;
+    {
+        std::lock_guard lock(m_sharedMutex);
+        shared = m_shared;
+    }
+    if (!shared) {
+        if (structural && m_sampleRate > 0) {
+            rebuild();
+        }
+        return;
+    }
+    {
+        std::lock_guard lock(shared->mutex);
+        shared->state = state;
+    }
+    if (structural) {
+        // An input with sound added or removed: its channel joins or leaves the running mix,
+        // so the sound of the others (and of the outputs) does not stop.
+        m_executor.post([shared, channels]() {
+            if (!updateChannels(shared, channels)) {
+                qCWarning(lcAudio) << "Audio channel could not join the running mix; building it anew";
+                gst_element_post_message(
+                    shared->pipeline,
+                    gst_message_new_application(GST_OBJECT(shared->pipeline),
+                                                gst_structure_new_empty(kRebuildNeeded)));
+            }
+        });
+    }
+}
+
+void GstAudioEngine::setMonitor(const audio::MonitorSettings& monitor)
+{
+    const audio::MonitorSettings previous = std::exchange(m_monitor, monitor);
+    if (previous.enabled != monitor.enabled || previous.deviceId != monitor.deviceId) {
+        m_monitorFailed = false;
+        if (m_sampleRate > 0) {
+            rebuild();
+        }
+        return;
+    }
+    if (previous.volume != monitor.volume && m_pipeline) {
+        if (GstElement* volume = gst_bin_get_by_name(GST_BIN(m_pipeline), "monitor-volume")) {
+            g_object_set(volume, "volume", clampVolume(monitor.volume), nullptr);
+            gst_object_unref(volume);
+        }
+    }
+}
+
+bool GstAudioEngine::monitorActive() const
+{
+    if (!m_pipeline) {
+        return false;
+    }
+    GstElement* mixer = gst_bin_get_by_name(GST_BIN(m_pipeline), "monitor-mixer");
+    if (mixer) {
+        gst_object_unref(mixer);
+    }
+    return mixer != nullptr;
+}
+
+audio::AudioLevels GstAudioEngine::levels() const
+{
+    audio::AudioLevels result;
+    SharedPtr shared;
+    {
+        std::lock_guard lock(m_sharedMutex);
+        shared = m_shared;
+    }
+    if (!shared) {
+        return result;
+    }
+    const auto now = SteadyClock::now();
+    std::lock_guard lock(shared->mutex);
+    for (const audio::ChannelMix& channel : shared->state.channels) {
+        auto it = shared->channelLevels.constFind(channel.id);
+        result.channels.insert(channel.id, it == shared->channelLevels.constEnd()
+                                               ? audio::Level{}
+                                               : currentLevel(it.value(), now, channel.gain));
+    }
+    result.master = currentLevel(shared->busLevelValues[0], now);
+    result.busA = currentLevel(shared->busLevelValues[1], now);
+    result.busB = currentLevel(shared->busLevelValues[2], now);
+    return result;
+}
+
+audio::Loudness GstAudioEngine::masterLoudness() const
+{
+    std::lock_guard lock(m_loudness->mutex);
+    return m_loudness->meter ? m_loudness->meter->loudness() : audio::Loudness{};
+}
+
+void GstAudioEngine::resetLoudness()
+{
+    std::lock_guard lock(m_loudness->mutex);
+    if (m_loudness->meter) {
+        m_loudness->meter->resetIntegrated();
+    }
+    qCInfo(lcAudio) << "Integrated loudness started again";
+}
+
+GstElement* GstAudioEngine::makeMonitorSink() const
+{
+    GstElement* sink = nullptr;
+    if (!m_monitorSinkFactory.isEmpty()) {
+        sink = gst_element_factory_make(m_monitorSinkFactory.toUtf8().constData(), nullptr);
+    } else if (!m_monitor.deviceId.isEmpty() && m_outputMonitor) {
+        if (const auto device = m_outputMonitor->find(m_monitor.deviceId, m_monitor.deviceId)) {
+            sink = m_outputMonitor->createElement(*device);
+        } else {
+            qCWarning(lcAudio).noquote()
+                << "Monitor device" << m_monitor.deviceId << "not found; using the default output";
+        }
+    }
+    if (!sink) {
+        sink = gst_element_factory_make("autoaudiosink", nullptr);
+    }
+    if (sink) {
+        gst_object_set_name(GST_OBJECT(sink), "monitor-sink");
+        if (hasProperty(sink, "sync")) {
+            g_object_set(sink, "sync", TRUE, nullptr);
+        }
+    }
+    return sink;
+}
+
+void GstAudioEngine::rebuild()
+{
+    teardown(false);
+    if (m_sampleRate <= 0) {
+        return;
+    }
+    if (auto initialized = initializeGStreamer(); !initialized) {
+        setStatus(audio::AudioStatus::Error, initialized.error().userMessage());
+        return;
+    }
+
+    GstElement* monitorSink = nullptr;
+    if (m_monitor.enabled && !m_monitorFailed) {
+        monitorSink = makeMonitorSink();
+        if (!monitorSink) {
+            qCWarning(lcAudio) << "No audio output element available for monitoring";
+            m_monitorFailed = true;
+        }
+    }
+
+    {
+        // A new sample rate needs new filters; the integrated value starts again then.
+        std::lock_guard lock(m_loudness->mutex);
+        if (!m_loudness->meter || m_loudness->meter->sampleRate() != m_sampleRate) {
+            m_loudness->meter = std::make_unique<audio::LoudnessMeter>(m_sampleRate);
+        }
+    }
+    auto shared = std::make_shared<Shared>();
+    shared->audioHub = &m_audioHub;
+    shared->state = m_state;
+    auto built = buildPipeline(m_sampleRate, channelIds(m_state), monitorSink, m_monitor.volume,
+                               shared);
+    if (!built) {
+        qCWarning(lcAudio).noquote() << built.error().description;
+        setStatus(audio::AudioStatus::Error, built.error().userMessage());
+        return;
+    }
+    m_pipeline = GST_ELEMENT(gst_object_ref_sink(built.value().pipeline));
+    shared->pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    shared->owner = this;
+
+    g_signal_connect_data(built.value().masterMixer, "samples-selected",
+                          G_CALLBACK(onSamplesSelected), new SharedPtr(shared), &deleteShared,
+                          GConnectFlags(0));
+    for (application::AudioBus bus : application::kAudioBuses) {
+        GstAppSinkCallbacks callbacks{};
+        callbacks.new_sample = &onBusSample;
+        gst_app_sink_set_callbacks(
+            GST_APP_SINK(built.value().busSinks[static_cast<std::size_t>(application::busIndex(bus))]),
+            &callbacks,
+            new BusSink{shared, application::audioBusHubId(bus),
+                        bus == application::AudioBus::Master ? m_loudness : nullptr},
+            &deleteBusSink);
+    }
+    GstBus* bus = gst_element_get_bus(m_pipeline);
+    gst_bus_set_sync_handler(bus, &onBusMessage, new SharedPtr(shared), &deleteSharedNotify);
+    gst_object_unref(bus);
+
+    {
+        std::lock_guard lock(m_sharedMutex);
+        m_shared = shared;
+    }
+    setStatus(audio::AudioStatus::Starting);
+
+    auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    m_executor.post([pipeline]() {
+        if (gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
+            gst_element_post_message(
+                pipeline, gst_message_new_application(GST_OBJECT(pipeline),
+                                                      gst_structure_new_empty(kStateChangeFailed)));
+        }
+        gst_object_unref(pipeline);
+    });
+}
+
+void GstAudioEngine::teardown(bool blocking)
+{
+    if (!m_pipeline) {
+        return;
+    }
+    SharedPtr shared;
+    {
+        std::lock_guard lock(m_sharedMutex);
+        shared = std::exchange(m_shared, nullptr);
+    }
+    if (shared) {
+        std::lock_guard lock(shared->mutex);
+        shared->owner = nullptr;
+    }
+    GstElement* pipeline = std::exchange(m_pipeline, nullptr);
+    m_executor.post([pipeline]() {
+        gst_element_set_state(pipeline, GST_STATE_NULL);
+        gst_object_unref(pipeline);
+    });
+    if (blocking) {
+        m_executor.waitIdle();
+    }
+}
+
+void GstAudioEngine::handleBusMessage(GstMessage* message)
+{
+    switch (GST_MESSAGE_TYPE(message)) {
+    case GST_MESSAGE_ERROR: {
+        GError* error = nullptr;
+        gchar* debug = nullptr;
+        gst_message_parse_error(message, &error, &debug);
+        const QString text = takeGErrorMessage(error);
+        const QString source = QString::fromUtf8(GST_OBJECT_NAME(GST_MESSAGE_SRC(message)));
+        qCWarning(lcAudio).noquote() << "Audio pipeline error from" << source << ":" << text << "|"
+                                     << QString::fromUtf8(debug ? debug : "");
+        g_free(debug);
+        if (source.startsWith(QLatin1String(kMonitorPrefix)) && !m_monitorFailed) {
+            // A broken monitor device must not silence the master mix: continue without it.
+            m_monitorFailed = true;
+            rebuild();
+            setStatus(audio::AudioStatus::Starting, tr("Monitor output unavailable: %1").arg(text));
+            return;
+        }
+        teardown(false);
+        setStatus(audio::AudioStatus::Error, text);
+        return;
+    }
+    case GST_MESSAGE_STATE_CHANGED: {
+        GstState newState = GST_STATE_NULL;
+        gst_message_parse_state_changed(message, nullptr, &newState, nullptr);
+        if (newState == GST_STATE_PLAYING && status() == audio::AudioStatus::Starting) {
+            setStatus(audio::AudioStatus::Running, statusMessage());
+        }
+        return;
+    }
+    case GST_MESSAGE_APPLICATION: {
+        const GstStructure* structure = gst_message_get_structure(message);
+        if (structure && gst_structure_has_name(structure, kRebuildNeeded)) {
+            if (m_sampleRate > 0) {
+                rebuild();
+            }
+            return;
+        }
+        if (structure && gst_structure_has_name(structure, kStateChangeFailed)) {
+            if (m_monitor.enabled && !m_monitorFailed) {
+                // Most likely the monitor device refused to open: retry without it.
+                m_monitorFailed = true;
+                rebuild();
+                setStatus(audio::AudioStatus::Starting, tr("Monitor output unavailable."));
+                return;
+            }
+            teardown(false);
+            setStatus(audio::AudioStatus::Error, tr("The audio mixer could not be started."));
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+} // namespace fusion::media

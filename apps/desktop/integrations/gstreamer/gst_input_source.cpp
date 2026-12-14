@@ -1,0 +1,2324 @@
+#include "gstreamer/gst_input_source.h"
+
+#include "audio/aac_rtp_timestamps.h"
+#include "audio/drift_compensator.h"
+#include "core/logging.h"
+#include "core/secret_store.h"
+#include "core/serial_executor.h"
+#include "gstreamer/bgra_to_nv12.h"
+#include "gstreamer/device_in_use.h"
+#include "gstreamer/gst_frame_converter.h"
+#include "gstreamer/gst_ndi.h"
+#include "gstreamer/gst_runtime.h"
+#include "gstreamer/gst_utils.h"
+#include "gstreamer/sample_hub.h"
+
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonObject>
+#include <QMetaObject>
+
+#include <gst/app/gstappsink.h>
+#include <gst/app/gstappsrc.h>
+#include <gst/audio/audio.h>
+#include <gst/gst.h>
+#include <gst/video/video.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace fusion::media {
+
+using application::InputType;
+using core::ErrorCode;
+using core::makeError;
+using core::Result;
+namespace keys = application::input_settings;
+
+struct GstInputSource::Bridge {
+    std::mutex mutex;
+    GstInputSource* owner = nullptr; // cleared on teardown; guarded by mutex
+    GstElement* pipeline = nullptr;  // identity only (not owned); set before use
+    SampleHub* sampleHub = nullptr;  // outlives the pipeline (owned by the factory)
+    SampleHub* audioHub = nullptr;   // outlives the pipeline (owned by the factory)
+    QUuid inputId;
+    QVideoFrame pendingFrame;        // newest frame not yet delivered
+    bool frameQueued = false;
+    std::atomic<bool> muteAudio{false}; // replay in slow motion: audio is not published
+    std::atomic<bool> frozen{false};    // InputSource::setFrozen: no sound is published
+    std::atomic<quint64> videoSamples{0}; // frames from the pipeline (cameras: rate check)
+};
+
+namespace {
+
+using BridgePtr = std::shared_ptr<GstInputSource::Bridge>;
+
+constexpr auto kModule = "media.input";
+constexpr auto kStateChangeFailed = "fusion-state-change-failed";
+
+void deleteBridge(gpointer data)
+{
+    delete static_cast<BridgePtr*>(data);
+}
+
+void configureTail(GstElement* filter, GstElement* sink, bool sync)
+{
+    GstCaps* caps = appSinkCaps();
+    g_object_set(filter, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    g_object_set(sink, "max-buffers", 2u, "drop", TRUE, "sync", sync ? TRUE : FALSE,
+                 "enable-last-sample", FALSE, nullptr);
+}
+
+GstCaps* rawCaps(int width, int height, const application::FrameRate& rate)
+{
+    GstCaps* caps = gst_caps_new_simple("video/x-raw", "width", G_TYPE_INT, width, "height",
+                                        G_TYPE_INT, height, nullptr);
+    if (rate.numerator > 0 && rate.denominator > 0) {
+        gst_caps_set_simple(caps, "framerate", GST_TYPE_FRACTION, rate.numerator, rate.denominator,
+                            nullptr);
+    }
+    return caps;
+}
+
+// Audio leaves every input as interleaved 32-bit float stereo at the source's own rate; the
+// audio engine resamples to the project rate.
+GstCaps* audioSinkCaps()
+{
+    return gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, GST_AUDIO_NE(F32), "layout",
+                               G_TYPE_STRING, "interleaved", "channels", G_TYPE_INT, 2, nullptr);
+}
+
+// audioconvert ! audioresample ! capsfilter (F32 stereo) ! appsink, added to bin. Returns
+// the first element (to link the source to) and the appsink, or nulls on failure.
+struct AudioTail {
+    GstElement* first = nullptr;
+    GstElement* sink = nullptr;
+};
+
+AudioTail addAudioTail(GstBin* bin, bool sync)
+{
+    auto made = makeElements({"audioconvert", "audioresample", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        return {};
+    }
+    auto& e = made.value();
+    GstCaps* caps = audioSinkCaps();
+    g_object_set(e[2], "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    // Bounded: if the consumer ever stalls, old audio is dropped instead of piling up.
+    g_object_set(e[3], "max-buffers", 32u, "drop", TRUE, "sync", sync ? TRUE : FALSE,
+                 "enable-last-sample", FALSE, nullptr);
+    gst_bin_add_many(bin, e[0], e[1], e[2], e[3], nullptr);
+    if (!gst_element_link_many(e[0], e[1], e[2], e[3], nullptr)) {
+        return {};
+    }
+    return {e[0], e[3]};
+}
+
+// Element name and object data of a camera source that opens its camera by place in a list
+// (avfvideosrc device-index, GStreamer 1.28 on macOS); the data is the camera's id.
+constexpr const char* kCameraSourceName = "camera-source";
+constexpr const char* kCameraIdData = "fusion-camera-id";
+
+// Just before a camera pipeline starts, on the thread that starts it: the camera's place is
+// looked up now, so that a camera plugged in or out since the pipeline was built does not
+// make it open another camera. A camera that is not there gets a place that does not exist:
+// the source fails ("Invalid video capture device index") and the input waits for it.
+void pointCameraAtItsDevice(GstElement* pipeline)
+{
+    if (!GST_IS_BIN(pipeline)) {
+        return;
+    }
+    GstElement* camera = gst_bin_get_by_name(GST_BIN(pipeline), kCameraSourceName);
+    if (!camera) {
+        return;
+    }
+    const auto* id = static_cast<const char*>(g_object_get_data(G_OBJECT(camera), kCameraIdData));
+    if (id && GST_STATE(camera) == GST_STATE_NULL &&
+        g_object_class_find_property(G_OBJECT_GET_CLASS(camera), "device-index")) {
+        const int index = cameraIndex(QString::fromUtf8(id));
+        gint before = -1;
+        g_object_get(camera, "device-index", &before, nullptr);
+        if (index != before) {
+            qCInfo(lcMedia) << "Camera" << id << "is now at place" << index << "(was" << before << ")";
+        }
+        g_object_set(camera, "device-index", index >= 0 ? index : G_MAXINT, nullptr);
+    }
+    gst_object_unref(camera);
+}
+
+// Capture caps the camera supports, best first: the project format, then 1080p and 720p, each
+// at the project rate and lower common rates, so that a camera offering portrait or odd
+// modes first still delivers a landscape broadcast format. A camera that does not deliver
+// a mode it lists (an HDMI capture stick on USB 2.0 lists 1080p60 but sends next to
+// nothing) is moved to the next choice (see checkCameraPicture). Caller owns the caps.
+// Capture modes a camera listed but did not deliver, by camera id and size: the highest
+// frame rate still worth asking for at that size. Kept for as long as the application runs
+// (UI thread only): later starts of any input of that camera skip the modes above it.
+QHash<QString, QHash<QString, double>>& slowCameraModes()
+{
+    static QHash<QString, QHash<QString, double>> modes;
+    return modes;
+}
+
+// Frame rate of a capture mode, 0 if open.
+double modeFps(GstCaps* caps)
+{
+    const GstStructure* structure = gst_caps_get_size(caps) > 0 ? gst_caps_get_structure(caps, 0) : nullptr;
+    gint num = 0;
+    gint den = 0;
+    if (structure && gst_structure_get_fraction(structure, "framerate", &num, &den) && den > 0) {
+        return static_cast<double>(num) / den;
+    }
+    return 0.0;
+}
+
+// "1920x1080": the size of a capture mode.
+QString modeSize(GstCaps* caps)
+{
+    const GstStructure* structure = gst_caps_get_size(caps) > 0 ? gst_caps_get_structure(caps, 0) : nullptr;
+    gint width = 0;
+    gint height = 0;
+    if (!structure || !gst_structure_get_int(structure, "width", &width) ||
+        !gst_structure_get_int(structure, "height", &height)) {
+        return {};
+    }
+    return QStringLiteral("%1x%2").arg(width).arg(height);
+}
+
+std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::VideoFormat& format)
+{
+    std::vector<std::pair<int, int>> sizes = {{format.width, format.height}};
+    for (const auto& size : {std::pair{1920, 1080}, std::pair{1280, 720}}) {
+        if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) {
+            sizes.push_back(size);
+        }
+    }
+    std::vector<application::FrameRate> rates = {format.frameRate};
+    for (const int fps : {60, 50, 30, 25, 24}) {
+        if (fps <= format.frameRate.toDouble() + 0.01 && std::abs(fps - format.frameRate.toDouble()) > 0.01) {
+            rates.push_back({fps, 1});
+        }
+    }
+    std::vector<GstCaps*> choices;
+    for (const auto& [width, height] : sizes) {
+        bool sized = false;
+        for (const application::FrameRate& rate : rates) {
+            GstCaps* candidate = rawCaps(width, height, rate);
+            if (!deviceCaps || gst_caps_can_intersect(candidate, deviceCaps)) {
+                choices.push_back(candidate);
+                sized = true;
+            } else {
+                gst_caps_unref(candidate);
+            }
+        }
+        // Any frame rate of this size (29.97 and the like).
+        GstCaps* anyRate = rawCaps(width, height, {0, 0});
+        if (!sized && deviceCaps && gst_caps_can_intersect(anyRate, deviceCaps)) {
+            choices.push_back(anyRate);
+        } else {
+            gst_caps_unref(anyRate);
+        }
+    }
+    if (choices.empty()) {
+        choices.push_back(gst_caps_new_empty_simple("video/x-raw"));
+    }
+    return choices;
+}
+
+GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample);
+
+GstFlowReturn onNewSample(GstAppSink* sink, gpointer data)
+{
+    const BridgePtr bridge = *static_cast<BridgePtr*>(data);
+    return handleVideoSample(bridge, gst_app_sink_pull_sample(sink));
+}
+
+// A paused clip shows its preroll frame (first frame, or the frame after a seek).
+GstFlowReturn onNewPreroll(GstAppSink* sink, gpointer data)
+{
+    const BridgePtr bridge = *static_cast<BridgePtr*>(data);
+    return handleVideoSample(bridge, gst_app_sink_pull_preroll(sink));
+}
+
+GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample)
+{
+    if (!sample) {
+        return GST_FLOW_OK;
+    }
+    bool active = false;
+    {
+        std::lock_guard lock(bridge->mutex);
+        active = bridge->owner != nullptr;
+    }
+    bridge->videoSamples.fetch_add(1, std::memory_order_relaxed);
+    if (active && bridge->sampleHub) {
+        bridge->sampleHub->publish(bridge->inputId, sample);
+    }
+    // Converted here, on the streaming thread, so the UI thread only hands frames on.
+    std::optional<QVideoFrame> frame = videoFrameFromSample(sample);
+    gst_sample_unref(sample);
+    if (!frame) {
+        return GST_FLOW_OK;
+    }
+
+    std::lock_guard lock(bridge->mutex);
+    if (!bridge->owner) {
+        return GST_FLOW_OK;
+    }
+    bridge->pendingFrame = std::move(*frame);
+    if (!bridge->frameQueued) {
+        bridge->frameQueued = true;
+        QMetaObject::invokeMethod(
+            bridge->owner,
+            [bridge]() {
+                QVideoFrame next;
+                GstInputSource* owner = nullptr;
+                {
+                    std::lock_guard innerLock(bridge->mutex);
+                    next = std::exchange(bridge->pendingFrame, QVideoFrame());
+                    bridge->frameQueued = false;
+                    owner = bridge->owner;
+                }
+                if (owner && next.isValid()) {
+                    owner->handleFrame(next);
+                }
+            },
+            Qt::QueuedConnection);
+    }
+    return GST_FLOW_OK;
+}
+
+// IP cameras: a probe before the audio appsink resamples each block so the camera's sound
+// follows the computer's clock (DriftCompensator), and gives it even timestamps, so the sink
+// hands it on at an even pace even where the camera stamps unevenly. Interleaved F32 stereo
+// (audioSinkCaps); other buffers pass unchanged.
+// The log notes, every 10 s, gaps in the camera's sound and the packets the network lost or
+// delivered too late (RTP jitter buffer of the sound), and once a minute the camera's clock.
+struct DriftProbe {
+    audio::DriftCompensator compensator;
+    int rate = 0;
+    QString name;
+    std::int64_t lastReportNs = -1;
+    std::int64_t lastClockReportNs = -1;
+    int reportedGaps = 0;
+    std::int64_t reportedAheadNs = 0;
+    std::int64_t reportedBackNs = 0;
+    bool codecReported = false;
+    int reportedRestarts = 0;
+    guint64 reportedLost = 0;
+    guint64 reportedLate = 0;
+    // Sound the network lost (gap events after the jitter buffer reported lost packets):
+    // filled with silence in front of the next block, so the time stays right.
+    std::int64_t pendingGapNs = 0;
+    int gapEvents = 0;          // for the log
+    std::int64_t gapEventNs = 0;
+    int reportedGapEvents = 0;
+    std::int64_t reportedGapEventNs = 0;
+    std::mutex mutex; // guards jitterBuffers (added on the receiver's thread)
+    std::vector<std::unique_ptr<GWeakRef, void (*)(GWeakRef*)>> jitterBuffers;
+};
+using DriftProbePtr = std::shared_ptr<DriftProbe>;
+
+constexpr std::int64_t kSoundReportNs = 10'000'000'000;
+constexpr std::int64_t kClockReportNs = 60'000'000'000;
+
+void deleteDriftProbe(gpointer data)
+{
+    delete static_cast<DriftProbePtr*>(data);
+}
+
+// Lost and late packets of the camera's sound so far (the jitter buffer whose stream is audio).
+std::pair<guint64, guint64> soundPacketTrouble(DriftProbe& probe)
+{
+    guint64 lost = 0;
+    guint64 late = 0;
+    std::lock_guard lock(probe.mutex);
+    for (const auto& ref : probe.jitterBuffers) {
+        auto* buffer = static_cast<GstElement*>(g_weak_ref_get(ref.get()));
+        if (!buffer) {
+            continue;
+        }
+        bool audio = false;
+        if (GstPad* sinkPad = gst_element_get_static_pad(buffer, "sink")) {
+            if (GstCaps* caps = gst_pad_get_current_caps(sinkPad)) {
+                const gchar* media = gst_structure_get_string(gst_caps_get_structure(caps, 0), "media");
+                audio = media && std::strcmp(media, "audio") == 0;
+                gst_caps_unref(caps);
+            }
+            gst_object_unref(sinkPad);
+        }
+        if (audio && !probe.codecReported) {
+            if (GstPad* sinkPad = gst_element_get_static_pad(buffer, "sink")) {
+                if (GstCaps* caps = gst_pad_get_current_caps(sinkPad)) {
+                    const GstStructure* s = gst_caps_get_structure(caps, 0);
+                    gint clockRate = 0;
+                    gst_structure_get_int(s, "clock-rate", &clockRate);
+                    const gchar* encoding = gst_structure_get_string(s, "encoding-name");
+                    qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sends its sound as"
+                                              << (encoding ? encoding : "?") << "at" << clockRate << "Hz";
+                    probe.codecReported = true;
+                    gst_caps_unref(caps);
+                }
+                gst_object_unref(sinkPad);
+            }
+        }
+        if (audio) {
+            GstStructure* stats = nullptr;
+            g_object_get(buffer, "stats", &stats, nullptr);
+            if (stats) {
+                guint64 value = 0;
+                if (gst_structure_get_uint64(stats, "num-lost", &value)) {
+                    lost += value;
+                }
+                if (gst_structure_get_uint64(stats, "num-late", &value)) {
+                    late += value;
+                }
+                gst_structure_free(stats);
+            }
+        }
+        gst_object_unref(buffer);
+    }
+    return {lost, late};
+}
+
+void reportCameraSound(DriftProbe& probe)
+{
+    const std::int64_t now = probe.compensator.outputPtsNs();
+    if (probe.lastReportNs < 0) {
+        probe.lastReportNs = now;
+        probe.lastClockReportNs = now;
+        return;
+    }
+    if (now - probe.lastReportNs >= kSoundReportNs) {
+        const auto [lost, late] = soundPacketTrouble(probe);
+        const int gaps = probe.compensator.gaps() - probe.reportedGaps;
+        const int restarts = probe.compensator.restarts() - probe.reportedRestarts;
+        const std::int64_t aheadMs = (probe.compensator.gapAheadNs() - probe.reportedAheadNs) / 1'000'000;
+        const std::int64_t backMs = (probe.compensator.gapBackNs() - probe.reportedBackNs) / 1'000'000;
+        const int gapEvents = probe.gapEvents - probe.reportedGapEvents;
+        const std::int64_t gapEventMs = (probe.gapEventNs - probe.reportedGapEventNs) / 1'000'000;
+        probe.reportedGapEvents = probe.gapEvents;
+        probe.reportedGapEventNs = probe.gapEventNs;
+        if (gaps > 0 || restarts > 0 || gapEvents > 0 || lost > probe.reportedLost || late > probe.reportedLate) {
+            qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sound in the last"
+                                      << (now - probe.lastReportNs) / 1'000'000'000 << "s:" << gaps
+                                      << "gap(s) (" << aheadMs << "ms ahead," << backMs << "ms back),"
+                                      << restarts << "restart(s)," << gapEvents << "gap event(s) ("
+                                      << gapEventMs << "ms filled); network:"
+                                      << lost - probe.reportedLost << "packet(s) lost,"
+                                      << late - probe.reportedLate << "too late";
+        }
+        probe.reportedGaps = probe.compensator.gaps();
+        probe.reportedAheadNs = probe.compensator.gapAheadNs();
+        probe.reportedBackNs = probe.compensator.gapBackNs();
+        probe.reportedRestarts = probe.compensator.restarts();
+        probe.reportedLost = lost;
+        probe.reportedLate = late;
+        probe.lastReportNs = now;
+    }
+    if (now - probe.lastClockReportNs >= kClockReportNs) {
+        qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sound clock:"
+                                  << QString::number((1.0 / probe.compensator.ratio() - 1.0) * 100.0, 'f', 3)
+                                  << "% against the computer's, at" << probe.rate << "Hz";
+        probe.lastClockReportNs = now;
+    }
+}
+
+// AAC from an IP camera: the RTP timestamps are made to follow the frames before the
+// depayloader sees them (audio::AacRtpTimestamps), set up from its caps on the first packet.
+struct AacTimestampProbe {
+    QString name;
+    std::optional<audio::AacRtpTimestamps> fixer;
+    bool reported = false;
+};
+
+int intField(const GstStructure* structure, const char* field, int fallback)
+{
+    gint value = 0;
+    if (gst_structure_get_int(structure, field, &value)) {
+        return value;
+    }
+    if (const gchar* text = gst_structure_get_string(structure, field)) {
+        bool ok = false;
+        const int parsed = QString::fromLatin1(text).toInt(&ok);
+        return ok ? parsed : fallback;
+    }
+    return fallback;
+}
+
+GstPadProbeReturn onAacRtpPacket(GstPad* pad, GstPadProbeInfo* info, gpointer data)
+{
+    auto* probe = static_cast<AacTimestampProbe*>(data);
+    if (!probe->fixer) {
+        GstCaps* caps = gst_pad_get_current_caps(pad);
+        if (!caps) {
+            return GST_PAD_PROBE_OK;
+        }
+        const GstStructure* s = gst_caps_get_structure(caps, 0);
+        audio::AacRtpLayout layout;
+        const gchar* config = gst_structure_get_string(s, "config");
+        layout.frameLength = intField(s, "constantduration",
+                                      audio::aacFrameLength(config ? QString::fromLatin1(config) : QString()));
+        layout.sizeLength = intField(s, "sizelength", 0);
+        layout.indexLength = intField(s, "indexlength", 0);
+        layout.indexDeltaLength = intField(s, "indexdeltalength", 0);
+        gst_caps_unref(caps);
+        probe->fixer.emplace(layout);
+    }
+    GstBuffer* buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!buffer) {
+        return GST_PAD_PROBE_OK;
+    }
+    GstMapInfo map;
+    if (!gst_buffer_map(buffer, &map, GST_MAP_READ)) {
+        return GST_PAD_PROBE_OK;
+    }
+    // RTP header (RFC 3550): 12 bytes, CSRCs, an optional extension; padding at the end.
+    std::optional<std::uint32_t> fixed;
+    const std::uint8_t* d = map.data;
+    if (map.size >= 12 && (d[0] >> 6) == 2) {
+        std::size_t header = 12 + 4 * static_cast<std::size_t>(d[0] & 0x0f);
+        if ((d[0] & 0x10) != 0 && map.size >= header + 4) {
+            header += 4 + 4 * static_cast<std::size_t>((d[header + 2] << 8) | d[header + 3]);
+        }
+        const std::size_t padding = (d[0] & 0x20) != 0 ? d[map.size - 1] : 0;
+        if (map.size >= header + padding) {
+            const auto sequence = static_cast<std::uint16_t>((d[2] << 8) | d[3]);
+            const std::uint32_t timestamp = (std::uint32_t{d[4]} << 24) | (std::uint32_t{d[5]} << 16) |
+                                            (std::uint32_t{d[6]} << 8) | std::uint32_t{d[7]};
+            fixed = probe->fixer->fix(sequence, timestamp, d + header, map.size - header - padding);
+        }
+    }
+    gst_buffer_unmap(buffer, &map);
+    if (!fixed) {
+        return GST_PAD_PROBE_OK;
+    }
+    buffer = gst_buffer_make_writable(buffer);
+    GstMapInfo write;
+    if (gst_buffer_map(buffer, &write, GST_MAP_WRITE)) {
+        write.data[4] = static_cast<guint8>(*fixed >> 24);
+        write.data[5] = static_cast<guint8>(*fixed >> 16);
+        write.data[6] = static_cast<guint8>(*fixed >> 8);
+        write.data[7] = static_cast<guint8>(*fixed);
+        gst_buffer_unmap(buffer, &write);
+    }
+    GST_PAD_PROBE_INFO_DATA(info) = buffer;
+    if (!probe->reported) {
+        probe->reported = true;
+        qCInfo(lcMedia).noquote() << "IP camera" << probe->name
+                                  << "stamps its AAC sound unevenly; the timestamps follow its frames";
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+void onDecoderElement(GstBin*, GstBin*, GstElement* element, gpointer data)
+{
+    GstElementFactory* factory = gst_element_get_factory(element);
+    if (!factory || std::strcmp(GST_OBJECT_NAME(factory), "rtpmp4gdepay") != 0) {
+        return;
+    }
+    if (GstPad* sinkPad = gst_element_get_static_pad(element, "sink")) {
+        auto* probe = new AacTimestampProbe{*static_cast<const QString*>(data), std::nullopt, false};
+        gst_pad_add_probe(sinkPad, GST_PAD_PROBE_TYPE_BUFFER, &onAacRtpPacket, probe,
+                          [](gpointer d) { delete static_cast<AacTimestampProbe*>(d); });
+        gst_object_unref(sinkPad);
+    }
+}
+
+// rtspsrc made its RTP manager: the jitter buffers it makes are kept for the statistics.
+void onNewJitterBuffer(GstElement*, GstElement* buffer, guint, guint, gpointer data)
+{
+    const DriftProbePtr& probe = *static_cast<DriftProbePtr*>(data);
+    auto* ref = new GWeakRef;
+    g_weak_ref_init(ref, buffer);
+    std::lock_guard lock(probe->mutex);
+    probe->jitterBuffers.emplace_back(ref, [](GWeakRef* r) {
+        g_weak_ref_clear(r);
+        delete r;
+    });
+}
+
+void onNewRtpManager(GstElement*, GstElement* manager, gpointer data)
+{
+    // Lost packets become gap events (see DriftProbe::pendingGapNs).
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(manager), "do-lost")) {
+        g_object_set(manager, "do-lost", TRUE, nullptr);
+    }
+    if (g_signal_lookup("new-jitterbuffer", G_OBJECT_TYPE(manager)) != 0) {
+        g_signal_connect_data(manager, "new-jitterbuffer", G_CALLBACK(onNewJitterBuffer),
+                              new DriftProbePtr(*static_cast<DriftProbePtr*>(data)),
+                              [](gpointer d, GClosure*) { deleteDriftProbe(d); },
+                              static_cast<GConnectFlags>(0));
+    }
+}
+
+void watchRtspSource(GstElement*, GstElement* source, gpointer data)
+{
+    if (g_signal_lookup("new-manager", G_OBJECT_TYPE(source)) != 0) {
+        g_signal_connect_data(source, "new-manager", G_CALLBACK(onNewRtpManager),
+                              new DriftProbePtr(*static_cast<DriftProbePtr*>(data)),
+                              [](gpointer d, GClosure*) { deleteDriftProbe(d); },
+                              static_cast<GConnectFlags>(0));
+    }
+}
+
+GstPadProbeReturn onCameraSound(GstPad* pad, GstPadProbeInfo* info, gpointer data)
+{
+    DriftProbe* probe = static_cast<DriftProbePtr*>(data)->get();
+    if ((GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) != 0) {
+        GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+        if (event && GST_EVENT_TYPE(event) == GST_EVENT_GAP) {
+            GstClockTime start = GST_CLOCK_TIME_NONE;
+            GstClockTime duration = GST_CLOCK_TIME_NONE;
+            gst_event_parse_gap(event, &start, &duration);
+            if (GST_CLOCK_TIME_IS_VALID(duration) && duration < 1 * GST_SECOND) {
+                probe->pendingGapNs += static_cast<std::int64_t>(duration);
+                ++probe->gapEvents;
+                probe->gapEventNs += static_cast<std::int64_t>(duration);
+            }
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    GstBuffer* input = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!input || !GST_BUFFER_PTS_IS_VALID(input)) {
+        return GST_PAD_PROBE_OK;
+    }
+    probe->rate = 0;
+    if (GstCaps* caps = gst_pad_get_current_caps(pad)) {
+        GstAudioInfo audioInfo;
+        if (gst_audio_info_from_caps(&audioInfo, caps) && audioInfo.channels == 2 &&
+            GST_AUDIO_INFO_FORMAT(&audioInfo) == GST_AUDIO_FORMAT_F32) {
+            probe->rate = audioInfo.rate;
+        }
+        gst_caps_unref(caps);
+    }
+    if (probe->rate <= 0) {
+        return GST_PAD_PROBE_OK;
+    }
+    GstMapInfo map;
+    if (!gst_buffer_map(input, &map, GST_MAP_READ)) {
+        return GST_PAD_PROBE_OK;
+    }
+    const auto* samples = reinterpret_cast<const float*>(map.data);
+    std::size_t frames = map.size / (2 * sizeof(float));
+    auto pts = static_cast<std::int64_t>(GST_BUFFER_PTS(input));
+    std::vector<float> withGap;
+    if (probe->pendingGapNs > 0) {
+        // Silence for what was lost, ending where this block starts.
+        const auto gapFrames = static_cast<std::size_t>(probe->pendingGapNs * probe->rate / 1'000'000'000);
+        withGap.assign(2 * gapFrames, 0.0F);
+        withGap.insert(withGap.end(), samples, samples + 2 * frames);
+        pts -= static_cast<std::int64_t>(gapFrames) * 1'000'000'000 / probe->rate;
+        samples = withGap.data();
+        frames += gapFrames;
+        probe->pendingGapNs = 0;
+    }
+    const std::vector<float> out = probe->compensator.process(samples, frames, probe->rate, pts);
+    gst_buffer_unmap(input, &map);
+    if (out.empty()) {
+        return GST_PAD_PROBE_DROP;
+    }
+    GstBuffer* buffer = gst_buffer_new_allocate(nullptr, out.size() * sizeof(float), nullptr);
+    gst_buffer_fill(buffer, 0, out.data(), out.size() * sizeof(float));
+    GST_BUFFER_PTS(buffer) = static_cast<GstClockTime>(std::max<std::int64_t>(0, probe->compensator.outputPtsNs()));
+    GST_BUFFER_DURATION(buffer) = gst_util_uint64_scale_int(out.size() / 2, GST_SECOND, probe->rate);
+    gst_buffer_unref(input);
+    GST_PAD_PROBE_INFO_DATA(info) = buffer;
+    reportCameraSound(*probe);
+    return GST_PAD_PROBE_OK;
+}
+
+// Audio samples go straight to the audio hub on the streaming thread (no UI involvement).
+GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
+{
+    const BridgePtr bridge = *static_cast<BridgePtr*>(data);
+    GstSample* sample = gst_app_sink_pull_sample(sink);
+    if (!sample) {
+        return GST_FLOW_OK;
+    }
+    bool active = false;
+    {
+        std::lock_guard lock(bridge->mutex);
+        active = bridge->owner != nullptr;
+    }
+    if (active && bridge->audioHub && !bridge->muteAudio.load() && !bridge->frozen.load()) {
+        bridge->audioHub->publish(bridge->inputId, sample);
+    }
+    gst_sample_unref(sample);
+    return GST_FLOW_OK;
+}
+
+GstBusSyncReply onBusMessage(GstBus*, GstMessage* message, gpointer data)
+{
+    const BridgePtr bridge = *static_cast<BridgePtr*>(data);
+    switch (GST_MESSAGE_TYPE(message)) {
+    case GST_MESSAGE_ERROR:
+    case GST_MESSAGE_EOS:
+    case GST_MESSAGE_APPLICATION:
+    case GST_MESSAGE_ASYNC_DONE:
+    case GST_MESSAGE_DURATION_CHANGED:
+        break;
+    case GST_MESSAGE_STATE_CHANGED:
+        if (GST_MESSAGE_SRC(message) != GST_OBJECT(bridge->pipeline)) {
+            return dropBusMessage(message);
+        }
+        break;
+    case GST_MESSAGE_WARNING: {
+        GError* error = nullptr;
+        gst_message_parse_warning(message, &error, nullptr);
+        qCWarning(lcMedia).noquote() << "GStreamer warning from"
+                                     << GST_OBJECT_NAME(GST_MESSAGE_SRC(message)) << ":"
+                                     << takeGErrorMessage(error);
+        return dropBusMessage(message);
+    }
+    default:
+        return dropBusMessage(message);
+    }
+
+    std::shared_ptr<GstMessage> held(gst_message_ref(message),
+                                     [](GstMessage* m) { gst_message_unref(m); });
+    std::lock_guard lock(bridge->mutex);
+    if (bridge->owner) {
+        QMetaObject::invokeMethod(
+            bridge->owner,
+            [bridge, held]() {
+                GstInputSource* owner = nullptr;
+                {
+                    std::lock_guard innerLock(bridge->mutex);
+                    owner = bridge->owner;
+                }
+                if (owner) {
+                    owner->handleBusMessage(held.get());
+                }
+            },
+            Qt::QueuedConnection);
+    }
+    return dropBusMessage(message);
+}
+
+void linkDecodedVideo(GstElement*, GstPad* pad, gpointer target)
+{
+    GstCaps* caps = gst_pad_get_current_caps(pad);
+    if (!caps) {
+        caps = gst_pad_query_caps(pad, nullptr);
+    }
+    const GstStructure* structure = caps ? gst_caps_get_structure(caps, 0) : nullptr;
+    const bool isVideo = structure && g_str_has_prefix(gst_structure_get_name(structure), "video/");
+    if (caps) {
+        gst_caps_unref(caps);
+    }
+    if (!isVideo) {
+        return;
+    }
+    GstPad* sinkPad = gst_element_get_static_pad(GST_ELEMENT(target), "sink");
+    if (!gst_pad_is_linked(sinkPad)) {
+        gst_pad_link(pad, sinkPad);
+    }
+    gst_object_unref(sinkPad);
+}
+
+// First elements of the video and audio branches, for sources with dynamic pads.
+struct StreamBranches {
+    GstElement* video = nullptr; // borrowed (owned by the pipeline)
+    GstElement* audio = nullptr;
+};
+
+// ndisrcdemux adds its "video" and "audio" pads when the stream arrives.
+void linkNdiPad(GstElement*, GstPad* pad, gpointer data)
+{
+    const auto* branches = static_cast<StreamBranches*>(data);
+    gchar* name = gst_pad_get_name(pad);
+    GstElement* target = g_str_has_prefix(name, "video") ? branches->video
+                         : g_str_has_prefix(name, "audio") ? branches->audio
+                                                           : nullptr;
+    g_free(name);
+    if (!target) {
+        return;
+    }
+    GstPad* sinkPad = gst_element_get_static_pad(target, "sink");
+    if (!gst_pad_is_linked(sinkPad)) {
+        gst_pad_link(pad, sinkPad);
+    }
+    gst_object_unref(sinkPad);
+}
+
+// uridecodebin adds one pad per decoded stream; video goes to the video branch, audio to
+// the audio branch (the first of each kind).
+void linkDecodedStream(GstElement*, GstPad* pad, gpointer data)
+{
+    const auto* branches = static_cast<StreamBranches*>(data);
+    GstCaps* caps = gst_pad_get_current_caps(pad);
+    if (!caps) {
+        caps = gst_pad_query_caps(pad, nullptr);
+    }
+    const GstStructure* structure = caps ? gst_caps_get_structure(caps, 0) : nullptr;
+    const char* media = structure ? gst_structure_get_name(structure) : "";
+    GstElement* target = g_str_has_prefix(media, "video/")   ? branches->video
+                         : g_str_has_prefix(media, "audio/") ? branches->audio
+                                                             : nullptr;
+    if (caps) {
+        gst_caps_unref(caps);
+    }
+    if (!target) {
+        return;
+    }
+    GstPad* sinkPad = gst_element_get_static_pad(target, "sink");
+    if (!gst_pad_is_linked(sinkPad)) {
+        gst_pad_link(pad, sinkPad);
+    }
+    gst_object_unref(sinkPad);
+}
+
+// RTSP options and credentials for the source uridecodebin creates. The strings are owned
+// by the signal connection and freed with it.
+struct RtspCredentials {
+    QByteArray user;
+    QByteArray password;
+};
+
+constexpr guint kRtspLatencyMs = 200;
+constexpr guint64 kRtspTcpTimeoutUs = 5'000'000;
+// What an IP camera's queues hold: the receive latency and some room.
+constexpr guint64 kRtspQueueTime = 600 * GST_MSECOND;
+
+void setUpRtspSource(GstElement*, GstElement* source, gpointer data)
+{
+    const auto* credentials = static_cast<RtspCredentials*>(data);
+    GObjectClass* klass = G_OBJECT_GET_CLASS(source);
+    if (g_object_class_find_property(klass, "latency")) {
+        g_object_set(source, "latency", kRtspLatencyMs, nullptr);
+    }
+    if (g_object_class_find_property(klass, "drop-on-latency")) {
+        g_object_set(source, "drop-on-latency", TRUE, nullptr);
+    }
+    if (g_object_class_find_property(klass, "tcp-timeout")) {
+        g_object_set(source, "tcp-timeout", kRtspTcpTimeoutUs, nullptr);
+    }
+    if (!credentials->user.isEmpty() && g_object_class_find_property(klass, "user-id")) {
+        g_object_set(source, "user-id", credentials->user.constData(), "user-pw",
+                     credentials->password.constData(), nullptr);
+    }
+}
+
+constexpr int kWindowRepeatMs = 500;
+constexpr int kNdiRetryMs = 3000;
+// A camera whose picture stops for this long is started again; the first picture of a
+// start may take longer (a capture device locking onto its signal), more after each
+// restart in a row without a picture.
+constexpr qint64 kCameraStallMs = 4000;
+constexpr qint64 kCameraFirstFrameMs = 10000;
+constexpr int kCameraMaxBackoff = 6;
+// Over this window a camera must send at least a quarter of its mode's frame rate (and at
+// least kCameraMinFps), else its next mode is tried.
+constexpr qint64 kCameraRateWindowMs = 5000;
+constexpr double kCameraMinFps = 5.0;
+// A camera or audio device that fails to open is tried again this many times in a row.
+constexpr int kDeviceErrorRetries = 5;
+constexpr guint kNdiTimeoutMs = 5000;
+
+core::Error linkFailure(const QString& inputName)
+{
+    return makeError(ErrorCode::Unknown, kModule,
+                     QStringLiteral("Could not build the media pipeline for '%1'.").arg(inputName));
+}
+
+} // namespace
+
+// Puts the pictures of a captured window into the pipeline. A window that does not change
+// sends none, so the last one is repeated: for scenes and recordings that start later, and
+// for the tiles, which skip pictures.
+struct GstInputSource::WindowFeed {
+    explicit WindowFeed(GstElement* source) : src(GST_ELEMENT(gst_object_ref(source))) {}
+    ~WindowFeed()
+    {
+        gst_clear_buffer(&last);
+        gst_object_unref(src);
+    }
+    Q_DISABLE_COPY_MOVE(WindowFeed)
+
+    void push(const WindowCapturer::Picture& picture)
+    {
+        GstVideoInfo info;
+        gst_video_info_set_format(&info, GST_VIDEO_FORMAT_NV12, static_cast<guint>(picture.width),
+                                  static_cast<guint>(picture.height));
+        gst_video_colorimetry_from_string(&info.colorimetry, "bt709");
+        GstBuffer* buffer = gst_buffer_new_allocate(nullptr, GST_VIDEO_INFO_SIZE(&info), nullptr);
+        GstMapInfo map;
+        if (!buffer || !gst_buffer_map(buffer, &map, GST_MAP_WRITE)) {
+            gst_clear_buffer(&buffer);
+            return;
+        }
+        const auto copy = [&](int plane, const std::uint8_t* from, std::size_t stride, int rows) {
+            std::uint8_t* to = map.data + GST_VIDEO_INFO_PLANE_OFFSET(&info, plane);
+            const auto target = static_cast<std::size_t>(GST_VIDEO_INFO_PLANE_STRIDE(&info, plane));
+            for (int row = 0; row < rows; ++row, to += target, from += stride) {
+                std::memcpy(to, from, static_cast<std::size_t>(picture.width));
+            }
+        };
+        copy(0, picture.luma, picture.lumaStride, picture.height);
+        copy(1, picture.chroma, picture.chromaStride, picture.height / 2);
+        gst_buffer_unmap(buffer, &map);
+
+        std::lock_guard lock(mutex);
+        if (size != QSize(picture.width, picture.height)) {
+            size = {picture.width, picture.height};
+            GstCaps* caps = gst_video_info_to_caps(&info);
+            gst_app_src_set_caps(GST_APP_SRC(src), caps);
+            gst_caps_unref(caps);
+        }
+        gst_clear_buffer(&last);
+        last = buffer;
+        fresh = true;
+        send();
+    }
+
+    void repeat()
+    {
+        std::lock_guard lock(mutex);
+        if (last && !fresh) {
+            send();
+        }
+        fresh = false;
+    }
+
+private:
+    // The pipeline stamps the buffer, so it gets one of its own (sharing the memory).
+    void send() { gst_app_src_push_buffer(GST_APP_SRC(src), gst_buffer_copy(last)); }
+
+    GstElement* src;
+    std::mutex mutex;
+    GstBuffer* last = nullptr;
+    QSize size;
+    bool fresh = false; // a picture came since the last repeat()
+};
+
+GstInputSource::GstInputSource(application::InputDefinition definition,
+                               application::VideoFormat format, DeviceMonitor* deviceMonitor,
+                               core::SerialExecutor& executor, SampleHub* sampleHub,
+                               SampleHub* audioHub, QObject* parent)
+    : InputSource(definition.id, parent), m_definition(std::move(definition)), m_format(format),
+      m_deviceMonitor(deviceMonitor), m_executor(executor), m_sampleHub(sampleHub),
+      m_audioHub(audioHub)
+{
+    m_positionTimer.setInterval(200);
+    connect(&m_positionTimer, &QTimer::timeout, this, &GstInputSource::updatePosition);
+    m_windowRepeatTimer.setInterval(kWindowRepeatMs);
+    connect(&m_windowRepeatTimer, &QTimer::timeout, this, [this]() {
+        if (m_windowFeed) {
+            m_windowFeed->repeat();
+        }
+    });
+    m_stallTimer.setInterval(1000);
+    connect(&m_stallTimer, &QTimer::timeout, this, &GstInputSource::checkCameraPicture);
+    m_retryTimer.setSingleShot(true);
+    m_retryTimer.setInterval(kNdiRetryMs);
+    connect(&m_retryTimer, &QTimer::timeout, this, [this]() {
+        if (m_wantRunning && !m_pipeline) {
+            start();
+        }
+    });
+    if (usesDevice() && m_deviceMonitor) {
+        connect(m_deviceMonitor, &DeviceMonitor::deviceAdded, this, &GstInputSource::onDeviceAdded);
+        connect(m_deviceMonitor, &DeviceMonitor::deviceRemoved, this,
+                &GstInputSource::onDeviceRemoved);
+    }
+}
+
+GstInputSource::~GstInputSource()
+{
+    m_wantRunning = false;
+    teardown(false);
+}
+
+void GstInputSource::start()
+{
+    m_wantRunning = true;
+    if (m_pipeline) {
+        return;
+    }
+    if (m_definition.type == InputType::IpCamera && m_secrets && !m_passwordReady) {
+        // Read the password first (it may have changed since the last start).
+        if (m_readingPassword) {
+            return;
+        }
+        m_readingPassword = true;
+        setStatus(inputs::InputStatus::Starting);
+        QPointer<GstInputSource> self(this);
+        m_secrets->readSecret(application::inputPasswordAccount(inputId()),
+                              [self](Result<QString> password) {
+                                  if (!self) {
+                                      return;
+                                  }
+                                  self->m_readingPassword = false;
+                                  if (password) {
+                                      self->m_password = password.value();
+                                  } else {
+                                      qCWarning(lcMedia).noquote()
+                                          << "Cannot read the password of IP camera"
+                                          << self->m_definition.name << ":"
+                                          << password.error().description;
+                                      self->m_password.clear();
+                                  }
+                                  self->m_passwordReady = true;
+                                  if (self->m_wantRunning && !self->m_pipeline) {
+                                      self->start();
+                                  }
+                              });
+        return;
+    }
+    if (m_definition.type == InputType::Replay && !m_replay) {
+        setPlayback({});
+        setStatus(inputs::InputStatus::Stopped, tr("No replay yet. Mark a replay to load it."));
+        return;
+    }
+    if (auto initialized = initializeGStreamer(); !initialized) {
+        setStatus(inputs::InputStatus::Error, initialized.error().userMessage());
+        return;
+    }
+
+    auto built = buildPipeline();
+    if (!built) {
+        const core::Error& error = built.error();
+        const bool waitingForDevice = usesDevice() && error.code == ErrorCode::NotFound;
+        setStatus(waitingForDevice || m_deviceBusy ? inputs::InputStatus::Disconnected
+                                                   : inputs::InputStatus::Error,
+                  error.userMessage());
+        if (m_deviceBusy) {
+            m_retryTimer.start(); // starts once the other application lets the camera go
+        }
+        return;
+    }
+
+    // Builders return a floating pipeline; take ownership of it here.
+    m_pipeline = GST_ELEMENT(gst_object_ref_sink(built.value().pipeline));
+    m_bridge = std::make_shared<Bridge>();
+    m_bridge->owner = this;
+    m_bridge->pipeline = m_pipeline;
+    m_bridge->sampleHub = m_sampleHub;
+    m_bridge->audioHub = m_audioHub;
+    m_bridge->inputId = inputId();
+    m_bridge->muteAudio = m_replay && m_replay->rate != 1.0;
+    m_bridge->frozen = frozen();
+
+    if (GstElement* videoSink = built.value().appSink) {
+        GstAppSinkCallbacks callbacks{};
+        callbacks.new_sample = &onNewSample;
+        if (hasPlayback()) {
+            callbacks.new_preroll = &onNewPreroll;
+        }
+        gst_app_sink_set_callbacks(GST_APP_SINK(videoSink), &callbacks, new BridgePtr(m_bridge),
+                                   &deleteBridge);
+    }
+    if (GstElement* audioSink = built.value().audioSink) {
+        GstAppSinkCallbacks callbacks{};
+        callbacks.new_sample = &onNewAudioSample;
+        gst_app_sink_set_callbacks(GST_APP_SINK(audioSink), &callbacks, new BridgePtr(m_bridge),
+                                   &deleteBridge);
+    }
+    GstBus* bus = gst_element_get_bus(m_pipeline);
+    gst_bus_set_sync_handler(bus, &onBusMessage, new BridgePtr(m_bridge), &deleteBridge);
+    gst_object_unref(bus);
+
+    if (GstElement* pageSrc = built.value().pageSrc) {
+        m_pageSrc = GST_ELEMENT(gst_object_ref(pageSrc));
+    }
+    if (GstElement* soundSrc = built.value().soundSrc) {
+        m_soundSrc = GST_ELEMENT(gst_object_ref(soundSrc));
+    }
+
+    setPlayback({});
+    m_seekBeforePlay = false;
+    setStatus(inputs::InputStatus::Starting); // observers may play() from here
+    // A clip waits on its first frame until it is played (PlaybackDirector or the operator).
+    const GstState target = hasPlayback() ? GST_STATE_PAUSED : GST_STATE_PLAYING;
+    auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    // A replay clip starts at its IN point, with its speed and OUT point.
+    std::function<void(GstElement*)> initialSeek;
+    if (m_replay) {
+        initialSeek = seekTask(0);
+    }
+    m_executor.post([pipeline, target, initialSeek]() {
+        pointCameraAtItsDevice(pipeline);
+        if (gst_element_set_state(pipeline, target) == GST_STATE_CHANGE_FAILURE) {
+            gst_element_post_message(
+                pipeline, gst_message_new_application(GST_OBJECT(pipeline),
+                                                      gst_structure_new_empty(kStateChangeFailed)));
+        } else if (initialSeek &&
+                   gst_element_get_state(pipeline, nullptr, nullptr, 5 * GST_SECOND) != GST_STATE_CHANGE_FAILURE) {
+            initialSeek(pipeline);
+        }
+        gst_object_unref(pipeline);
+    });
+    if (m_definition.type == InputType::Camera) {
+        m_framesSeen = false;
+        m_modeProven = false;
+        m_sinceFrame.start();
+        m_rateWindow.invalidate();
+        m_stallTimer.start();
+    }
+    if (m_pageSrc && m_definition.type == InputType::Window) {
+        startWindowCapture();
+    } else if (m_pageSrc) {
+        startPageRenderer();
+    }
+}
+
+void GstInputSource::startWindowCapture()
+{
+    WindowCaptureRequest request;
+    request.app = m_definition.settings.value(QLatin1String(keys::kWindowApp)).toString();
+    request.title = m_definition.settings.value(QLatin1String(keys::kWindowTitle)).toString();
+    request.maxSize = {m_format.width, m_format.height};
+    request.fps = std::clamp(static_cast<int>(m_format.frameRate.toDouble() + 0.5), 1, 30);
+    request.sound = m_soundSrc != nullptr;
+    m_windowCapturer = m_windowSystem->create(request);
+    connect(m_windowCapturer.get(), &WindowCapturer::failed, this, [this](const QString& message) {
+        teardown(false);
+        setStatus(inputs::InputStatus::Disconnected, message);
+        if (m_wantRunning) {
+            m_retryTimer.start();
+        }
+    });
+    // Both handlers run on the capture thread; stop() returns only when none is running, so
+    // the sources are there.
+    m_windowFeed = std::make_shared<WindowFeed>(m_pageSrc);
+    const auto pictures = [feed = m_windowFeed](const WindowCapturer::Picture& picture) { feed->push(picture); };
+    WindowCapturer::SoundHandler sound;
+    if (m_soundSrc) {
+        sound = [src = m_soundSrc](const float* samples, int frames) {
+            GstBuffer* buffer = gst_buffer_new_memdup(samples, static_cast<gsize>(frames) * 2 * sizeof(float));
+            gst_app_src_push_buffer(GST_APP_SRC(src), buffer);
+        };
+    }
+    m_windowCapturer->start(pictures, std::move(sound));
+    m_windowRepeatTimer.start();
+}
+
+void GstInputSource::startPageRenderer()
+{
+    const QSize size = application::browserPageSize(m_definition, m_format);
+    m_pageRenderer = m_pageRenderers(m_definition, size, application::browserFps(m_definition));
+    if (!m_pageRenderer) {
+        setStatus(inputs::InputStatus::Error, tr("The page could not be prepared."));
+        return;
+    }
+    m_pageSize = m_definition.type == InputType::Document ? QSize() : size;
+    m_pageOpaque = !application::hasAlpha(m_definition);
+    // Straight from the renderer's thread into the appsrc: the UI thread has no part in it.
+    connect(m_pageRenderer.get(), &PageRenderer::frameReady, this, &GstInputSource::pushPageFrame,
+            Qt::DirectConnection);
+    if (m_soundSrc) {
+        connect(m_pageRenderer.get(), &PageRenderer::soundReady, this, [src = m_soundSrc](const QByteArray& samples) {
+            gst_app_src_push_buffer(GST_APP_SRC(src), gst_buffer_new_memdup(samples.constData(),
+                                                                            static_cast<gsize>(samples.size())));
+        }, Qt::DirectConnection);
+    }
+    connect(m_pageRenderer.get(), &PageRenderer::failed, this, [this](const QString& message) {
+        setStatus(inputs::InputStatus::Disconnected, message);
+    });
+    connect(m_pageRenderer.get(), &PageRenderer::problem, this,
+            [this](const QString& message) { setStatus(status(), message); });
+    connect(m_pageRenderer.get(), &PageRenderer::contentBoxChanged, this, &GstInputSource::setContentBox);
+    connect(m_pageRenderer.get(), &PageRenderer::pageCountChanged, this, [this](int count) {
+        inputs::PlaybackState next = playback();
+        next.pageCount = count;
+        setPlayback(next);
+    });
+    connect(m_pageRenderer.get(), &PageRenderer::loaded, this, [this]() {
+        if (status() == inputs::InputStatus::Disconnected) {
+            setStatus(inputs::InputStatus::Starting); // Running with the next frame
+        }
+    });
+    m_pageRenderer->start();
+}
+
+void GstInputSource::pushPageFrame(const QImage& frame)
+{
+    if (!m_pageSrc || frame.isNull() || frame.format() != QImage::Format_ARGB32) {
+        return;
+    }
+    // An opaque page at its size becomes NV12 here, the format of the compositors; the
+    // pipeline then passes it on as it is.
+    if (m_pageOpaque && (m_pageSize.isEmpty() || frame.size() == m_pageSize)) {
+        pushOpaquePage(frame);
+        return;
+    }
+    if (frame.size() != m_pageFrameSize) {
+        // The page is rendered at the screen's pixel density; videoscale brings it to size.
+        m_pageFrameSize = frame.size();
+        GstCaps* caps = gst_caps_new_simple(
+            "video/x-raw", "format", G_TYPE_STRING, "BGRA", "width", G_TYPE_INT, frame.width(),
+            "height", G_TYPE_INT, frame.height(), "framerate", GST_TYPE_FRACTION, 0, 1,
+            "pixel-aspect-ratio", GST_TYPE_FRACTION, 1, 1, nullptr);
+        gst_app_src_set_caps(GST_APP_SRC(m_pageSrc), caps);
+        gst_caps_unref(caps);
+    }
+    // The buffer keeps a shallow copy of the image (shared data) until GStreamer is done.
+    auto* image = new QImage(frame);
+    GstBuffer* buffer = gst_buffer_new_wrapped_full(
+        GST_MEMORY_FLAG_READONLY, const_cast<uchar*>(image->constBits()),
+        static_cast<gsize>(image->sizeInBytes()), 0, static_cast<gsize>(image->sizeInBytes()), image,
+        [](gpointer data) { delete static_cast<QImage*>(data); });
+    gst_app_src_push_buffer(GST_APP_SRC(m_pageSrc), buffer); // takes the buffer
+}
+
+void GstInputSource::pushOpaquePage(const QImage& frame)
+{
+    GstVideoInfo info;
+    gst_video_info_set_format(&info, GST_VIDEO_FORMAT_NV12, static_cast<guint>(frame.width()),
+                              static_cast<guint>(frame.height()));
+    if (frame.size() != m_pageFrameSize) {
+        m_pageFrameSize = frame.size();
+        GstCaps* caps = gst_video_info_to_caps(&info);
+        gst_app_src_set_caps(GST_APP_SRC(m_pageSrc), caps);
+        gst_caps_unref(caps);
+    }
+    GstBuffer* buffer = gst_buffer_new_allocate(nullptr, GST_VIDEO_INFO_SIZE(&info), nullptr);
+    GstMapInfo map;
+    if (!buffer || !gst_buffer_map(buffer, &map, GST_MAP_WRITE)) {
+        gst_clear_buffer(&buffer);
+        return;
+    }
+    bgraToNv12(frame.constBits(), static_cast<std::size_t>(frame.bytesPerLine()), frame.width(), frame.height(),
+               map.data + GST_VIDEO_INFO_PLANE_OFFSET(&info, 0), static_cast<std::size_t>(GST_VIDEO_INFO_PLANE_STRIDE(&info, 0)),
+               map.data + GST_VIDEO_INFO_PLANE_OFFSET(&info, 1), static_cast<std::size_t>(GST_VIDEO_INFO_PLANE_STRIDE(&info, 1)));
+    gst_buffer_unmap(buffer, &map);
+    gst_app_src_push_buffer(GST_APP_SRC(m_pageSrc), buffer); // takes the buffer
+}
+
+void GstInputSource::interact(QEvent& event)
+{
+    if (m_pageRenderer) {
+        m_pageRenderer->interact(event);
+    }
+}
+
+void GstInputSource::pageCommand(PageCommand command)
+{
+    if (m_pageRenderer) {
+        m_pageRenderer->pageCommand(command);
+    }
+}
+
+void GstInputSource::textCommand(TextCommand command)
+{
+    if (m_pageRenderer) {
+        m_pageRenderer->textCommand(command);
+    }
+}
+
+void GstInputSource::applyFrozen(bool frozen)
+{
+    if (m_bridge) {
+        m_bridge->frozen = frozen;
+    }
+}
+
+void GstInputSource::reload()
+{
+    if (m_pageRenderer) {
+        m_pageRenderer->reload();
+    }
+}
+
+void GstInputSource::stop()
+{
+    m_wantRunning = false;
+    m_errorRetries = 0;
+    m_captureChoice = 0; // a new start (Reconnect) tries the best mode left again
+    teardown(false);
+    setStatus(inputs::InputStatus::Stopped);
+}
+
+void GstInputSource::stopBlocking()
+{
+    m_wantRunning = false;
+    teardown(true);
+    setStatus(inputs::InputStatus::Stopped);
+}
+
+bool GstInputSource::hasPlayback() const
+{
+    return application::hasPlayback(m_definition);
+}
+
+void GstInputSource::postState(int state)
+{
+    if (!m_pipeline) {
+        return;
+    }
+    auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    const bool seekFirst = std::exchange(m_seekBeforePlay, false);
+    const auto seekToStart = seekTask(0);
+    m_executor.post([pipeline, state, seekFirst, seekToStart]() {
+        if (seekFirst) {
+            seekToStart(pipeline);
+        }
+        if (gst_element_set_state(pipeline, static_cast<GstState>(state)) ==
+            GST_STATE_CHANGE_FAILURE) {
+            gst_element_post_message(
+                pipeline, gst_message_new_application(GST_OBJECT(pipeline),
+                                                      gst_structure_new_empty(kStateChangeFailed)));
+        }
+        gst_object_unref(pipeline);
+    });
+}
+
+void GstInputSource::play()
+{
+    if (!hasPlayback() || !m_pipeline || playback().playing) {
+        return;
+    }
+    inputs::PlaybackState next = playback();
+    if (next.ended) {
+        m_seekBeforePlay = true;
+        next.positionMs = 0;
+    }
+    next.playing = true;
+    next.ended = false;
+    postState(GST_STATE_PLAYING);
+    setPlayback(next);
+    m_positionTimer.start();
+}
+
+void GstInputSource::pause()
+{
+    if (!hasPlayback() || !m_pipeline || !playback().playing) {
+        return;
+    }
+    postState(GST_STATE_PAUSED);
+    m_positionTimer.stop();
+    inputs::PlaybackState next = playback();
+    next.playing = false;
+    setPlayback(next);
+    updatePosition();
+}
+
+void GstInputSource::seek(qint64 positionMs)
+{
+    if (!hasPlayback() || !m_pipeline) {
+        return;
+    }
+    inputs::PlaybackState next = playback();
+    const qint64 target = std::clamp<qint64>(positionMs, 0, next.durationMs > 0 ? next.durationMs : positionMs);
+    m_seekBeforePlay = false;
+    auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    m_executor.post([pipeline, task = seekTask(target)]() {
+        task(pipeline);
+        gst_object_unref(pipeline);
+    });
+    next.positionMs = target;
+    next.ended = false;
+    setPlayback(next);
+}
+
+bool GstInputSource::updateDefinition(const application::InputDefinition& definition)
+{
+    if (definition.type != m_definition.type) {
+        return false;
+    }
+    // Options that do not change what the pipeline produces apply live (a clip's loop and
+    // auto-play, ISO recording, replay lengths); any other setting (the file, the device)
+    // needs a new pipeline.
+    const auto withoutOptions = [](QJsonObject settings) {
+        for (const char* key : {keys::kLoop, keys::kAutoPlay, keys::kAutoPause, keys::kIsoRecord,
+                                keys::kBufferSeconds, keys::kReplaySeconds, keys::kLayerPosition, keys::kPicture,
+                                keys::kPage, keys::kMini}) {
+            settings.remove(QLatin1String(key));
+        }
+        return settings;
+    };
+    if (withoutOptions(definition.settings) == withoutOptions(m_definition.settings)) {
+        const bool pageChanged = application::documentPage(definition) != application::documentPage(m_definition);
+        m_definition = definition;
+        if (pageChanged && m_pageRenderer) {
+            m_pageRenderer->updateInput(definition);
+        }
+        return true;
+    }
+    // A text changes in its running page (no flicker on Program); only its frame rate
+    // needs a new renderer.
+    if (definition.type == InputType::Text && m_pageRenderer &&
+        application::browserFps(definition) == application::browserFps(m_definition)) {
+        m_definition = definition;
+        m_pageRenderer->updateInput(definition);
+        return true;
+    }
+    return false;
+}
+
+void GstInputSource::updatePosition()
+{
+    if (!m_pipeline || !hasPlayback()) {
+        return;
+    }
+    inputs::PlaybackState next = playback();
+    gint64 value = 0;
+    // Queries do not change the pipeline state; they answer without blocking.
+    const qint64 offsetMs = m_replay ? m_replay->startMs : 0;
+    if (gst_element_query_duration(m_pipeline, GST_FORMAT_TIME, &value) && value > 0) {
+        next.durationMs = value / GST_MSECOND;
+        if (m_replay) {
+            const qint64 end = m_replay->endMs > 0 ? std::min(m_replay->endMs, next.durationMs) : next.durationMs;
+            next.durationMs = std::max<qint64>(0, end - offsetMs);
+        }
+    }
+    if (!next.ended && gst_element_query_position(m_pipeline, GST_FORMAT_TIME, &value) && value >= 0) {
+        next.positionMs = std::max<qint64>(0, value / GST_MSECOND - offsetMs);
+        if (next.durationMs > 0) {
+            next.positionMs = std::min(next.positionMs, next.durationMs);
+        }
+    }
+    setPlayback(next);
+}
+
+void GstInputSource::teardown(bool blocking)
+{
+    if (m_pageRenderer) {
+        m_pageRenderer->stop();
+        disconnect(m_pageRenderer.get(), nullptr, this, nullptr);
+        m_pageRenderer.release()->deleteLater(); // may be inside one of its signals
+    }
+    m_windowRepeatTimer.stop();
+    if (m_windowCapturer) {
+        m_windowCapturer->stop();
+        disconnect(m_windowCapturer.get(), nullptr, this, nullptr);
+        m_windowCapturer.release()->deleteLater(); // may be inside its signal
+    }
+    m_windowFeed.reset();
+    if (m_soundSrc) {
+        gst_object_unref(m_soundSrc);
+        m_soundSrc = nullptr;
+    }
+    if (m_pageSrc) {
+        gst_object_unref(m_pageSrc);
+        m_pageSrc = nullptr;
+    }
+    m_pageFrameSize = {};
+    m_positionTimer.stop();
+    m_retryTimer.stop();
+    m_stallTimer.stop();
+    m_passwordReady = false; // read again on the next start
+    m_password.clear();
+    if (!m_pipeline) {
+        return;
+    }
+    {
+        std::lock_guard lock(m_bridge->mutex);
+        m_bridge->owner = nullptr;
+        m_bridge->pendingFrame = QVideoFrame();
+    }
+    m_bridge.reset();
+    if (m_sampleHub) {
+        m_sampleHub->forget(inputId());
+    }
+    if (m_audioHub) {
+        m_audioHub->forget(inputId());
+    }
+
+    GstElement* pipeline = std::exchange(m_pipeline, nullptr);
+    m_executor.post([pipeline]() {
+        gst_element_set_state(pipeline, GST_STATE_NULL);
+        gst_object_unref(pipeline);
+    });
+    if (blocking) {
+        m_executor.waitIdle();
+    }
+}
+
+QString GstInputSource::pageProblem() const
+{
+    return m_pageRenderer ? statusMessage() : QString();
+}
+
+void GstInputSource::markCaptureModeSlow(double maxFps)
+{
+    if (m_device && !m_captureSize.isEmpty()) {
+        QHash<QString, double>& sizes = slowCameraModes()[m_device->id];
+        const double limit = std::max(0.0, maxFps);
+        const auto known = sizes.constFind(m_captureSize);
+        sizes.insert(m_captureSize, known == sizes.constEnd() ? limit : std::min(*known, limit));
+        qCInfo(lcMedia) << "Camera" << m_device->displayName << "at" << m_captureSize << "is asked for at most"
+                        << sizes.value(m_captureSize) << "frames per second from now on";
+    }
+    m_captureChoice = 0; // the best of the modes that are left
+}
+
+void GstInputSource::checkCameraPicture()
+{
+    if (!m_pipeline || !m_wantRunning) {
+        m_stallTimer.stop();
+        return;
+    }
+    // Frames from the pipeline over the last window: a camera that sends far fewer than the
+    // mode asks for (a mode it lists but cannot deliver) is moved to the next mode.
+    // Counted from the first picture: a camera may take a few seconds to start.
+    const quint64 samples = m_bridge ? m_bridge->videoSamples.load(std::memory_order_relaxed) : 0;
+    if (!m_framesSeen) {
+        m_rateWindow.invalidate();
+    } else if (!m_rateWindow.isValid()) {
+        m_rateWindow.start();
+        m_rateWindowSamples = samples;
+    } else if (m_rateWindow.elapsed() >= kCameraRateWindowMs) {
+        const double fps = (samples - m_rateWindowSamples) * 1000.0 / m_rateWindow.elapsed();
+        m_rateWindow.restart();
+        m_rateWindowSamples = samples;
+        const double wanted = m_captureFps > 0 ? m_captureFps : 30.0;
+        const bool slow = fps < std::max(kCameraMinFps, wanted / 4);
+        if (!slow) {
+            m_modeProven = true;
+            m_slowWarned = false;
+        } else if (m_modeProven && !std::exchange(m_slowWarned, true)) {
+            // The mode worked: the signal or the USB connection slowed down, not the mode.
+            qCWarning(lcMedia) << "Camera input" << m_definition.name << "sends" << fps << "of" << wanted
+                               << "frames per second at" << m_captureSize << "after it ran well; keeping the mode";
+        }
+        if (slow && !m_modeProven && !m_lastCaptureChoice) {
+            qCWarning(lcMedia) << "Camera input" << m_definition.name << "sends" << fps << "of" << wanted
+                               << "frames per second at" << m_captureSize << "; trying another mode";
+            // Rates of this size well above what came are not worth asking for either.
+            markCaptureModeSlow(std::min(2 * fps, wanted - 0.5));
+            teardown(false);
+            setStatus(inputs::InputStatus::Disconnected, tr("The camera is too slow in this mode; trying another."));
+            start();
+            return;
+        }
+    }
+    // The first mode may take a while (a capture device locking onto its signal); the
+    // others are tried quicker. Waits grow only once every mode was tried.
+    const qint64 firstFrameMs = m_captureChoice == 0 ? kCameraFirstFrameMs : kCameraStallMs;
+    const qint64 limit =
+        m_framesSeen ? kCameraStallMs : firstFrameMs * std::min(m_stallRestarts + 1, kCameraMaxBackoff);
+    if (m_sinceFrame.elapsed() < limit) {
+        return;
+    }
+    if (!m_framesSeen && m_lastCaptureChoice) {
+        ++m_stallRestarts;
+    }
+    // No picture in this mode: the next mode, else from the best one again. A camera that
+    // gave a picture at this size and stopped (an HDMI signal lost) keeps it.
+    if (m_modeProven) {
+        // keeps the mode that worked
+    } else if (m_framesSeen || m_lastCaptureChoice) {
+        m_captureChoice = 0;
+    } else {
+        markCaptureModeSlow(m_captureFps - 0.5);
+    }
+    qCWarning(lcMedia) << "Camera input" << m_definition.name
+                       << (m_framesSeen ? "sent no picture for" : "gave no picture in") << limit
+                       << "ms; starting it again, mode" << m_captureChoice + 1;
+    teardown(false);
+    setStatus(inputs::InputStatus::Disconnected, tr("No picture from the camera; starting it again."));
+    start();
+}
+
+void GstInputSource::handleFrame(const QVideoFrame& frame)
+{
+    m_sinceFrame.restart();
+    if (!m_framesSeen && m_definition.type == InputType::Camera) {
+        qCInfo(lcMedia) << "Camera input" << m_definition.name << "first picture" << frame.size();
+    }
+    m_framesSeen = true;
+    m_stallRestarts = 0;
+    m_errorRetries = 0;
+    if (status() == inputs::InputStatus::Starting) {
+        setStatus(inputs::InputStatus::Running, pageProblem());
+    }
+    deliverFrame(frame);
+}
+
+void GstInputSource::handleBusMessage(GstMessage* message)
+{
+    switch (GST_MESSAGE_TYPE(message)) {
+    case GST_MESSAGE_ERROR: {
+        GError* error = nullptr;
+        gchar* debug = nullptr;
+        gst_message_parse_error(message, &error, &debug);
+        const QString text = takeGErrorMessage(error);
+        qCWarning(lcMedia).noquote() << "Pipeline error in input" << m_definition.name << ":" << text
+                                     << "|" << QString::fromUtf8(debug ? debug : "");
+        g_free(debug);
+        teardown(false);
+
+        if (retriesWhenUnavailable()) {
+            // The source left the network or was never found: wait and try again.
+            setStatus(inputs::InputStatus::Disconnected,
+                      m_definition.type == InputType::Ndi
+                          ? tr("NDI source '%1' is not available; trying again.")
+                                .arg(m_definition.settings.value(QLatin1String(keys::kNdiName)).toString())
+                          : tr("IP camera not reachable (%1); trying again. Check the address, "
+                               "the user name and the password.")
+                                .arg(text));
+            if (m_wantRunning) {
+                m_retryTimer.start();
+            }
+            return;
+        }
+        if (usesDevice()) {
+            const bool camera = m_definition.type == InputType::Camera;
+            const bool present =
+                m_deviceMonitor &&
+                m_deviceMonitor->find(m_definition.settings.value(QLatin1String(keys::kDeviceId)).toString(),
+                                      m_definition.settings.value(QLatin1String(keys::kDeviceName)).toString());
+            if (!present) {
+                setStatus(inputs::InputStatus::Disconnected,
+                          camera ? tr("Camera disconnected.") : tr("Audio device disconnected."));
+                return;
+            }
+            // A device that dropped off and came back between two checks (an HDMI capture
+            // device resetting on USB) is not reported as plugged in again: tried again a few
+            // times, until a picture comes.
+            if (m_wantRunning && m_errorRetries < kDeviceErrorRetries) {
+                ++m_errorRetries;
+                qCInfo(lcMedia) << "Input" << m_definition.name << "tries again in" << kNdiRetryMs << "ms ("
+                                << m_errorRetries << "of" << kDeviceErrorRetries << ")";
+                setStatus(inputs::InputStatus::Disconnected,
+                          camera ? tr("The camera could not be opened; trying again.")
+                                 : tr("The audio device could not be opened; trying again."));
+                m_retryTimer.start();
+                return;
+            }
+            setStatus(inputs::InputStatus::Error,
+                      camera ? tr("%1\n\nCheck that the camera is not used by another application and "
+                                  "that camera access is allowed (macOS: System Settings › Privacy & "
+                                  "Security › Camera).")
+                                   .arg(text)
+                             : tr("%1\n\nCheck that microphone access is allowed (macOS: System "
+                                  "Settings › Privacy & Security › Microphone).")
+                                   .arg(text));
+            return;
+        }
+        setStatus(inputs::InputStatus::Error, text);
+        return;
+    }
+    case GST_MESSAGE_EOS: {
+        const bool loop = application::loops(m_definition);
+        if (loop && m_pipeline) {
+            auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+            m_executor.post([pipeline]() {
+                gst_element_seek_simple(pipeline, GST_FORMAT_TIME,
+                                        static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH |
+                                                                  GST_SEEK_FLAG_KEY_UNIT),
+                                        0);
+                gst_object_unref(pipeline);
+            });
+            return;
+        }
+        if (hasPlayback() && m_pipeline) {
+            // The clip holds its last frame; play() starts it again from the beginning.
+            postState(GST_STATE_PAUSED);
+            m_seekBeforePlay = true;
+            m_positionTimer.stop();
+            inputs::PlaybackState next = playback();
+            next.playing = false;
+            next.ended = true;
+            next.positionMs = next.durationMs;
+            setPlayback(next);
+            return;
+        }
+        m_wantRunning = false;
+        teardown(false);
+        setStatus(inputs::InputStatus::Stopped, tr("Playback finished."));
+        return;
+    }
+    case GST_MESSAGE_ASYNC_DONE:
+    case GST_MESSAGE_DURATION_CHANGED:
+        updatePosition();
+        return;
+    case GST_MESSAGE_STATE_CHANGED: {
+        GstState newState = GST_STATE_NULL;
+        gst_message_parse_state_changed(message, nullptr, &newState, nullptr);
+        const bool ready = newState == GST_STATE_PLAYING ||
+                           (newState == GST_STATE_PAUSED && hasPlayback());
+        if (ready && status() == inputs::InputStatus::Starting) {
+            setStatus(inputs::InputStatus::Running, pageProblem());
+        }
+        return;
+    }
+    case GST_MESSAGE_APPLICATION: {
+        const GstStructure* structure = gst_message_get_structure(message);
+        if (structure && gst_structure_has_name(structure, kStateChangeFailed) &&
+            status() != inputs::InputStatus::Error) {
+            teardown(false);
+            setStatus(inputs::InputStatus::Error, tr("The input could not be started."));
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+bool GstInputSource::retriesWhenUnavailable() const
+{
+    return m_definition.type == InputType::Ndi || m_definition.type == InputType::IpCamera;
+}
+
+bool GstInputSource::usesDevice() const
+{
+    return m_definition.type == InputType::Camera || m_definition.type == InputType::AudioDevice;
+}
+
+bool GstInputSource::matchesDevice(const MediaDevice& device) const
+{
+    const QString id = m_definition.settings.value(QLatin1String(keys::kDeviceId)).toString();
+    const QString name = m_definition.settings.value(QLatin1String(keys::kDeviceName)).toString();
+    if (!id.isEmpty()) {
+        return device.id == id;
+    }
+    return device.displayName == name;
+}
+
+void GstInputSource::onDeviceAdded(const MediaDevice& device)
+{
+    // Also after an error: a device that drops off and comes back (an HDMI capture without
+    // a steady signal) can fail to open in between.
+    const bool waiting =
+        status() == inputs::InputStatus::Disconnected || status() == inputs::InputStatus::Error;
+    if (m_wantRunning && !m_pipeline && waiting && matchesDevice(device)) {
+        qCInfo(lcMedia) << "Device for input" << m_definition.name << "is back; restarting";
+        start();
+    }
+}
+
+void GstInputSource::onDeviceRemoved(const MediaDevice& device)
+{
+    if (!matchesDevice(device) || !m_wantRunning) {
+        return;
+    }
+    teardown(false);
+    setStatus(inputs::InputStatus::Disconnected, m_definition.type == InputType::Camera
+                                                     ? tr("Camera disconnected.")
+                                                     : tr("Audio device disconnected."));
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildPipeline()
+{
+    switch (m_definition.type) {
+    case InputType::TestPattern:
+        return buildTestPattern();
+    case InputType::Camera:
+        return buildCamera();
+    case InputType::VideoFile:
+        return buildVideoFile(m_definition.settings.value(QLatin1String(keys::kFilePath)).toString());
+    case InputType::Replay:
+        return buildVideoFile(m_replay ? m_replay->path : QString());
+    case InputType::Image:
+        return buildImage();
+    case InputType::AudioDevice:
+        return buildAudioDevice();
+    case InputType::Ndi:
+        return buildNdi();
+    case InputType::IpCamera:
+        return buildIpCamera();
+    case InputType::Browser:
+    case InputType::Text:
+    case InputType::Document:
+        return buildBrowser();
+    case InputType::Window:
+        return buildWindow();
+    }
+    return linkFailure(m_definition.name);
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildTestPattern()
+{
+    auto made = makeElements({"videotestsrc", "capsfilter", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    GstElement* source = e[0];
+    GstElement* formatFilter = e[1];
+
+    g_object_set(source, "is-live", TRUE, nullptr);
+    const QString pattern = m_definition.settings.value(QLatin1String(keys::kPattern)).toString();
+    if (!pattern.isEmpty()) {
+        gst_util_set_object_arg(G_OBJECT(source), "pattern", pattern.toUtf8().constData());
+    }
+    GstCaps* caps = rawCaps(m_format.width, m_format.height, m_format.frameRate);
+    // Generated directly in the composite format: no conversion per frame.
+    gst_caps_set_simple(caps, "format", G_TYPE_STRING, kCompositeFormat, nullptr);
+    g_object_set(formatFilter, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    configureConverter(e[2]);
+    configureTail(e[3], e[4], false);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], e[2], e[3], e[4], nullptr);
+    if (!gst_element_link_many(e[0], e[1], e[2], e[3], e[4], nullptr)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+
+    GstElement* audioSink = nullptr;
+    if (application::hasAudio(m_definition)) {
+        // 1 kHz line-up tone at −18 dBFS, in 10 ms buffers for a responsive meter.
+        GstElement* tone = gst_element_factory_make("audiotestsrc", nullptr);
+        if (!tone) {
+            gst_object_unref(gst_object_ref_sink(pipeline));
+            return missingElement("audiotestsrc", kModule);
+        }
+        g_object_set(tone, "is-live", TRUE, "freq", 1000.0, "volume", 0.125, "samplesperbuffer",
+                     480, nullptr);
+        gst_bin_add(GST_BIN(pipeline), tone);
+        const AudioTail tail = addAudioTail(GST_BIN(pipeline), false);
+        if (!tail.sink || !gst_element_link(tone, tail.first)) {
+            gst_object_unref(gst_object_ref_sink(pipeline));
+            return linkFailure(m_definition.name);
+        }
+        audioSink = tail.sink;
+    }
+    return Pipeline{pipeline, e[4], audioSink};
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildCamera()
+{
+    m_deviceBusy = false;
+    const QString id = m_definition.settings.value(QLatin1String(keys::kDeviceId)).toString();
+    const QString name = m_definition.settings.value(QLatin1String(keys::kDeviceName)).toString();
+    const std::optional<MediaDevice> device =
+        m_deviceMonitor ? m_deviceMonitor->find(id, name) : std::nullopt;
+    if (!device) {
+        return makeError(ErrorCode::NotFound, kModule,
+                         tr("Camera '%1' is not connected.").arg(name.isEmpty() ? id : name),
+                         tr("Connect the camera; the input starts automatically when it is detected."),
+                         core::ErrorSeverity::Warning);
+    }
+    m_device = device;
+
+    // A capture device open in another application gives this one no picture (or a broken
+    // one): it waits instead, and starts once the other application has closed it.
+    m_deviceBusy = cameraInUseElsewhere(device->id);
+    if (m_deviceBusy) {
+        qCInfo(lcMedia) << "Camera" << device->displayName << "is in use by another application";
+        return makeError(ErrorCode::AlreadyExists, kModule,
+                         tr("Camera '%1' is in use by another application.").arg(device->displayName),
+                         tr("Close it in the other application (Camera Hub, OBS, Zoom, Teams…); the "
+                            "input starts by itself."),
+                         core::ErrorSeverity::Warning);
+    }
+
+    GstElement* source = m_deviceMonitor->createElement(*device);
+    if (!source) {
+        return makeError(ErrorCode::NotFound, kModule,
+                         tr("Camera '%1' could not be opened.").arg(device->displayName));
+    }
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "device-index") &&
+        cameraIndex(device->id) >= 0) {
+        gst_object_set_name(GST_OBJECT(source), kCameraSourceName);
+        g_object_set_data_full(G_OBJECT(source), kCameraIdData, g_strdup(device->id.toUtf8().constData()),
+                               g_free);
+    }
+    auto made = makeElements({"capsfilter", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        gst_object_unref(gst_object_ref_sink(source));
+        return made.error();
+    }
+    auto& e = made.value();
+
+    GstCaps* deviceCaps = m_deviceMonitor->capabilities(*device);
+    std::vector<GstCaps*> choices = cameraCapsChoices(deviceCaps, m_format);
+    // Sizes this camera did not deliver before are left out (unless nothing else is left).
+    const QHash<QString, double> slow = slowCameraModes().value(device->id);
+    if (!slow.isEmpty()) {
+        std::vector<GstCaps*> usable;
+        for (GstCaps* choice : choices) {
+            const auto limit = slow.constFind(modeSize(choice));
+            const double fps = modeFps(choice);
+            if (limit == slow.constEnd() || (fps > 0 ? fps <= *limit : *limit > 0)) {
+                usable.push_back(gst_caps_ref(choice));
+            }
+        }
+        if (!usable.empty()) {
+            for (GstCaps* choice : choices) {
+                gst_caps_unref(choice);
+            }
+            choices = std::move(usable);
+        } else {
+            for (GstCaps* choice : usable) {
+                gst_caps_unref(choice);
+            }
+        }
+    }
+    m_captureChoice = std::min<int>(m_captureChoice, static_cast<int>(choices.size()) - 1);
+    m_lastCaptureChoice = m_captureChoice + 1 >= static_cast<int>(choices.size());
+    GstCaps* captureCaps = gst_caps_ref(choices[static_cast<std::size_t>(m_captureChoice)]);
+    m_captureSize = modeSize(captureCaps);
+    m_captureFps = modeFps(captureCaps);
+    for (GstCaps* choice : choices) {
+        gst_caps_unref(choice);
+    }
+    if (deviceCaps) {
+        gst_caps_unref(deviceCaps);
+    }
+    gchar* capsText = gst_caps_to_string(captureCaps);
+    qCInfo(lcMedia) << "Camera" << device->displayName << "capture caps:" << capsText;
+    g_free(capsText);
+    g_object_set(e[0], "caps", captureCaps, nullptr);
+    gst_caps_unref(captureCaps);
+    configureConverter(e[1]);
+    configureTail(e[2], e[3], false);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), source, e[0], e[1], e[2], e[3], nullptr);
+    if (!gst_element_link_many(source, e[0], e[1], e[2], e[3], nullptr)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    return Pipeline{pipeline, e[3], addCameraSound(GST_BIN(pipeline))};
+}
+
+GstElement* GstInputSource::addCameraSound(GstBin* bin)
+{
+    if (!application::hasAudio(m_definition)) {
+        return nullptr;
+    }
+    const QString id = m_definition.settings.value(QLatin1String(keys::kAudioDeviceId)).toString();
+    const QString name = m_definition.settings.value(QLatin1String(keys::kAudioDeviceName)).toString();
+    const std::optional<MediaDevice> device =
+        m_audioMonitor ? m_audioMonitor->find(id, name) : std::nullopt;
+    // The picture goes on without its sound: the fader stays silent.
+    if (!device) {
+        qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: audio input"
+                           << (name.isEmpty() ? id : name) << "is not connected";
+        return nullptr;
+    }
+    GstElement* source = m_audioMonitor->createElement(*device);
+    if (!source) {
+        qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: audio input"
+                           << device->displayName << "could not be opened";
+        return nullptr;
+    }
+    gst_bin_add(bin, source);
+    const AudioTail tail = addAudioTail(bin, false);
+    if (!tail.sink || !gst_element_link(source, tail.first)) {
+        gst_bin_remove(bin, source);
+        qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: the audio input"
+                           << device->displayName << "could not be linked";
+        return nullptr;
+    }
+    qCInfo(lcMedia) << "Camera" << m_definition.name << "takes its sound from" << device->displayName;
+    return tail.sink;
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildVideoFile(const QString& path)
+{
+    if (!QFileInfo(path).isFile()) {
+        return makeError(ErrorCode::NotFound, kModule, tr("Video file '%1' was not found.").arg(path),
+                         tr("Check that the file exists, or choose another file."));
+    }
+    auto made = makeElements({"playbin", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    GstElement* playbin = e[0];
+
+    GError* error = nullptr;
+    gchar* uri = gst_filename_to_uri(path.toUtf8().constData(), &error);
+    if (!uri) {
+        for (GstElement* element : e) {
+            gst_object_unref(gst_object_ref_sink(element));
+        }
+        return makeError(ErrorCode::InvalidArgument, kModule,
+                         tr("Invalid file path '%1': %2").arg(path, takeGErrorMessage(error)));
+    }
+    g_object_set(playbin, "uri", uri, nullptr);
+    g_free(uri);
+    // A file without video (music for a backsound: MP3, WAV, AAC…) gets a picture from
+    // its sound: playbin feeds a visualisation to the video sink only when the file has no
+    // video stream, so the clip shows on Preview, tiles and compositors like any clip.
+    GstElement* visualizer = gst_element_factory_make("wavescope", nullptr);
+    if (visualizer) {
+        gst_util_set_object_arg(G_OBJECT(visualizer), "style", "color-lines");
+    } else {
+        visualizer = gst_element_factory_make("goom", nullptr);
+    }
+    if (visualizer) {
+        g_object_set(playbin, "vis-plugin", visualizer, nullptr);
+        gst_util_set_object_arg(G_OBJECT(playbin), "flags", "video+audio+vis");
+    } else {
+        qCWarning(lcMedia) << "No audio visualizer (wavescope, goom): sound-only files show no picture";
+        gst_util_set_object_arg(G_OBJECT(playbin), "flags", "video+audio");
+    }
+
+    configureConverter(e[1]);
+    configureTail(e[2], e[3], true);
+    GstElement* videoBin = gst_bin_new("fusion-video-sink");
+    gst_bin_add_many(GST_BIN(videoBin), e[1], e[2], e[3], nullptr);
+    if (!gst_element_link_many(e[1], e[2], e[3], nullptr)) {
+        gst_object_unref(gst_object_ref_sink(videoBin));
+        gst_object_unref(gst_object_ref_sink(playbin));
+        return linkFailure(m_definition.name);
+    }
+    GstPad* convertSink = gst_element_get_static_pad(e[1], "sink");
+    gst_element_add_pad(videoBin, gst_ghost_pad_new("sink", convertSink));
+    gst_object_unref(convertSink);
+
+    // The audio appsink syncs to the clock like the video sink, so playback keeps both in
+    // step; a file without sound simply never feeds it.
+    GstElement* audioBin = gst_bin_new("fusion-audio-sink");
+    const AudioTail tail = addAudioTail(GST_BIN(audioBin), true);
+    if (!tail.sink) {
+        gst_object_unref(gst_object_ref_sink(audioBin));
+        gst_object_unref(gst_object_ref_sink(videoBin));
+        gst_object_unref(gst_object_ref_sink(playbin));
+        return linkFailure(m_definition.name);
+    }
+    GstPad* audioSinkPad = gst_element_get_static_pad(tail.first, "sink");
+    gst_element_add_pad(audioBin, gst_ghost_pad_new("sink", audioSinkPad));
+    gst_object_unref(audioSinkPad);
+
+    g_object_set(playbin, "video-sink", videoBin, "audio-sink", audioBin, nullptr);
+    return Pipeline{playbin, e[3], tail.sink};
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildBrowser()
+{
+    if (!m_pageRenderers && m_definition.type == InputType::Document) {
+        return makeError(ErrorCode::NotFound, kModule,
+                         tr("This build cannot show documents (Qt PDF is missing)."),
+                         tr("Use a build of Fusion Live Studio with Qt PDF."));
+    }
+    if (!m_pageRenderers) {
+        return makeError(ErrorCode::NotFound, kModule,
+                         tr("This build cannot show web pages and text (Qt WebEngine is missing)."),
+                         tr("Use a build of Fusion Live Studio with Qt WebEngine."));
+    }
+    auto made = makeElements({"appsrc", "videoconvert", "videoscale", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    // Live source: frames are timestamped when pushed; old frames are dropped rather than
+    // queued if the pipeline falls behind (at most two frames waiting).
+    const QSize size = application::browserPageSize(m_definition, m_format);
+    g_object_set(e[0], "is-live", TRUE, "do-timestamp", TRUE, "block", FALSE, "max-bytes",
+                 static_cast<guint64>(size.width()) * size.height() * 4 * 2, nullptr);
+    gst_util_set_object_arg(G_OBJECT(e[0]), "format", "time");
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(e[0]), "leaky-type")) {
+        gst_util_set_object_arg(G_OBJECT(e[0]), "leaky-type", "downstream");
+    }
+    configureConverter(e[1]);
+    configureTail(e[3], e[4], false);
+    // A transparent page keeps its alpha (BGRA) for scenes; an opaque one is converted
+    // here once to the compositors' format, like cameras.
+    GstCaps* caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING,
+                                        application::hasAlpha(m_definition) ? "BGRA" : kCompositeFormat,
+                                        nullptr);
+    gst_caps_set_simple(caps, "pixel-aspect-ratio", GST_TYPE_FRACTION, 1, 1, nullptr);
+    if (m_definition.type != InputType::Document) { // a document's frames have the shape of the page
+        gst_caps_set_simple(caps, "width", G_TYPE_INT, size.width(), "height", G_TYPE_INT, size.height(), nullptr);
+    }
+    g_object_set(e[3], "caps", caps, nullptr);
+    gst_caps_unref(caps);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], e[2], e[3], e[4], nullptr);
+    if (!gst_element_link_many(e[0], e[1], e[2], e[3], e[4], nullptr)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    Pipeline built{pipeline, e[4]};
+    built.pageSrc = e[0];
+    if (m_definition.type == InputType::Browser && application::hasAudio(m_definition) && !addSoundSource(built)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    return built;
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildWindow()
+{
+    if (!m_windowSystem) {
+        return makeError(ErrorCode::NotFound, kModule, tr("Windows of other applications cannot be captured on this system yet."),
+                         tr("Use macOS 13 or later."));
+    }
+    auto made = makeElements({"appsrc", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    configureLiveAppSrc(e[0]);
+    configureConverter(e[1]);
+    configureTail(e[2], e[3], false);
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], e[2], e[3], nullptr);
+    const auto fail = [&]() {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    };
+    if (!gst_element_link_many(e[0], e[1], e[2], e[3], nullptr)) {
+        return fail();
+    }
+    Pipeline built{pipeline, e[3]};
+    built.pageSrc = e[0];
+    if (application::hasAudio(m_definition) && !addSoundSource(built)) {
+        return fail();
+    }
+    return built;
+}
+
+// Sound pushed by the application (a captured window, a web page): F32 stereo at 48 kHz,
+// timestamped on arrival.
+bool GstInputSource::addSoundSource(Pipeline& built)
+{
+    GstElement* sound = gst_element_factory_make("appsrc", nullptr);
+    if (!sound) {
+        return false;
+    }
+    GstCaps* caps = gst_caps_from_string("audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved");
+    g_object_set(sound, "caps", caps, "is-live", TRUE, "do-timestamp", TRUE, "max-bytes",
+                 static_cast<guint64>(48000 * 2 * sizeof(float) / 2), nullptr);
+    gst_caps_unref(caps);
+    gst_util_set_object_arg(G_OBJECT(sound), "format", "time");
+    if (hasProperty(sound, "leaky-type")) {
+        gst_util_set_object_arg(G_OBJECT(sound), "leaky-type", "downstream");
+    }
+    gst_bin_add(GST_BIN(built.pipeline), sound);
+    const AudioTail tail = addAudioTail(GST_BIN(built.pipeline), false);
+    if (!tail.sink || !gst_element_link(sound, tail.first)) {
+        return false;
+    }
+    built.audioSink = tail.sink;
+    built.soundSrc = sound;
+    // Picture and sound do not wait for each other: the sound may be silent, and the
+    // picture may stand still.
+    g_object_set(built.appSink, "async", FALSE, nullptr);
+    g_object_set(tail.sink, "async", FALSE, nullptr);
+    return true;
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildImage()
+{
+    const QString path = m_definition.settings.value(QLatin1String(keys::kFilePath)).toString();
+    if (!QFileInfo(path).isFile()) {
+        return makeError(ErrorCode::NotFound, kModule, tr("Image file '%1' was not found.").arg(path),
+                         tr("Check that the file exists, or choose another file."));
+    }
+    auto made = makeElements(
+        {"filesrc", "decodebin", "imagefreeze", "capsfilter", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    g_object_set(e[0], "location", path.toUtf8().constData(), nullptr);
+    g_object_set(e[2], "is-live", TRUE, nullptr);
+    // The picture never changes and compositors and monitors keep showing the last frame:
+    // a few frames a second are enough to stay alive, instead of copying a photo 60 times.
+    constexpr int kStillImageFps = 2;
+    GstCaps* rateCaps = gst_caps_new_simple("video/x-raw", "framerate", GST_TYPE_FRACTION,
+                                            kStillImageFps, 1, nullptr);
+    g_object_set(e[3], "caps", rateCaps, nullptr);
+    gst_caps_unref(rateCaps);
+    configureConverter(e[4]);
+    configureTail(e[5], e[6], false);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], e[2], e[3], e[4], e[5], e[6], nullptr);
+    if (!gst_element_link(e[0], e[1]) ||
+        !gst_element_link_many(e[2], e[3], e[4], e[5], e[6], nullptr)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    g_signal_connect(e[1], "pad-added", G_CALLBACK(linkDecodedVideo), e[2]);
+    return Pipeline{pipeline, e[6]};
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildAudioDevice()
+{
+    const QString id = m_definition.settings.value(QLatin1String(keys::kDeviceId)).toString();
+    const QString name = m_definition.settings.value(QLatin1String(keys::kDeviceName)).toString();
+    const std::optional<MediaDevice> device =
+        m_deviceMonitor ? m_deviceMonitor->find(id, name) : std::nullopt;
+    if (!device) {
+        return makeError(ErrorCode::NotFound, kModule,
+                         tr("Audio device '%1' is not connected.").arg(name.isEmpty() ? id : name),
+                         tr("Connect the device; the input starts automatically when it is detected."),
+                         core::ErrorSeverity::Warning);
+    }
+    m_device = device;
+    GstElement* source = m_deviceMonitor->createElement(*device);
+    if (!source) {
+        return makeError(ErrorCode::NotFound, kModule,
+                         tr("Audio device '%1' could not be opened.").arg(device->displayName));
+    }
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add(GST_BIN(pipeline), source);
+    const AudioTail tail = addAudioTail(GST_BIN(pipeline), false);
+    if (!tail.sink || !gst_element_link(source, tail.first)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    qCInfo(lcMedia) << "Audio input" << m_definition.name << "uses" << device->displayName;
+    return Pipeline{pipeline, nullptr, tail.sink};
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildNdi()
+{
+    if (auto available = ndiAvailability(); !available) {
+        return available.error();
+    }
+    const QString sourceName = m_definition.settings.value(QLatin1String(keys::kNdiName)).toString();
+    auto made = makeElements({"ndisrc", "ndisrcdemux", "queue", "videoconvert", "capsfilter", "appsink", "queue"},
+                             kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    g_object_set(e[0], "ndi-name", sourceName.toUtf8().constData(), "receiver-ndi-name",
+                 "Fusion Live Studio", "connect-timeout", kNdiTimeoutMs, "timeout", kNdiTimeoutMs, nullptr);
+    // Small leaky queues: a late consumer drops old frames instead of delaying the source.
+    for (GstElement* queue : {e[2], e[6]}) {
+        g_object_set(queue, "max-size-buffers", 3u, "max-size-bytes", 0u, "max-size-time",
+                     static_cast<guint64>(0), nullptr);
+        gst_util_set_object_arg(G_OBJECT(queue), "leaky", "downstream");
+    }
+    configureConverter(e[3]);
+    configureTail(e[4], e[5], false);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], e[2], e[3], e[4], e[5], e[6], nullptr);
+    const AudioTail tail = addAudioTail(GST_BIN(pipeline), false);
+    if (!tail.sink || !gst_element_link(e[0], e[1]) || !gst_element_link_many(e[2], e[3], e[4], e[5], nullptr) ||
+        !gst_element_link(e[6], tail.first)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    g_signal_connect_data(e[1], "pad-added", G_CALLBACK(linkNdiPad), new StreamBranches{e[2], e[6]},
+                          [](gpointer data, GClosure*) { delete static_cast<StreamBranches*>(data); },
+                          static_cast<GConnectFlags>(0));
+    qCInfo(lcMedia) << "NDI input" << m_definition.name << "receives" << sourceName;
+    return Pipeline{pipeline, e[5], tail.sink};
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildIpCamera()
+{
+    const QString url = m_definition.settings.value(QLatin1String(keys::kUrl)).toString().trimmed();
+    auto made = makeElements({"uridecodebin", "queue", "videoconvert", "capsfilter", "appsink", "queue"},
+                             kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    g_object_set(e[0], "uri", url.toUtf8().constData(), nullptr);
+    // Pictures and sound leave at their time (sync), the receive latency after the camera
+    // took them, not when the network delivered them: packets come in bursts, and sound
+    // handed on in bursts breaks up in the mixer (clicks). The queues hold that latency;
+    // leaky and bounded, so a late consumer drops old data instead of delaying the camera.
+    for (GstElement* queue : {e[1], e[5]}) {
+        g_object_set(queue, "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time",
+                     kRtspQueueTime, nullptr);
+        gst_util_set_object_arg(G_OBJECT(queue), "leaky", "downstream");
+    }
+    configureConverter(e[2]);
+    configureTail(e[3], e[4], true);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], e[2], e[3], e[4], e[5], nullptr);
+    const AudioTail tail = addAudioTail(GST_BIN(pipeline), true);
+    if (!tail.sink || !gst_element_link_many(e[1], e[2], e[3], e[4], nullptr) ||
+        !gst_element_link(e[5], tail.first)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    // The camera's sound follows the computer's clock, at an even pace (onCameraSound).
+    auto drift = std::make_shared<DriftProbe>();
+    drift->name = m_definition.name;
+    GstPad* soundPad = gst_element_get_static_pad(tail.sink, "sink");
+    gst_pad_add_probe(soundPad,
+                      static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                      &onCameraSound, new DriftProbePtr(drift),
+                      &deleteDriftProbe);
+    gst_object_unref(soundPad);
+    g_signal_connect_data(e[0], "deep-element-added", G_CALLBACK(onDecoderElement),
+                          new QString(m_definition.name),
+                          [](gpointer data, GClosure*) { delete static_cast<QString*>(data); },
+                          static_cast<GConnectFlags>(0));
+    g_signal_connect_data(e[0], "source-setup", G_CALLBACK(watchRtspSource), new DriftProbePtr(drift),
+                          [](gpointer data, GClosure*) { deleteDriftProbe(data); },
+                          static_cast<GConnectFlags>(0));
+    auto* credentials = new RtspCredentials{
+        m_definition.settings.value(QLatin1String(keys::kUsername)).toString().toUtf8(),
+        m_password.toUtf8()};
+    g_signal_connect_data(e[0], "source-setup", G_CALLBACK(setUpRtspSource), credentials,
+                          [](gpointer data, GClosure*) { delete static_cast<RtspCredentials*>(data); },
+                          static_cast<GConnectFlags>(0));
+    g_signal_connect_data(e[0], "pad-added", G_CALLBACK(linkDecodedStream), new StreamBranches{e[1], e[5]},
+                          [](gpointer data, GClosure*) { delete static_cast<StreamBranches*>(data); },
+                          static_cast<GConnectFlags>(0));
+    // The URL never carries credentials (validateInputDefinition), so it can be logged.
+    qCInfo(lcMedia) << "IP camera input" << m_definition.name << "plays" << url;
+    return Pipeline{pipeline, e[4], tail.sink};
+}
+
+std::function<void(GstElement*)> GstInputSource::seekTask(qint64 positionMs) const
+{
+    if (!m_replay) {
+        return [positionMs](GstElement* pipeline) {
+            gst_element_seek_simple(pipeline, GST_FORMAT_TIME,
+                                    static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+                                    static_cast<gint64>(positionMs) * GST_MSECOND);
+        };
+    }
+    const qint64 start = m_replay->startMs + positionMs;
+    const qint64 end = m_replay->endMs;
+    const double rate = m_replay->rate > 0.0 ? m_replay->rate : 1.0;
+    return [start, end, rate](GstElement* pipeline) {
+        gst_element_seek(pipeline, rate, GST_FORMAT_TIME,
+                         static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+                         GST_SEEK_TYPE_SET, static_cast<gint64>(start) * GST_MSECOND,
+                         end > 0 ? GST_SEEK_TYPE_SET : GST_SEEK_TYPE_NONE,
+                         end > 0 ? static_cast<gint64>(end) * GST_MSECOND : GST_CLOCK_TIME_NONE);
+    };
+}
+
+void GstInputSource::loadReplay(const inputs::ReplayClip& clip)
+{
+    if (m_definition.type != InputType::Replay) {
+        return;
+    }
+    m_replay = clip;
+    qCInfo(lcMedia).noquote() << "Replay" << m_definition.name << "loads" << QFileInfo(clip.path).fileName()
+                              << clip.startMs << "–" << clip.endMs << "ms at" << clip.rate;
+    if (m_wantRunning) {
+        teardown(false);
+        start();
+    }
+}
+
+void GstInputSource::setPlaybackRate(double rate)
+{
+    if (!m_replay || rate <= 0.0 || m_replay->rate == rate) {
+        return;
+    }
+    m_replay->rate = rate;
+    if (!m_pipeline) {
+        return;
+    }
+    m_bridge->muteAudio = rate != 1.0;
+    // Continue from the current position at the new speed.
+    const qint64 end = m_replay->endMs;
+    auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    m_executor.post([pipeline, rate, end]() {
+        gint64 position = 0;
+        if (gst_element_query_position(pipeline, GST_FORMAT_TIME, &position) && position >= 0) {
+            gst_element_seek(pipeline, rate, GST_FORMAT_TIME,
+                             static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+                             GST_SEEK_TYPE_SET, position, end > 0 ? GST_SEEK_TYPE_SET : GST_SEEK_TYPE_NONE,
+                             end > 0 ? static_cast<gint64>(end) * GST_MSECOND : GST_CLOCK_TIME_NONE);
+        }
+        gst_object_unref(pipeline);
+    });
+}
+
+} // namespace fusion::media

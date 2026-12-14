@@ -1,0 +1,142 @@
+#include "audio/audio_mixer.h"
+
+#include "application/project_manager.h"
+#include "core/logging.h"
+#include "switcher/switcher.h"
+
+#include <algorithm>
+
+namespace fusion::audio {
+
+AudioMixer::AudioMixer(application::ProjectManager& projectManager, switcher::Switcher& switcher,
+                       AudioEngine& engine, QObject* parent)
+    : QObject(parent), m_projectManager(projectManager), m_switcher(switcher), m_engine(engine)
+{
+    using application::ProjectManager;
+    connect(&m_projectManager, &ProjectManager::projectChanged, this, &AudioMixer::onProjectChanged);
+    connect(&m_projectManager, &ProjectManager::inputsChanged, this, &AudioMixer::publish);
+    connect(&m_projectManager, &ProjectManager::audioChanged, this, &AudioMixer::publish);
+    connect(&m_projectManager, &ProjectManager::scenesChanged, this, &AudioMixer::publish);
+    connect(&m_switcher, &switcher::Switcher::programChanged, this, &AudioMixer::publish);
+    connect(&m_switcher, &switcher::Switcher::transitionChanged, this, &AudioMixer::publish);
+    connect(&m_switcher, &switcher::Switcher::manualPositionChanged, this, &AudioMixer::publish);
+    connect(&m_switcher, &switcher::Switcher::layersChanged, this, &AudioMixer::publish);
+    onProjectChanged();
+}
+
+AudioMixer::~AudioMixer() = default;
+
+void AudioMixer::setSolo(const QUuid& inputId, bool solo)
+{
+    const bool changed = solo ? !m_solo.contains(inputId) : m_solo.contains(inputId);
+    if (!changed) {
+        return;
+    }
+    if (solo) {
+        m_solo.insert(inputId);
+    } else {
+        m_solo.remove(inputId);
+    }
+    publish();
+}
+
+void AudioMixer::setMonitor(const MonitorSettings& monitor)
+{
+    if (monitor == m_monitor) {
+        return;
+    }
+    m_monitor = monitor;
+    qCInfo(lcAudio) << "Monitor" << (monitor.enabled ? "on" : "off")
+                    << (monitor.deviceId.isEmpty() ? QStringLiteral("(default output)") : monitor.deviceId);
+    if (!m_shutDown) {
+        m_engine.setMonitor(m_monitor);
+    }
+    publish(); // the monitored bus is part of the mix state
+    emit monitorChanged();
+}
+
+void AudioMixer::shutdown()
+{
+    m_shutDown = true;
+    m_engine.stopBlocking();
+}
+
+void AudioMixer::onProjectChanged()
+{
+    if (m_shutDown) {
+        return;
+    }
+    const auto& project = m_projectManager.currentProject();
+    if (!project) {
+        m_sampleRate = 0;
+        m_solo.clear();
+        m_engine.stop();
+        publish();
+        return;
+    }
+    if (project->settings.audioSampleRate != m_sampleRate) {
+        m_sampleRate = project->settings.audioSampleRate;
+        m_engine.setMonitor(m_monitor);
+        m_engine.start(m_sampleRate);
+    }
+    publish();
+}
+
+void AudioMixer::publish()
+{
+    MixState next;
+    next.monitorBus = m_monitor.source;
+    const auto& project = m_projectManager.currentProject();
+    if (project) {
+        QSet<QUuid> present;
+        for (const auto& input : project->inputs) {
+            if (!application::hasAudio(input)) {
+                continue;
+            }
+            present.insert(input.id);
+            ChannelMix channel;
+            channel.id = input.id;
+            channel.gain = application::channelGain(input.audio);
+            channel.trim = application::decibelsToAmplitude(input.audio.gainDb);
+            channel.followsVideo = input.audio.followsVideo;
+            channel.solo = m_solo.contains(input.id);
+            channel.routes = input.audio.routes;
+            channel.delayMs = input.audio.delayMs;
+            channel.processing = input.audio;
+            next.channels.push_back(std::move(channel));
+        }
+        m_solo.intersect(present); // solo of removed channels ends
+        for (application::AudioBus bus : application::kAudioBuses) {
+            const application::BusAudio& settings = application::busAudio(*project, bus);
+            const auto index = static_cast<std::size_t>(application::busIndex(bus));
+            next.busGains[index] = settings.muted ? 0.0 : settings.volume;
+            next.limiters[index] = settings.limiter;
+        }
+        // Inputs on Program layers are on air all the time, whatever Program shows.
+        const auto withLayers = [this](std::vector<QUuid> ids) {
+            for (const QUuid& id : m_switcher.layerInputs()) {
+                if (std::find(ids.begin(), ids.end(), id) == ids.end()) {
+                    ids.push_back(id);
+                }
+            }
+            return ids;
+        };
+        if (const auto& transition = m_switcher.transition()) {
+            next.fade = AfvFade{withLayers(onAirInputs(*project, transition->from)),
+                                withLayers(onAirInputs(*project, transition->to)), transition->start,
+                                transition->duration, transition->position};
+        } else {
+            next.onAir = withLayers(onAirInputs(*project, m_switcher.program()));
+        }
+    }
+    if (next == m_state) {
+        return;
+    }
+    m_state = std::move(next);
+    if (!m_shutDown) {
+        m_engine.setState(m_state); // stored while stopped: a reopened project starts clean
+    }
+    emit stateChanged();
+}
+
+} // namespace fusion::audio

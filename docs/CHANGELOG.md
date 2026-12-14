@@ -1,0 +1,887 @@
+# Changelog
+
+All notable changes are recorded here. Format based on Keep a Changelog.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-14
+
+First public release, a **pre-release**: the application is used in rehearsals, not yet
+proven in many shows. macOS (Apple Silicon) package only; Windows and Linux build from
+source (Windows: see `docs/WINDOWS_PORT.md`).
+
+### Production
+- Live switcher: Preview / Program, CUT, AUTO fade, T-bar, keyboard shortcuts, tally.
+- Inputs: cameras and capture devices, video and sound files (clips with transport,
+  auto play on air), images, IP cameras (RTSP), NDI sources, web pages, text and tickers,
+  PDF and PowerPoint documents (clickable pages), window capture (macOS), instant replay.
+- Scenes with layers (position, crop, opacity, chroma key, presets), Program layers 1–8,
+  picture placement and style per input.
+- Multiview and fullscreen Program on a chosen display.
+
+### Audio
+- Mixer with faders, mute, solo, audio-follows-video, buses Master / A / B, routing, pan,
+  delay, gate, EQ, compressor, limiter, monitoring, and an EBU R128 loudness meter.
+
+### Output
+- Streaming over RTMP, RTMPS and SRT to a main and up to four additional destinations
+  (stream keys in the system keychain), recording (MKV / MP4, ISO files per input),
+  NDI output, Program snapshots.
+- Pre-flight check before going live, dropped-frame warning, reconnection.
+
+### Reliability
+- Autosave and crash recovery, health log, eight-hour endurance tests (flat memory,
+  60 fps, no dropped frames).
+
+The detailed history of the work before this release is in `docs/CHANGELOG.md`.
+
+## [Development history before 0.1.0]
+
+### Changed (repository layout, 2026-12-14)
+- One repository for several applications: the desktop application (sources, tests,
+  scripts, CMake project) moved to `apps/desktop/`, its executable folder to
+  `apps/desktop/app/`; `website/` and `docs/` stay at the top. Builds go to
+  `apps/desktop/build/`, packages to `apps/desktop/dist/`.
+- CI workflow renamed `desktop.yml`; it runs in `apps/desktop` and only when that folder
+  changes. Release tags are `desktop-v<version>` (e.g. `desktop-v0.1.0`), so a later
+  Android app can have its own (`android-v…`).
+
+### Added (open source preparation, 2026-12-14)
+- `docs/RELEASING.md`: work branches and pull requests, Semantic Versioning, how to release.
+  A tag `v*` builds the macOS package on CI and publishes a GitHub release with the
+  changelog section and the sources of the bundled third-party parts
+  (`.github/workflows/release.yml`, `scripts/packaging/release_notes.py`). The macOS CI job
+  runs on every push once the repository is public (free minutes).
+- License: GPL-3.0-or-later (`LICENSE`).
+- Website in `website/` (Vue 3 + Vite, English and Indonesian), published on GitHub Pages
+  by `.github/workflows/pages.yml` once the repository is public.
+- README describes the current application.
+
+### Added (Windows preparation, 2026-12-14)
+- CI job for Windows (MSVC 2022, Qt 6.8.3, GStreamer 1.28.9 official installer):
+  `scripts/ci/windows_install_deps.ps1` and `windows_build_and_test.ps1`, also usable on a
+  PC (`docs/BUILD_GUIDE.md`). `docs/WINDOWS_PORT.md`: what works, what is left.
+
+### Fixed
+- A transition no longer ends early when its timer fires before time (Windows timers are
+  coarse): it waits for the rest of its duration.
+- Linux CI was red since 2026-12-14 morning (a test used `std::max` with `int64_t` and
+  `long long`); the CI build now reports every failing file.
+
+### Added (macOS package, 2026-12-14)
+- `scripts/packaging/macos/package.sh`: a disk image (`dist/FusionLiveStudio-<version>-macOS-arm64.dmg`,
+  about 250 MB) that runs without Homebrew: Qt by `macdeployqt`, the GStreamer plugins and
+  their libraries (`bundle_dylibs.py`), the plugin scanner, GIO's TLS module and CA
+  certificates for RTMPS. Signed ad hoc; first start with right-click › Open. Apple Silicon
+  with the macOS version Homebrew built for. See `docs/PACKAGING.md`.
+- The application finds the GStreamer of its package by itself (`initializeGStreamer`); a
+  build in `build/` is unchanged.
+
+### Added (files, user requests 2026-12-14)
+- **Output folder** in Application Settings: recordings, ISO files, MP4 copies and Program
+  snapshots go to *Movies/Fusion Live Studio* by default, or to a folder you choose
+  (`output_folder`). A project's own recording folder (Output Settings) still wins.
+- **Snapshot** button on the Program monitor: the picture on air (layers included) at the
+  project's size, saved as PNG in the output folder; *Saved · Show* opens the folder.
+- **Settings › Cache and Logs…**: size of the cache (converted PowerPoint presentations and
+  downloaded fonts) and of the log files, with *Clear Cache* and *Delete Old Logs*. Each
+  asks first and says what follows; presentations on screen and the log of this session
+  are kept. *Help › Open Logs Folder* stays.
+
+### Added (rehearsal checklist, user request 2026-12-14)
+- `docs/REHEARSAL_CHECKLIST.md`: one rehearsal with the real devices for every point that
+  still needs a check in the native app or with hardware.
+
+### Added (small settings, user request 2026-12-14)
+- **Interface size**: Application Settings › *At start* › *Interface size*, 80–150 %
+  (`ui_scale` in settings.json). The main window changes at once, popups and dialogs
+  included; the pictures sent out do not change. The native menu bar and the other
+  windows keep their size.
+- **Countdown** to the start of the show beside the clock in the header: click the clock,
+  type a time (19:30, 1930) or choose 5–60 minutes. Amber in the last minute, red and
+  counting up after the start, until cleared. Kept over a restart (`countdown_target`);
+  one more than 12 hours old is dropped.
+- **Help › Open Logs Folder** opens the folder of the log files.
+
+### Changed
+- Application Settings scrolls when the window is lower than the settings.
+
+### Added (T-bar, user request 2026-12-14)
+- **T-bar** in the Transition panel: drag it to fade from Program to Preview by hand, at
+  your own pace; audio that follows video fades with it. At the far end Preview is on
+  Program; back at the start nothing changes. AUTO finishes a T-bar transition from where
+  it is, CUT at once. The T-bar stays at the end where it stopped, and the next
+  transition starts from there (as on a hardware switcher). Always a fade, also when the
+  transition type is Cut.
+
+### Added (layers kept in the project, user request 2026-12-14)
+- The project keeps the inputs put on layers over Program. After opening it, or after
+  *Layers Off*, **Restore Layers (n)** in the Inputs panel shows them again with one click;
+  opening a project shows no layer by itself. An input that goes to Program stays off its
+  layer. Migration 0012 (`program_layers`); exported in the JSON configuration.
+
+### Fixed (input tiles, user report 2026-12-14)
+- A narrow input tile with many actions (an IP camera with PTZ on a layer) no longer puts
+  its last buttons outside the tile: the buttons get narrower instead.
+
+### Added (loudness and bandwidth, user request 2026-12-14)
+- LUFS meter of the master (EBU R128 / ITU-R BS.1770-4) in the Audio Mixer: short-term
+  bar (3 s) with the momentary line (400 ms) and a mark at the target, the short-term
+  value and the integrated loudness of the show (starts again when streaming starts, or
+  on click). Green within ±2 LU of the target, amber outside, red more than 4 LU too loud.
+  Measured on the master the encoders get (`audio::LoudnessMeter`).
+- Application Settings › *Going live* › *Loudness target*: −14 LUFS (YouTube, Facebook,
+  default), −16 (podcasts) or −23 (EBU broadcast) (`loudness_target` in settings.json).
+- Pre-flight check: the master's loudness against the target (quiet: more than 8 LU
+  under; loud: more than 4 LU over).
+- Status bar: the stream's upload in Mbit/s (each destination on hover), and the whole
+  computer's network traffic, up and down (macOS and Linux; all applications, so other
+  uploads that compete with the stream show).
+
+### Added (pre-flight check, user request 2026-12-14)
+- Pre-flight check before going live (Settings › Pre-flight Check, and STREAM): inputs that
+  do not work or still connect, a black or slow Program, a muted or silent master (it
+  listens 3 s) or one that reaches 0 dB, stream destinations without a key or whose
+  server does not answer (a TCP connection to each RTMP/RTMPS server, nothing is sent;
+  SRT is tested when it starts), the upload needed, the recording folder and hours of
+  free space, CPU and lost frames. Each item says what to do about it.
+- STREAM checks first (Application Settings › *Going live*, on by default): with nothing
+  to report the stream starts at once; otherwise *Go Live Anyway* or *Cancel*.
+
+### Changed (layers, user request 2026-12-14)
+- An input on a Program layer leaves the layer when it goes to Program: at once with CUT,
+  when the transition ends with AUTO. It no longer shows twice (full screen and on the
+  layer), and its *L* button is off again.
+
+### Added (tile pictures, user request 2026-12-14)
+- Application Settings › *Performance* › *Tile pictures*: the Inputs panel's tiles show
+  15 (default), 5 or 1 pictures a second, for less work with many inputs. Preview,
+  Program, Multiview and the outputs keep every frame (`tile_fps` in settings.json;
+  `InputManager::setThumbnailFps`).
+
+### Added (keys, user request 2026-12-14)
+- Application Settings › *Switching* › *CUT and AUTO keys*: Enter / Space (as before, the
+  default), Shift+Enter / Shift+Space (a key pressed by mistake changes nothing on air),
+  or off (the buttons only). Keys 1–9 put an input on Preview in every case; the CUT and
+  AUTO tooltips name the keys chosen (`switcher_keys` in settings.json).
+
+### Added (autosave, user request 2026-12-14)
+- Autosave and recovery: while a project has unsaved changes, a recovery copy is kept
+  (every 30 s by default) in the application's data folder; the project file itself
+  changes only when saved. When the application ended without saving (crash, power off),
+  opening the project again offers *Restore* (the changes come back, still to be saved) or
+  *Discard*. Saving or *Don't Save* deletes the copy; copies older than 30 days go.
+- Application Settings › *Project*: recovery copies on or off, every 15 s, 30 s, 1 min,
+  2 min or 5 min (`autosave` in settings.json).
+
+### Changed (layout, user request 2026-12-14)
+- Scenes and the editor (picture of the input on Preview, or a scene's layers) share one
+  column with tabs; the editor comes forward with *Adjust Picture*, a new scene and the
+  scene's *Edit Layers* (was *Edit in Preview*). The mixer gets the column's width.
+- Audio mixer: the channels stand in one row, with faders of full height, while they fit
+  beside the buses (before: rows as soon as the panel was high enough). Channel names
+  take two lines, the whole name in the tooltip.
+- Input tiles: the row of layer buttons 1–8 is one **L** button in the row of actions; it
+  opens the layers 1–8 and reads "L3" in red while the input is on layer 3. Tiles are
+  20 px lower, so more rows fit.
+- **FULLSCREEN** (Program on the second display) moved from above CUT to the top bar,
+  next to NDI; dimmed without a second display.
+- Status bar: the project file's name only (the whole path on hover), so a shared screen
+  shows no folders.
+- Panels at start the same on both sides (as the user arranged them): Preview and
+  Program equally wide with Transition between them (260 px, was 210); below them Inputs
+  under Preview, scenes and editor under Transition, the mixer under Program.
+
+### Added (Milestone 9: lost frames)
+- IP camera inputs: *IP Camera Settings…* in the tile's menu shows and changes the name,
+  RTSP address and user name; the password stays in the keychain unless a new one is
+  typed (then the camera reconnects with it).
+- PTZ Controller: the selected camera's address and port (its ONVIF service, e.g.
+  `192.0.2.20:8080`) before its state; the camera list shows name and address.
+- PTZ Controller, *Picture* page: the camera's picture settings over ONVIF (brightness,
+  contrast, saturation, sharpness, white balance, exposure, backlight compensation, wide
+  dynamic range, day/night), as far as the camera offers them; the camera keeps them. The
+  *Auto focus* box shows the camera's focus mode.
+- Input tiles of a PTZ camera's video have a **PTZ** button (and *PTZ Controller…* in the
+  menu) that opens the controller on that camera.
+- PTZ bar under Preview and Program when the input there is a PTZ camera's video: a small
+  joystick (the further the knob is dragged, the faster the camera moves; it stops on
+  release; a double click on its centre sends the camera home), zoom − / + (hold), the
+  camera's presets and a button for the PTZ Controller.
+- PTZ Controller: pan / tilt as arrow buttons or as a joystick (*Buttons* / *Joystick* next
+  to PAN / TILT; remembered in the application settings, `ptz_pad_style`). Double-click the
+  joystick's centre for the home position.
+- Endurance test in the repository (`scripts/endurance`): `prepare.sh` makes test media and a
+  settings home of its own, `run.sh` measures how many hardware encoders keep up and then runs
+  the release build offscreen for hours, worked like an operator by `EnduranceDriver` (only
+  when `FUSION_ENDURANCE` names a folder; the application then keeps the stream key in
+  memory instead of the keychain), with a local RTMP receiver and memory, open files and
+  threads once a minute; `report.sh` summarises the run, including sound-to-picture offsets
+  (`sync.py`; it no longer fills hours of silence before stream segments from late in a run).
+- Inputs panel: tiles can be dragged to another place (the order is saved, shortcuts 1–9
+  follow it). Groups as tabs next to *All* (+ adds one; right-click a tab to rename, move or
+  remove it): drop a tile on a tab, use ☰ on the tile (tick groups, or *Move to* another
+  group while a group's tab is shown) or right-click › *Groups*; an input may be in several
+  groups. ▼ on a tile marks the input as done: it is shown small, without its picture, under
+  *Done*, and ▲ shows it in full again. Projects get migration 0011 (`input_groups`).
+- Input tiles have a row of buttons, always visible: **❚❚ freeze on air** (while the input is
+  on Program or a layer): Program, its layers, the stream and the recording keep the input's
+  last picture without its sound, while the tile, Preview and Multiview stay live, e.g. to log
+  in to a page, find a page of a PDF or a slide, or let a presenter open another file. A click
+  shows it live again; it also ends when the input goes off air. The tile shows FROZEN ON AIR.
+  Not for clips (they pause). Then mute,
+  reconnect (web pages and documents: reload), settings and remove. Removing an input,
+  also from the context menu, now asks first and warns when the input is on air.
+- Browser inputs can bring the page's sound into the mixer (*With the page's sound* in the
+  Web Page form; off by default): a channel with its own fader, AFV, buses and effects, in
+  streams and recordings. The sound of the page's videos, audio and Web Audio is captured
+  inside the page, also in frames such as an embedded YouTube player; a video from another
+  site that does not allow it stays silent. The page itself stays muted.
+- A warning **FRAMES LOST** in the top bar while the recording, the stream or the replay buffer
+  loses frames because the computer cannot encode every output in time, and for ten seconds
+  after; its tooltip names the outputs and what helps. The log notes when it starts and how
+  many frames were lost. The REC tooltip shows the lost frames of the recording, which now
+  include those of its ISO files.
+- Picture panel: an input on a Program layer whose position is *Full picture* or a corner now
+  says that there only its crop counts, not the size and place set in the panel, and offers
+  *Show it on the layer as placed here* (layer position *As on Preview*). Before, the panel said
+  that changes were seen at once while the layer kept showing the input over the whole picture.
+- Picture panel, section *Style*: a border (width and colour) inside the picture's box,
+  round corners, a soft shadow below and to the right, opacity and mirror (left and right
+  swapped), on Preview, Program and Program layers. Sizes are pixels of a 1080-line picture.
+  On Program alone the corners and a fading picture go towards black, and the shadow does not
+  show; over other pictures (layers) they show what lies below. *Reset* in the Picture section
+  keeps the style; the Style section has its own.
+- *Adjust on Preview*: the arrow keys move the picture by one pixel of a 1080-line picture,
+  with Shift by ten.
+- Keys for presentations on the web (Google Slides, Canva, PowerPoint for the web): the
+  arrows, Page Up/Down, Home, End, Space, Esc and B as buttons in *Control Page*, and in a
+  bar under Preview or Program while a browser input is there; the page takes them without
+  being clicked first.
+- Camera sound: a camera input can take the sound of an audio input (a capture device such
+  as an Elgato Cam Link, or a webcam with a microphone), with its own fader in the mixer.
+  Adding a camera pairs its audio input, found by the same name, or on macOS by the product
+  name or USB location in the audio input's id (an HDMI capture stick with a MacroSilicon
+  chip, such as Vention's, lists "usb video" and "usb audio"); right-click › *Camera Sound*
+  chooses another or none. *Add Input › Camera* says for each camera whether it gives
+  *video and sound* or *video only*.
+- Cameras open in another application (Camera Hub, OBS, Zoom, Teams…): *Add Input › Camera*
+  shows them as *in use by another app* and does not add them; a camera input whose camera
+  another application has open waits (Disconnected, with that reason) and starts by itself
+  once the camera is free. macOS (AVFoundation `isInUseByAnotherApplication`); the camera is
+  not opened to find out.
+- Cameras that do not deliver a mode they list are moved to their next mode (1080p at the
+  project rate, lower rates, then 720p): when a mode gives no picture, or less than a quarter
+  of its frame rate (at least 5 fps) over 5 s from its first picture. Rates of that size above
+  twice what came are skipped too, and this is remembered for the camera while the
+  application runs (*Reconnect* and new inputs of it start in a mode that works). An HDMI
+  capture stick on USB 2.0 lists 1080p60 but sent 0–1 frames in 6 s; 720p30 gave about 20 fps.
+  A mode that ran at its rate for 5 s is kept when the picture slows down later (the signal
+  or the USB connection, not the mode).
+- A camera or audio input that fails to open because its device was gone for a moment (a
+  capture device resetting on USB, too quickly to be seen as unplugged) tries again every
+  3 s, up to 5 times, instead of staying in error.
+- Frozen cameras start again by themselves: a camera input whose picture stops for 4 s (an
+  HDMI capture device losing its signal), or that gives no first picture within 10 s of
+  starting (longer after each try without a picture, up to a minute), is started again. The
+  log notes each restart.
+- Presentation clickers: Page Down and Page Up in the main window go to the web page or
+  the document on Program (else on Preview): next or previous slide or page. Not while
+  typing in a text field.
+
+### Fixed
+- Inputs panel: a tile dragged onto a group tab is added to that group. What was dragged
+  followed the pointer 29 px too low, so the drop went to the tile below the tabs.
+- IP cameras: crackling sound (reported with a real camera). Pictures and sound now leave
+  the input at their time, the receive latency (200 ms) after the camera took them, instead
+  of when the network delivered them; sound handed on in bursts broke up in the mixer. A
+  camera's sound clock that runs a little fast or slow (0.5 % measured as typical cause) is
+  followed by resampling (`audio::DriftCompensator`, at most 2 %, smoothed), which also
+  gives the sound even timestamps; `audiorate`, tried first, cut or filled 100 ms at a time
+  (a click about every 20 s). On a local RTSP server: 0 breaks with a clock 0.5 % fast or
+  slow and with uneven timestamps; with 0–150 ms network jitter only in the first seconds
+  (174 in 70 s before). Sound the network lost is filled with silence of its exact length
+  (lost packets reported by the RTP jitter buffer), instead of being caught up by speeding
+  up. The log notes per IP camera every 10 s the gaps and lost or late packets of its sound
+  (when there are any) and once a minute its sound clock against the computer's.
+- IP cameras: a click every 0.32 s with cameras that stamp their AAC sound on a 20 ms
+  grid (a frame is 21.3 ms, so every 15th packet the time steps two frames). The RTP
+  depayloader took these steps for interleaved frames and put frames out of order. The
+  timestamps now follow the frames (`audio::AacRtpTimestamps`, before the depayloader)
+  while the packets come in order; the log notes "stamps its AAC sound unevenly" once.
+  On a test server with such a camera's timestamps: clicks every 0.32 s before, none after.
+- Inputs panel: no warnings when a tile on Preview or Program is removed. The log notes an input whose sound breaks up ("Audio of input … broke
+  N time(s)"), at most every 10 s.
+- PTZ: cameras that name their services or stream under a host name the computer cannot
+  resolve are reached at their address; discovery lists such devices by the address of
+  their answer and leaves out devices that are no video transmitter. A camera's error
+  in the PTZ Controller goes once it is connected; presets named like their number show
+  it once.
+- Sound and picture in recordings, streams and the replay buffer no longer drift apart after
+  the computer stalls for a moment: after one stall of 100 ms in the endurance test the sound
+  stayed 45 ms later for the rest of the recording. Late buffers now keep their place on the
+  source's timeline instead of anchoring sound and picture again each on its own; the timing
+  only moves when every buffer for two seconds was late.
+- Closing the application while the encoders were overloaded no longer hangs in "Finishing
+  output replay buffer" until the shutdown watchdog ends it: the end of an output reaches
+  each of its sources without waiting for the audio mixer.
+- PTZ Controller: the Add/Edit PTZ Camera dialog no longer runs its last lines under the OK and
+  Cancel buttons; the window grows to fit it, and on a low screen the form scrolls.
+- Removing an input no longer logs "Unable to assign [undefined]" warnings of its tile.
+- macOS: the NDI runtime in `/usr/local/lib` (Homebrew `libndi`, NDI runtime installers) was
+  not found: macOS no longer looks there for a library named without its folder. The folder
+  is now named. Without the runtime, the NDI message names the NDI SDK for Apple (or
+  `brew install --cask libndi`): NDI Tools for Mac alone does not install the library
+  Fusion Live Studio uses.
+- Sound no longer stops for a moment when an input with sound is added or removed while the
+  program runs: its channel joins or leaves the running mixer instead of the whole audio
+  mixer being built again (which also restarted the monitor output and made the recording,
+  stream and replay buffer correct their audio timing).
+- Streams on macOS are sent at a constant bitrate (VideoToolbox `rate-control=cbr`). With the
+  average bitrate a still picture went out at about 0.7 of the chosen 6 Mbps, and YouTube
+  warned of a low bitrate. Recordings and the replay buffer keep the average bitrate.
+- macOS: a camera or audio device plugged in while the application ran (an Elgato Cam Link,
+  for one) did not appear in the device lists, and a camera input whose device was plugged
+  in again did not start again. GStreamer's providers there list the devices only once; the
+  application now asks them again every 2 s (cameras) or 5 s (audio devices) and lists the
+  devices anew when they changed.
+- macOS: after a camera was unplugged and plugged in again, *Reconnect* could open another
+  camera (the MacBook camera instead of a Cam Link): the camera was opened by its place in
+  a list that had changed since. Cameras and audio devices are now looked up anew, by their
+  id, each time they are opened, and so are their formats; on macOS the camera's place is
+  looked up again just before it opens, on the thread that opens it, and a camera that is
+  gone then fails instead of opening another one.
+- Browser inputs: a page asking for full screen (the *Present* button of a presentation) is
+  now allowed; it was refused. The page already fills the input's picture; Esc leaves full
+  screen.
+- After the encoders were overloaded, the sound of a recording or stream could stay up to
+  about 120 ms behind the picture until the output was started again. Each output now follows
+  the shortest delay of the last two seconds and moves back when it is more than 20 ms behind
+  (`output::TimestampMapper`). The log names the output whenever its timing moves.
+- Memory grew for as long as the application ran (about 9 MB a minute in the endurance test):
+  scenes, clips and replays that were started again left their earlier pipeline in memory,
+  and audio level messages were never released. Both are now freed.
+- Text Editor: choosing one of the nine positions did not move the text in the editor while
+  changes waited for *Apply* (the text is on Program). It now moves there at once; viewers
+  see it after *Apply*, as before.
+- A long input name in the title of a dialog (Audio FX) ran over the edge of the dialog. It now
+  ends in "…"; the tooltip shows it in full.
+- The main window did not open with Qt 6.8 (the mixer used a property of Qt 6.9). A mouse
+  wheel now also scrolls the mixer sideways.
+- A text input of an opened project stayed invisible until one of its settings changed:
+  the page laid the text out before it had its size. It now lays it out again when its
+  size arrives or changes, and is grabbed at the full rate until its first picture.
+- The application crashed when a browser input changed to a page with animations, and pages
+  turned white. Pages are now rendered with one lasting graphics device instead of a new
+  one per frame; two animated 1080p pages take about half of one CPU core.
+- Typing in *Control Page* did not reach the page.
+- The picture of an input on Preview, its tile and the multiview turned black when its
+  settings changed (a web address, the transparency, a file): the new source was announced
+  before it could be found.
+
+### Changed
+- *+ Add Input* opens a dialog instead of a menu: input kinds grouped on the left (Camera &
+  Capture, Audio, Files, Web & Apps, Text & Graphics, Network, Other). *Refresh* lists
+  cameras and audio inputs plugged in after the start at once. The camera page says for each
+  camera whether it gives video and sound, video only, or is in use by another application,
+  and takes a name and the camera's sound. Files: video or audio, image, PDF, presentation.
+  The web page, window and IP camera forms are part of the dialog; *Browser Settings…* and
+  *Window Settings…* open it on that page. Enter adds, Esc closes, a double click on a
+  device adds it.
+- Scenes with a text, a transparent web page or a chroma key need much less CPU: such layers
+  (and those above them) are drawn onto the finished picture, cut to their visible part,
+  instead of blending the whole scene with transparency. A keyed layer is keyed at its
+  input's size in a branch of its own. A PiP scene with a lower third now costs about as
+  much as without it (release build, two test inputs; CPU cores before → after): 1080p30
+  1.4 → 0.45, 1080p60 2.5 → 0.8, 4K30 4.8 → 1.25, 4K60 9.9 → 2.2. A PiP with chroma key:
+  1080p60 1.9 → 1.3, 4K60 7.0 → 3.9; a full-picture chroma key: 1080p60 1.7 → 0.9, 4K60
+  6.3 → 2.7. (The figures in the first entry of this change were too high: the measurement
+  left earlier scenes running.)
+- The main window is arranged anew. Top: Preview, Transition with Replay below it, Program;
+  both monitors are equally wide and as high as their pictures need. Below: Inputs, Scenes,
+  Picture/Scene Editor and the Audio Mixer, which is as wide as its channels need. Long panel
+  titles end in "…". The smallest window height is now 700.
+- Audio mixer: every fader is a card of the same size (80 wide, at most 300 high). Bus A, Bus B
+  and Master stay in place at the left; the input channels scroll, in rows when the panel is
+  high enough, else sideways. The monitor controls are one line at the top.
+- The dividers of both rows line up: Inputs is as wide as Preview, Scenes as Transition, and
+  the editor and mixer together as Program. *View › Reset Panel Sizes* restores this.
+- The application opens fullscreen; *Settings › Application Settings…* (⌘,) chooses windowed,
+  maximized or fullscreen. *View › Full Screen* (⌃⌘F / F11) switches for the moment only.
+- New menu *Settings*: application settings (window at start, open the last project, keep the
+  display awake, fullscreen output on top), and the project and output settings, which were
+  in *File*.
+- An input on a Program layer looks as on Preview: whole, or where its picture was dragged,
+  with its crop. Before, a video went to the bottom right whatever Preview showed. *Layer
+  Position* still offers the corners; its former *Automatic* is now *As on Preview*.
+
+### Fixed (macOS development builds)
+- Every new build lost the screen recording permission although its switch was still on: the
+  build is now signed with a lasting identity. The old entry must be removed once.
+
+### Added (Milestone 7h: position and opacity of texts)
+- Text Editor: the text can be dragged to any place in the picture. It snaps to the middle and
+  the edges (hold Alt to switch that off) and never leaves the picture; the place can also be
+  typed in percent. A text aligned to the left keeps its left edge when it gets longer, one
+  aligned to the right its right edge. The nine fixed positions stay. After a click on the text
+  the arrow keys move it by one pixel, with Shift by ten. While changes wait for *Apply* (the
+  text is on Program), the text moves in the editor only, and the editor says so.
+- Text Editor: a slider for the opacity of the background, from transparent to solid.
+
+### Changed (transport)
+- The button back to the beginning of a clip keeps its state: a playing clip plays on from the
+  beginning, a stopped one goes to its first picture and stays stopped. Before, it always played.
+
+### Changed (Milestone 7h)
+- The opacity of a text's background now also applies to a picture or video background. Before,
+  it only changed the color behind it, so saved texts with such a background and less than 100 %
+  look more transparent than they did.
+
+### Added (Milestone 7l: fonts of presentations)
+- Fonts that a PowerPoint file uses and this computer does not have are downloaded once from
+  Google Fonts and kept in the application's folder; nothing is installed in the system. Calibri
+  and Cambria are replaced by Carlito and Caladea, which have the same letter widths. Only free fonts
+  are taken; only the names of fonts are sent.
+- An input whose fonts were replaced shows ⚠, its tooltip names them. *Reload Document* tries again.
+- *Settings › Application Settings… › Download missing fonts* (on by default).
+- The built-in converter only. Presentations added before are converted once more.
+
+### Fixed (Milestone 7l: PowerPoint input)
+- Slides with a picture as background each held the conversion up for 15 seconds (a deck of 20
+  slides: 50 seconds, now 17 including the download of a font).
+
+### Documentation
+- `THIRD_PARTY.md`: all third-party software used, with licenses and what they mean for a
+  release.
+
+### Added (Milestone 7l: PowerPoint input)
+- PowerPoint files as inputs, with the same page bar as a PDF: *Add Input › PDF or PowerPoint…* or
+  drop the file. It is converted to a PDF once (a few seconds) and again only after it changed.
+- *Settings › Application Settings… › PowerPoint files* chooses what converts: *Built-in* (default;
+  needs no other application and no network; .pptx) or *Microsoft PowerPoint* (macOS; .pptx and
+  .ppt; needs PowerPoint with a license; macOS asks for permission the first time).
+- *Reload Document* in the input's context menu takes over a changed file or the other
+  converter; the old pages stay until the new ones are ready.
+- Animations, transitions, videos and sound in slides are not shown. Fonts that are not on
+  this computer are replaced.
+
+### Added (Milestone 7l: PDF input)
+- A PDF as an input: one page is the picture. *Add Input › PDF or PowerPoint…* or drop the file on
+  the Inputs panel. Pages keep their shape and are drawn as sharp as the project's size.
+- Page bar under Preview and under Program while a document is there: previous, a button per
+  page, next, and "6 / 24". A click shows the page at once, on air too; pointing at a page
+  shows a small picture of it. The input's tile has previous, next and the number as well.
+- The page shown is saved in the project. A missing or damaged file says so and is tried
+  again every 5 seconds. PDFs with a password are not supported.
+- Needs Qt PDF at build time (optional; without it document inputs say so).
+
+### Added (Milestone 7l: files by drag and drop)
+- Video, audio and image files dropped on the Inputs panel are added as inputs, several at
+  once. Files of other kinds are named in a message; the rest is added all the same.
+
+### Added (Milestone 7k: picture of an input)
+- The picture of an input can be adjusted without a scene: *Fit* (whole picture, as before),
+  *Fill* (no black bars, edges cut off), *Stretch*, or freely by dragging its frame on the Preview
+  monitor (sides stretch, corners resize, the middle moves; edges snap to the screen), and
+  crop. In the panel next to the mixer while an input is on Preview, or *Adjust Picture…* in
+  the input's context menu. Saved in the project; the input does not restart.
+- It applies where the input itself is on Preview or Program (so also stream, recording and
+  NDI) or on a Program layer. Scene layers keep their own place; input tiles and ISO files show
+  the original picture.
+
+### Added (Milestone 7j: window capture, output on top; macOS)
+- *Add Input › Window of Another App…*: the window of another application as an input, with
+  that application's sound as a mixer channel. Other windows may cover it; minimizing it
+  stops its picture. It needs the permission *Screen & System Audio Recording*, asked for
+  when the window list opens. A closed window is waited for and taken again; a meeting window
+  is found by the part of its title before the first " | ", nothing looser.
+- *View › Keep Fullscreen Output on Top* (on by default; machine setting `output_on_top`): the
+  fullscreen output stays above other applications on its display, for example a meeting
+  that opens its own full-size window there. Not used on the main window's display.
+
+### Added (Milestone 7i: Program layers)
+- Buttons 1–8 on every input tile put the input on a layer over Program, at once and
+  through every cut and transition (a ticker, a logo, a small camera picture); pressed
+  again it goes off. Layers fade in and out; higher numbers lie on top. They are in the
+  stream, recording, replay and NDI output too. *Layers Off* takes all of them off.
+- *Layer Position* in the input's context menu: automatic (transparent pictures of the
+  program's shape fill it, others go to the bottom right), full picture, or a corner.
+- An input on a layer is on air: clips play, AFV audio is heard, the tile is red.
+- Layers are live state like Program: an opened project starts without them.
+
+### Changed
+- Less CPU for what does not move: a picture input sends 2 frames a second instead of the
+  project's rate, and web pages and texts are only drawn when something on them changed.
+- Monitors show GStreamer's frames without copying them (Qt 6.8 and later), input tiles are
+  updated at most 15 times a second, and the black source under Program and scenes is a few
+  pixels instead of a full picture.
+- Web pages are converted for Program by own code (1.2 ms a frame at 1080p) instead of
+  several threads of GStreamer's converter; this happens on a thread of its own, so moving
+  pages hold up the application's window less.
+- New browser inputs show the page with its own background, as a browser does.
+  *Transparent* (which removes it, for overlays) is off by default now.
+
+### Added (Milestone 7h: text inputs)
+- *Add Input › Text*: ticker (running text), highlight (news box), lower third, plain text,
+  timer, countdown (a duration, or to a time of day, with a text at the end) and clock.
+  Font, size, colors, alignment, position, shadow; background none, color, picture or
+  video (MP4/H.264, WebM; no sound). Transparent, so they work as overlays in scenes.
+- Text editor window with a live picture. Changes reach a running text without a restart;
+  while the text is on Program they wait for *Apply* by default.
+- Show and Hide (fade, slide or at once), Start, Pause and Reset in the editor and in the
+  input's context menu. Timers and countdowns of a duration are stopped when a project opens.
+- A still text is grabbed once a second only, so it costs little.
+
+### Fixed
+- Opening a project that was already open (Open, Open Recent) left its clips playing and
+  its source on Program. An opened project now always starts with every clip stopped on
+  its first frame and nothing on Program. Save and Save As do not interrupt anything.
+
+### Added (Milestone 7g: browser input)
+- *Add Input › Browser (Web Page)…*: a web page or local HTML file as an input, rendered
+  by Qt WebEngine (Chromium) in the background: page size (project size by default), frame
+  rate, transparent background, extra CSS. *Browser Settings…* and *Reload Page* in the
+  input's context menu. A page that cannot be loaded is tried again every 5 s.
+- *Control Page…* (context menu): a window to use the page with mouse, wheel and keyboard,
+  with back, forward, reload and start page. Preview and Program keep the page's own
+  resolution and never show the cursor. Typing there does not trigger CUT or AUTO.
+- A transparent page is an overlay in a scene: the layers below show through (the scene
+  then blends with per-pixel alpha, which costs more CPU, as with chroma key).
+- Page sound is muted (it cannot reach the mixer). Page addresses are logged without path
+  and query, and page console messages are not logged: overlay addresses often hold keys.
+- Qt WebEngine is optional at build time; without it browser inputs say so.
+
+### Added (backsound from sound-only files)
+- Music files (MP3, WAV, AAC/M4A, FLAC, Ogg, Opus, AIFF) can be added as clips:
+  *Add Input › Video / Audio File…*. They play with the clip controls on Preview (play,
+  pause, seek, loop) and show a picture made from the sound.
+- Sound-only files are added with AFV off: their sound goes to the buses they are routed
+  to (Master, Bus A, Bus B) while Program shows another source, for a backsound.
+- AFV button on the Preview and Program clip controls. A clip playing off air with AFV on
+  shows "AFV · NOT HEARD"; one click switches AFV off so it is heard (backsound).
+
+### Added (Milestone 7f: multiple stream destinations)
+- Up to four additional stream destinations next to the main one (Output Settings ›
+  *Additional Destinations*): name, on/off, protocol (taken from the server address),
+  server, stream key, video bitrate, audio source; encoder and audio bitrate follow the
+  main stream when a destination is added.
+- STREAM starts the main destination and every enabled additional destination with a
+  server. Each destination has its own encoder pipeline, reconnection and statistics: one
+  failing destination does not stop the others. The STREAM button shows the combined
+  state (live while any destination is live) and lists the destinations in its tooltip;
+  the *Stop Streaming* dialog stops all or stops/starts one destination.
+- Keys of additional destinations are kept in the system keychain under
+  `stream-key/<project id>/<destination id>`; the main key keeps its account.
+- Migration 0010: `stream_profiles.enabled` and `sort_order`; JSON export lists
+  `outputs.extra_streams` (without keys, server addresses redacted).
+
+### Added (Milestone 7e: IP cameras and PTZ control)
+- PTZ Controller: a separate window (*View › PTZ Controller*, Ctrl+Shift+P, or the PTZ
+  button in the header) to drive PTZ cameras over ONVIF: pan/tilt pad, zoom and focus
+  (press and hold), auto focus, home, speeds per camera (1–100 %), the camera's presets
+  (recall, save as new, overwrite). Keyboard: arrows, + / −, Home, 1–9 for presets.
+- *Add…* in the controller finds ONVIF cameras on the network (WS-Discovery) or takes an
+  address; user name and password (system keychain). Optionally the camera's own video
+  stream (reported over ONVIF) is added as an input and linked to the camera.
+- *Follow Preview*: putting a camera's input on Preview selects that camera.
+- IP camera input (RTSP): *Add Input › IP Camera (RTSP)…*; video and audio; the password
+  is kept in the system keychain, never in the address, the project file or the log. An
+  unreachable camera is "disconnected" and tried again every 3 s.
+- Migration 0009: `ptz_cameras` table; PTZ cameras are exported without passwords.
+
+### Added (Milestone 7d: NDI)
+- NDI input: *Add Input › NDI Source* lists the NDI sources on the network (discovery
+  starts when the menu opens); video and audio, AFV, ISO recording. A source that
+  disappears makes the input "disconnected" and it reconnects by itself.
+- NDI output: the NDI button in the header sends Program video and master audio to the
+  network, uncompressed; the name is set in Output Settings (machine setting
+  `ndi_output.name`). Off at every start; follows project format changes.
+- Without the NDI runtime, the menu, the button and NDI inputs say to install NDI Tools
+  (ndi.video); nothing else changes. The runtime is not shipped with the application.
+
+### Added (diagnostics)
+- Health line in the log every 30 seconds: CPU, memory, Program frame rate, main window
+  render rate, and per running source the pipeline and display frame rates.
+- Shutdown watchdog: a shutdown step that hangs (e.g. finishing the replay buffer) is
+  logged and the process ends, instead of running on invisibly after the window closed
+  and slowing down the next start.
+- Replay cache folders left by runs that did not exit cleanly are removed at start.
+
+### Added (Milestone 7c: audio routing and channel processing)
+- Audio buses Bus A and Bus B next to the Master, each with fader, mute, meter and a
+  limiter (−1 dBFS, LIM button; also on the Master).
+- Per-channel routing: MS / A / B buttons on each channel strip choose the buses a
+  channel goes to (Master only by default).
+- Per-channel pan (balance) slider and an FX dialog with noise gate, 3-band EQ (low
+  120 Hz, mid 1 kHz, high 8 kHz, ±15 dB), compressor (threshold, ratio, make-up) and
+  delay 0–500 ms for lip-sync correction. The FX button is lit while a filter is on.
+- Output Settings: *Audio source* for the stream and for the recording (Master, Bus A
+  or Bus B), e.g. a separate mix for the stream.
+- Monitor *Hear*: the monitor plays the chosen bus (machine setting
+  `audio_monitor.source`); solo still overrides it.
+- Migration 0008: `audio_filters` table, pan, delay and routes per input, limiter per
+  bus, audio bus per stream and recording profile; exported in the JSON configuration.
+
+### Added (Milestone 7b: fullscreen output and multiview)
+- *View* menu: Program or a multiview fullscreen on a chosen display (an extended
+  display or a projector), or in a normal window. Esc closes the output; it also closes
+  when its display is unplugged or the project closes, and it is never opened at start.
+- Multiview: Preview, Program and every input with labels, tally borders (red Program,
+  green Preview), audio meters and connection status; layouts Standard (Preview and
+  Program large, inputs below) and Grid (equal tiles).
+- Machine settings: `display_output` (last display, content and multiview layout).
+- FULLSCREEN button at the top of the Transition panel: one click puts Program
+  fullscreen on the second display (the one used last, else the first other display);
+  while the output is open it closes it. Disabled with a single display.
+- The display stays awake while the application runs: no screensaver, display sleep
+  or idle system sleep (macOS power assertion, Windows execution state, Linux
+  screensaver inhibit over D-Bus). On by default; *View › Keep Display Awake* turns it
+  off (machine setting `keep_display_awake`).
+- Program monitor has the clip transport too (play/pause, restart, seek, remaining
+  time, audio, loop, auto), for the clip on Program; when Preview and Program show the
+  same clip both bars control it. Without a clip the bar stays empty, so the Preview and
+  Program pictures line up and keep the same size.
+
+### Fixed (Milestone 7b)
+- Fullscreen output did not open on the chosen display (it had to be moved by hand):
+  the window's screen was set to a C++ `QScreen`, which QML rejects; it now uses the
+  matching entry of `Qt.application.screens`. The output window is no longer a transient
+  child of the main window, is placed on the display before it goes fullscreen, and
+  leaves fullscreen before it moves or closes.
+- Closing the main window left the display output open on the other screen and the
+  application running; closing the main window now closes the output and quits.
+- The display entries of *View › Fullscreen Program/Multiview On* disappeared after
+  one was chosen: opening the output re-sent the display list, which rebuilt the menu
+  items. The list now changes only when a display is added or removed, and the check
+  marks follow the output state.
+
+### Added (Milestone 7a: instant replay, slow motion, ISO recording, MP4 copies)
+- Instant replay: *Add Input › Instant Replay* adds a replay input. While it exists the
+  program is buffered on disk (encoded 2-second segments, 10–600 s, default 60). The
+  Replay panel marks IN and OUT or takes the last n seconds (default 8), lists the cut
+  replays, plays them at 100, 75, 50 or 25 % (slow motion without sound) and sends the
+  replay input to Preview or takes it to Program with the transition. Replays play on
+  air like clips.
+- ISO recording: in Output Settings, cameras, clips and test patterns can be recorded
+  to their own files ("`<recording> - <input>.mkv`") together with the program; the
+  status bar shows how many ISO files are being written.
+- MP4 copy: Matroska recordings (program and ISO) can be remuxed to MP4 when they are
+  finished, without encoding again; the MKV is kept.
+- Migration 0007: `recording_profiles.convert_to_mp4`.
+
+### Fixed (Milestone 7a)
+- Remuxing MPEG-TS parts failed now and then: AAC from MPEG-TS is ADTS, which Matroska
+  and MP4 do not take; each stream now passes a parser that converts it.
+
+### Changed (Milestone 7a)
+- Changing an input's ISO option (or a clip or replay option) no longer restarts it.
+
+### Added (Milestone 6: streaming and recording)
+- Streaming to RTMP, RTMPS and SRT: STREAM button in the top bar (live time; asks before
+  ending a live stream), `File → Output Settings…` for server, stream key, video and
+  audio bitrate, encoder and keyframe interval.
+- Stream keys are stored in the operating system's credential store (QtKeychain:
+  macOS Keychain, Windows Credential Manager, Linux Secret Service), per project; they are
+  never written to the project file, the JSON export or the log, and the dialog never
+  shows a saved key.
+- Reconnection: a stream that was live retries after 2, 4, 8, 16, then every 30 s until
+  it is back or stopped; a stream that cannot connect at all reports the error.
+- Recording to MKV (default, survives interruptions) or MP4: REC button with time and
+  file size; folder (default: Movies), bitrates, encoder. File names come from the project
+  name and the start time and never overwrite. Recording needs 1 GB free to start and
+  stops by itself below 256 MB free. Quitting while live or recording asks first and
+  finishes the file.
+- One encoder pipeline per output (`GstOutputSink`): hardware H.264 (VideoToolbox on
+  macOS; NVENC, Quick Sync, AMF, VA, Media Foundation where installed) with x264 as
+  fallback, AAC audio. The program output publishes its frames to the video hub for the
+  encoders.
+- Statistics: stream bitrate and dropped frames, CPU and memory of the application in
+  the status bar (`core::ResourceMonitor`).
+- Modules `output` (`OutputSink`, `TimestampMapper`), `streaming` (`StreamingManager`),
+  `recording` (`RecordingManager`); `core::SecretStore`; `integrations/keychain`.
+- Migration `0006_outputs`: `stream_profiles`, `recording_profiles` (without keys).
+- Logging category `fusion.output`; the log redaction also hides `streamid=` and
+  `passphrase=` values.
+
+### Changed (Milestone 6)
+- CI installs the GStreamer bad, ugly and libav plugins and builds QtKeychain from source
+  on Linux (`FUSION_FETCH_QTKEYCHAIN`); the macOS job installs `qtkeychain`.
+- The unused `StatusIndicator` QML component was replaced by `OutputButton`.
+
+### Fixed (Milestone 6)
+- Verified by the user: live stream to YouTube and a recording saved to Movies.
+- Recordings never finished on GStreamer 1.24 (Ubuntu 24.04): its audiomixer with
+  `force-live` keeps producing silence after its inputs end instead of forwarding
+  end-of-stream. The output sink now ends the mixed audio itself at the stop time.
+- The QtKeychain source build (`FUSION_FETCH_QTKEYCHAIN`) looked for `keychain.h` in the
+  wrong folder.
+
+### Added (Milestone 5b: clip playback controls)
+- Video files are clips with a transport: they open paused on their first frame
+  (thumbnail on the tile, still on Preview) and play, pause, restart and seek.
+  Without loop a clip stops on its last frame; Play then starts it again.
+- `playback` module: `PlaybackDirector` plays a clip when it goes on air (Program,
+  directly or as a visible layer of the Program scene; at the start of an AUTO
+  transition) and pauses and rewinds it when it goes off air (after the transition).
+  Per-clip options "auto play" and "pause and rewind off air", both on by default.
+  Cameras and other live sources are not affected.
+- UI: transport bar under the Preview monitor when a clip is on Preview (restart,
+  play/pause, position and seek, remaining time, AUDIO on/off, LOOP, AUTO options);
+  play/pause, remaining time, progress, audio and loop on clip tiles.
+- 8 unit tests and 3 integration tests.
+- Audio Mixer restyled: console-style faders (flat cap, fill, unity mark), thin trim and
+  monitor sliders (double-click resets), gradient meters (green, yellow from −12 dB, red
+  from −3 dB). The Preview seek bar uses the same slider.
+- Scene Editor restyled and responsive: compact flat buttons, small check boxes for layer
+  visibility, thin sliders with a small round handle (double-click resets; opacity to
+  100 %, crop to 0), − / + steppers for X/Y/W/H (type, click or hold to repeat), compact
+  switch and drop-down for chroma key. Below 460 px wide the layer list sits above the
+  properties; X/Y/W/H stack in one column when the pane is narrow. New shared QML
+  components: `FlatButton`, `SmallCheck`, `ToggleSwitch`, `Stepper`.
+- Audio Mixer: the strip scroll bar stays visible while strips overflow the panel.
+- One control style across the app: flat buttons (accent for the main action: Add Input,
+  New Scene, Add Layer, New Project, dialog OK), compact drop-downs with a dark pop-up
+  list (`FlatCombo`), text fields (`FlatTextField`), dialogs (`FlatDialog`), small check
+  box for Monitor, glyph buttons on tiles (`IconButton`), − / + stepper for the
+  transition duration (typed in seconds). CUT/AUTO keep their size in the flat style.
+
+### Changed
+- Changing a clip's loop or auto options no longer restarts it
+  (`InputSource::updateDefinition`).
+- `onAirInputs` moved from the audio module to `application` (shared by AFV and auto play).
+
+### Added (Milestone 5: audio engine)
+- Audio sources: the audio track of video files, a new **Audio Input** type (microphone
+  or audio interface, chosen from the discovered devices) and a 1 kHz **test tone** for
+  test patterns.
+- `audio` module: `MixState` (channel gains, audio-follows-video, solo, AFV fades by
+  their timing), `AudioEngine` abstraction and `AudioMixer`, which follows the project
+  and the switcher.
+- `GstAudioEngine`: GStreamer audiomixer at the project sample rate; gains and AFV fades
+  applied per 10 ms block on the mixer thread; peak/RMS meters per channel and master;
+  the master mix is published to the audio hub for Milestone 6.
+- Monitoring on headphones or speakers with a device choice and volume; on by default
+  (system default output);
+  saved in the application settings (`audio_monitor`), not in the project.
+- Mixer settings per input (fader, trim, mute, AFV) and the master bus (fader, mute)
+  stored in the project (migration `0005_audio`) and in the exported JSON.
+- UI: Audio Mixer panel (replaces the placeholder) with channel strips (meters, fader,
+  trim, M/S/AFV, on-air outline), master strip and monitor controls; "Audio Input"
+  submenu and a "Test Tone" toggle for test patterns in the Inputs panel; audio-only
+  tiles; ♪ marks video inputs with audio.
+- 23 unit tests and 10 integration tests.
+
+### Changed
+- `CameraDeviceMonitor` became `DeviceMonitor` with kinds camera, audio input and audio
+  output; `CameraDevice` became `MediaDevice`.
+- Video file inputs decode their audio into the audio hub instead of discarding it.
+- Audio inputs have no video: the switcher does not put them on Preview/Program and
+  scenes cannot show them.
+
+### Fixed (performance)
+- 1080p60 program output reached only 20–37 fps: compositors chose AYUV and every frame
+  was converted back to NV12 on one thread. Program and scenes now blend in NV12; test
+  patterns are generated in NV12; only chroma-keyed scenes blend in AYUV, and only keyed
+  layers get an `alpha` element. PiP scene on Program at 1080p60: 20 fps / 4.6 cores →
+  60 fps / 1.1 cores. `videoconvert` elements use 4 threads.
+- Switching a layer's chroma key on or off rebuilds the scene pipeline.
+
+### Added
+- `PerformanceTest` (opt-in, `FUSION_PERF=1`): frame rate and CPU use of 1080p60
+  scenarios.
+
+### Added (Milestone 4: scenes and compositing)
+- Scenes with ordered layers (`SceneDefinition`, `SceneItem`), stored in the project
+  (migration `0004_scenes`) and in the exported JSON. A layer shows an input with
+  position and size (canvas fractions), opacity, visibility, crop and chroma key.
+- Layout presets: full screen, picture-in-picture in each corner, left/right half.
+- `scenes` module: `SceneManager` runs a compositor only for scenes on Preview, on
+  Program or in a transition; edits reach the running scene live.
+- `GstSceneSource`: compositor pipeline per running scene (`videocrop`, `alpha` chroma
+  key, compositor pad geometry and alpha); its output goes to the Preview monitor and,
+  through the `SampleHub`, to Program like an input.
+- Scenes are switcher sources: Preview/Program, CUT, AUTO fade, tally.
+- UI: Scenes panel (replaces the Multiview placeholder), Scene editor panel (layers,
+  presets, position/size, opacity, crop, chroma key), layer boxes on the Preview monitor
+  with drag to move and corner handle to resize.
+- 23 unit tests and 9 integration tests.
+
+### Changed
+- `SampleHub` supports several consumers (`addConsumer` / `removeConsumer`).
+- `Switcher`: after a switch, Preview and Program both change before any signal is
+  emitted, so observers never see a source that stays in use leave both.
+- Shared GStreamer helpers (compositor creation, caps, live appsrc setup) moved to
+  `gst_utils`.
+- `RendersFullHdAt60Fps` checks frame size and a minimum rate; hosted CI runners reach
+  only about 33 of 60 fps at 1080p in debug builds.
+
+### Added (Milestone 3: live switcher)
+- `switcher` module: `Switcher` with independent Preview and Program, CUT, AUTO
+  (fade or cut), Preview/Program swap after each switch, removal of inputs handled.
+- Program output rendered by a GStreamer compositor at the project format (black when
+  nothing is on Program); fades advance per output frame on the compositor thread; no
+  stale or black frames on a cut.
+- `SampleHub`: input samples reach the program pipeline without passing the UI thread.
+- Output frame-rate monitoring: measured vs. target fps in the status bar; warning in the
+  log after two seconds below 90 % of the target.
+- Transition type and duration stored in the project (migration `0003_transition`) and
+  in the exported JSON.
+- UI: working CUT/AUTO panel with type, duration and progress; Program monitor; red
+  (program) / green (preview) tally on input tiles; "Cut to Program" in the input menu;
+  shortcuts Enter = Cut, Space = Auto.
+- 25 unit tests and 7 integration tests.
+
+### Fixed
+- Program output could stay black at 0 fps for a whole session (seen at 1080p60): the
+  compositor now always runs in live mode (`force-live`), and a watchdog restarts the
+  output after 3 seconds without frames.
+
+### Changed (CI)
+- The macOS CI job runs only on manual dispatch (`workflow_dispatch`); Linux runs on every
+  push and pull request.
+
+### Added (CI)
+- Linux CI job (Ubuntu 24.04, GCC, Qt 6.8.3 via aqtinstall, GStreamer from apt), driven by
+  `scripts/ci/linux_install_deps.sh` and `scripts/ci/linux_build_and_test.sh`; Qt is cached.
+
+### Fixed
+- Linux build: the QML module directory had the same name as the executable
+  (`FusionLiveStudio`), so linking failed; the module now builds into `qml/FusionLiveStudio`.
+
+### Added (Milestone 2: video input engine)
+- Input definitions (test pattern, camera, video file, image) stored in the project
+  (migration `0002_inputs`); add, rename, enable/disable, remove through `ProjectManager`.
+- `inputs` module: `InputSource` abstraction with status and frame fan-out, `InputManager`
+  that keeps running sources in sync with the project.
+- GStreamer integration: pipelines per input type, appsink → `QVideoFrame` conversion,
+  camera discovery and hot-plug with automatic reconnect, serial pipeline executor so state
+  changes never block the UI.
+- UI: Inputs panel with live thumbnails and status, Add Input menu (camera list, video
+  file, image, test pattern), context menu (preview, rename, enable/disable, reconnect,
+  remove), Preview monitor shows the selected input, keys 1–9 select inputs.
+- macOS Info.plist with camera and microphone usage descriptions.
+- 18 unit tests and 10 GStreamer integration tests (+1 hardware test, opt-in).
+
+### Added (Milestone 0: development environment)
+- Repository layout per the master specification; placeholder directories for later
+  modules.
+- CMake project (C++20, Qt ≥ 6.5) with Ninja presets `debug` / `release`, warning policy.
+- `scripts/setup/check_environment.sh` to verify tools and GStreamer elements.
+- VS Code settings and recommended extensions; `.clang-format`; `.gitignore`.
+- GitHub Actions CI for macOS (build with warnings as errors + tests).
+- Documentation set in `docs/`, `CLAUDE.md`, `README.md`.
+
+### Added (Milestone 1: application foundation)
+- `core`: `Error` / `Result<T>` structured error handling; logging to console and rotating
+  log files with secret redaction; JSON application settings with recent projects.
+- `storage`: RAII SQLite database wrapper (Qt SQL) with transactions and foreign keys;
+  embedded, versioned SQL migrations (`0001_initial_schema`).
+- `application`: project model with validation (resolution, rational frame rate, sample
+  rate), repository, JSON configuration serializer, `ProjectManager` (create, open, save,
+  save as, close, dirty tracking) with atomic file replacement.
+- Desktop app: dark QML workspace (top bar with project/format/status/clock, preview and
+  program monitors, transition, inputs, multiview and audio mixer panels as placeholders,
+  status bar), welcome screen with recent projects, File menu with shortcuts, project
+  settings dialog, unsaved-changes prompt, error dialog, JSON export.
+- Command line: open a project file; `--screenshot` for offscreen rendering.
+- 58 GoogleTest unit tests and a desktop smoke test.

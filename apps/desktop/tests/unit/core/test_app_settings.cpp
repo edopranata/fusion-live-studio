@@ -1,0 +1,213 @@
+#include "core/app_settings.h"
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+#include <gtest/gtest.h>
+
+using namespace fusion::core;
+
+namespace {
+
+class AppSettingsTest : public ::testing::Test {
+protected:
+    QString settingsPath() const { return m_dir.filePath(QStringLiteral("config/settings.json")); }
+    QString projectPath(int index) const
+    {
+        return m_dir.filePath(QStringLiteral("show-%1.flsproj").arg(index));
+    }
+
+    QTemporaryDir m_dir;
+};
+
+} // namespace
+
+TEST_F(AppSettingsTest, MissingFileYieldsDefaults)
+{
+    AppSettings settings(settingsPath());
+    ASSERT_TRUE(settings.load());
+    EXPECT_EQ(settings.data(), AppSettingsData{});
+}
+
+TEST_F(AppSettingsTest, UnknownWindowModeFallsBackToFullscreen)
+{
+    AppSettings settings(settingsPath());
+    EXPECT_EQ(settings.data().windowMode, QStringLiteral("fullscreen"));
+    settings.setWindowMode(QStringLiteral("windowed"));
+    EXPECT_EQ(settings.data().windowMode, QStringLiteral("windowed"));
+    settings.setWindowMode(QStringLiteral("sideways"));
+    EXPECT_EQ(settings.data().windowMode, QStringLiteral("fullscreen"));
+}
+
+TEST_F(AppSettingsTest, PersistsAcrossInstances)
+{
+    {
+        AppSettings settings(settingsPath());
+        settings.addRecentProject(projectPath(1));
+        settings.setLastProjectDirectory(m_dir.path());
+        settings.setDefaultVideoFormat(3840, 2160, 60);
+        settings.setMonitor(false, QStringLiteral("headphones-1"), 0.5);
+        settings.setDisplayOutput(QStringLiteral("DELL U2720Q"), QStringLiteral("multiview"),
+                                  QStringLiteral("grid"));
+        settings.setOutputOnTop(false);
+        settings.setWindowMode(QStringLiteral("maximized"));
+        settings.setOpenLastProject(true);
+        EXPECT_EQ(settings.data().uiScale, 100);
+        settings.setUiScale(125);
+        EXPECT_TRUE(settings.data().outputFolder.isEmpty());
+        EXPECT_EQ(settings.effectiveOutputFolder(), AppSettings::defaultOutputFolder());
+        EXPECT_TRUE(AppSettings::defaultOutputFolder().endsWith(QStringLiteral("/Fusion Live Studio")));
+        settings.setOutputFolder(QStringLiteral(" /Volumes/Show/Out/ "));
+        EXPECT_FALSE(settings.data().countdownTarget.isValid());
+        settings.setCountdownTarget(QDateTime(QDate(2026, 12, 14), QTime(19, 30), QTimeZone::UTC));
+        EXPECT_TRUE(settings.data().autosave);
+        EXPECT_EQ(settings.data().autosaveSeconds, 30);
+        settings.setAutosave(false);
+        settings.setAutosaveSeconds(120);
+        EXPECT_EQ(settings.data().switcherKeys, QStringLiteral("plain"));
+        settings.setSwitcherKeys(QStringLiteral("shift"));
+        EXPECT_EQ(settings.data().tileFps, 15);
+        settings.setTileFps(5);
+        EXPECT_TRUE(settings.data().preflightOnStream);
+        settings.setPreflightOnStream(false);
+        EXPECT_EQ(settings.data().loudnessTarget, -14);
+        settings.setLoudnessTarget(-23);
+        EXPECT_EQ(settings.data().slideConverter, QStringLiteral("builtin"));
+        settings.setSlideConverter(QStringLiteral("powerpoint"));
+        EXPECT_TRUE(settings.data().downloadFonts);
+        settings.setDownloadFonts(false);
+        EXPECT_EQ(settings.data().ptzPadStyle, QStringLiteral("buttons"));
+        settings.setPtzPadStyle(QStringLiteral("joystick"));
+        settings.setKeepDisplayAwake(false);
+        settings.setMonitorSource(QStringLiteral("bus_b"));
+        settings.setNdiOutputName(QStringLiteral("  Studio   A "));
+        ASSERT_TRUE(settings.save());
+    }
+
+    AppSettings reloaded(settingsPath());
+    ASSERT_TRUE(reloaded.load());
+    EXPECT_EQ(reloaded.data().recentProjects, QStringList{projectPath(1)});
+    EXPECT_EQ(reloaded.data().lastProjectDirectory, m_dir.path());
+    EXPECT_EQ(reloaded.data().defaultVideoWidth, 3840);
+    EXPECT_EQ(reloaded.data().defaultVideoHeight, 2160);
+    EXPECT_EQ(reloaded.data().defaultFrameRate, 60);
+    EXPECT_FALSE(reloaded.data().monitorEnabled);
+    EXPECT_EQ(reloaded.data().monitorDeviceId, QStringLiteral("headphones-1"));
+    EXPECT_DOUBLE_EQ(reloaded.data().monitorVolume, 0.5);
+    EXPECT_EQ(reloaded.data().displayScreen, QStringLiteral("DELL U2720Q"));
+    EXPECT_EQ(reloaded.data().displayContent, QStringLiteral("multiview"));
+    EXPECT_EQ(reloaded.data().multiviewLayout, QStringLiteral("grid"));
+    EXPECT_FALSE(reloaded.data().keepDisplayAwake);
+    EXPECT_EQ(reloaded.data().windowMode, QStringLiteral("maximized"));
+    EXPECT_TRUE(reloaded.data().openLastProject);
+    EXPECT_EQ(reloaded.data().uiScale, 125);
+    EXPECT_EQ(reloaded.effectiveOutputFolder(), QStringLiteral("/Volumes/Show/Out"));
+    reloaded.setOutputFolder(AppSettings::defaultOutputFolder());
+    EXPECT_TRUE(reloaded.data().outputFolder.isEmpty()) << "the default is not stored";
+    reloaded.setUiScale(130);
+    EXPECT_EQ(reloaded.data().uiScale, 100);
+    EXPECT_EQ(reloaded.data().countdownTarget,
+              QDateTime(QDate(2026, 12, 14), QTime(19, 30), QTimeZone::UTC));
+    EXPECT_FALSE(reloaded.data().autosave);
+    EXPECT_EQ(reloaded.data().autosaveSeconds, 120);
+    reloaded.setAutosaveSeconds(45);
+    EXPECT_EQ(reloaded.data().autosaveSeconds, 30);
+    EXPECT_EQ(reloaded.data().switcherKeys, QStringLiteral("shift"));
+    reloaded.setSwitcherKeys(QStringLiteral("ctrl"));
+    EXPECT_EQ(reloaded.data().switcherKeys, QStringLiteral("plain"));
+    reloaded.setSwitcherKeys(QStringLiteral("off"));
+    EXPECT_EQ(reloaded.data().switcherKeys, QStringLiteral("off"));
+    EXPECT_EQ(reloaded.data().tileFps, 5);
+    EXPECT_FALSE(reloaded.data().preflightOnStream);
+    EXPECT_EQ(reloaded.data().loudnessTarget, -23);
+    reloaded.setLoudnessTarget(-20);
+    EXPECT_EQ(reloaded.data().loudnessTarget, -14);
+    reloaded.setLoudnessTarget(-16);
+    EXPECT_EQ(reloaded.data().loudnessTarget, -16);
+    reloaded.setTileFps(8);
+    EXPECT_EQ(reloaded.data().tileFps, 15);
+    EXPECT_EQ(reloaded.data().slideConverter, QStringLiteral("powerpoint"));
+    EXPECT_FALSE(reloaded.data().downloadFonts);
+    EXPECT_EQ(reloaded.data().ptzPadStyle, QStringLiteral("joystick"));
+    reloaded.setPtzPadStyle(QStringLiteral("dial"));
+    EXPECT_EQ(reloaded.data().ptzPadStyle, QStringLiteral("buttons"));
+    reloaded.setSlideConverter(QStringLiteral("something"));
+    EXPECT_EQ(reloaded.data().slideConverter, QStringLiteral("builtin"));
+    EXPECT_FALSE(reloaded.data().outputOnTop);
+    EXPECT_EQ(reloaded.data().monitorSource, QStringLiteral("bus_b"));
+    EXPECT_EQ(reloaded.data().ndiOutputName, QStringLiteral("Studio A"));
+}
+
+TEST_F(AppSettingsTest, EmptyNdiNameFallsBackToTheDefault)
+{
+    AppSettings settings(settingsPath());
+    EXPECT_EQ(settings.data().ndiOutputName, QStringLiteral("Fusion Live Studio"));
+    settings.setNdiOutputName(QStringLiteral("Cam Feed"));
+    settings.setNdiOutputName(QStringLiteral("   "));
+    EXPECT_EQ(settings.data().ndiOutputName, QStringLiteral("Fusion Live Studio"));
+}
+
+TEST_F(AppSettingsTest, UnknownMonitorSourceFallsBackToMaster)
+{
+    AppSettings settings(settingsPath());
+    settings.setMonitorSource(QStringLiteral("bus_z"));
+    EXPECT_EQ(settings.data().monitorSource, QStringLiteral("master"));
+}
+
+TEST_F(AppSettingsTest, UnknownDisplayOutputValuesFallBackToDefaults)
+{
+    AppSettings settings(settingsPath());
+    settings.setDisplayOutput(QStringLiteral("HDMI"), QStringLiteral("everything"), QStringLiteral("spiral"));
+    EXPECT_EQ(settings.data().displayContent, QStringLiteral("program"));
+    EXPECT_EQ(settings.data().multiviewLayout, QStringLiteral("standard"));
+}
+
+TEST_F(AppSettingsTest, MonitoringIsOnByDefaultAndVolumeIsClamped)
+{
+    AppSettings settings(settingsPath());
+    EXPECT_TRUE(settings.data().monitorEnabled);
+    EXPECT_TRUE(settings.data().monitorDeviceId.isEmpty()) << "system default output";
+    settings.setMonitor(true, {}, 4.0);
+    EXPECT_DOUBLE_EQ(settings.data().monitorVolume, 1.0);
+    settings.setMonitor(false, {}, -1.0);
+    EXPECT_DOUBLE_EQ(settings.data().monitorVolume, 0.0);
+}
+
+TEST_F(AppSettingsTest, RecentProjectsAreMostRecentFirstAndUnique)
+{
+    AppSettings settings(settingsPath());
+    settings.addRecentProject(projectPath(1));
+    settings.addRecentProject(projectPath(2));
+    settings.addRecentProject(projectPath(1));
+    EXPECT_EQ(settings.data().recentProjects, (QStringList{projectPath(1), projectPath(2)}));
+
+    settings.removeRecentProject(projectPath(1));
+    EXPECT_EQ(settings.data().recentProjects, QStringList{projectPath(2)});
+}
+
+TEST_F(AppSettingsTest, RecentProjectsAreCapped)
+{
+    AppSettings settings(settingsPath());
+    for (int i = 0; i < AppSettings::kMaxRecentProjects + 5; ++i) {
+        settings.addRecentProject(projectPath(i));
+    }
+    ASSERT_EQ(settings.data().recentProjects.size(), AppSettings::kMaxRecentProjects);
+    EXPECT_EQ(settings.data().recentProjects.first(),
+              projectPath(AppSettings::kMaxRecentProjects + 4));
+}
+
+TEST_F(AppSettingsTest, CorruptFileReportsErrorAndUsesDefaults)
+{
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(settingsPath()).absolutePath()));
+    QFile file(settingsPath());
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("{ not json");
+    file.close();
+
+    AppSettings settings(settingsPath());
+    const auto result = settings.load();
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, ErrorCode::InvalidData);
+    EXPECT_EQ(settings.data(), AppSettingsData{});
+}

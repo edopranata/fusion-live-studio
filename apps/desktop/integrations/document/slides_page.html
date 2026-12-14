@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<!-- Draws all slides of a presentation under each other, one per printed page, for
+     WebSlideProgram. The presentation arrives in parts of base64 through part(), then
+     draw() is called. The result is told in the title: "ready <pages> <width> <height>" (CSS
+     pixels) or "failed <reason>". Before that it may tell "fonts <JSON list>": fonts this computer does not
+     have; it then waits for fonts(). The page has no access to files or the network. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>-</title>
+<style>
+html, body { margin: 0; padding: 0; background: white; }
+.slide { position: relative; overflow: hidden; break-after: page; break-inside: avoid; }
+.slide:last-child { break-after: auto; }
+</style>
+<script>
+// Pages that are not on a screen get no animation frames; charts wait for them.
+window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 8);
+window.cancelAnimationFrame = id => clearTimeout(id);
+// Nor do pictures get decoded: decode() never answers, and slides with a picture as
+// background waited for it until their time was up. Without it the library uses onload.
+delete HTMLImageElement.prototype.decode;
+
+const parts = [];
+function part(text) {
+    const bytes = atob(text);
+    const data = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; ++i)
+        data[i] = bytes.charCodeAt(i);
+    parts.push(data);
+}
+// Answers the title "fonts …": [{name, bold, italic, data (base64)}]
+let gotFonts;
+const theFonts = new Promise(done => gotFonts = done);
+function fonts(list) { gotFonts(list); }
+
+// Is there a font of this name? Text in it is measured against fonts that surely exist.
+const measure = document.createElement("canvas").getContext("2d");
+function available(name) {
+    return ["monospace", "serif"].some(other => {
+        const width = font => { measure.font = "72px " + font; return measure.measureText("mmmwwliI0 Fusion").width; };
+        return width(JSON.stringify(name) + ", " + other) !== width(other);
+    });
+}
+// The first choice of everything that is written on the slides.
+function missingFonts() {
+    const generic = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-.*|math|emoji|-apple-system|blinkmacsystemfont)$/i;
+    const own = new Set([...document.fonts].map(face => face.family.replace(/["']/g, "").toLowerCase()));
+    const names = new Set();
+    for (const element of document.body.querySelectorAll("*")) {
+        if (![...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.data.trim()))
+            continue;
+        const first = getComputedStyle(element).fontFamily.match(/^\s*("([^"]*)"|[^,]*)/);
+        const name = (first[2] ?? first[1]).trim();
+        if (name && name.length < 60 && !generic.test(name) && !own.has(name.toLowerCase()))
+            names.add(name);
+    }
+    return [...names].filter(name => !available(name)).slice(0, 30);
+}
+
+const pause = ms => new Promise(done => setTimeout(done, ms));
+const atMost = (promise, ms) => Promise.race([promise, pause(ms)]);
+
+async function draw() {
+    try {
+        const { PptxViewer } = await import("./pptx-renderer.js");
+        const data = await new Blob(parts).arrayBuffer();
+        // Limits against archives made to fill the memory; higher than the library's own, as
+        // presentations with many photos are common.
+        const MiB = 1024 * 1024;
+        const viewer = new PptxViewer(document.createElement("div"), {
+            externalMedia: "block", pdfjs: false, fitMode: "none",
+            zipLimits: { maxEntries: 10000, maxEntryUncompressedBytes: 256 * MiB,
+                         maxTotalUncompressedBytes: 1024 * MiB, maxMediaBytes: 1024 * MiB, maxConcurrency: 8 }
+        });
+        const problems = [];
+        viewer.addEventListener("nodeerror", e => problems.push(String(e.detail.error)));
+        await viewer.open(data, { renderMode: "slide" });
+        const width = Math.round(viewer.slideWidth), height = Math.round(viewer.slideHeight);
+        if (!viewer.slideCount)
+            throw new Error("no slides");
+        let handles = [];
+        const render = () => {
+            handles.forEach(handle => handle && handle.dispose());
+            handles = [];
+            document.body.replaceChildren();
+            problems.length = 0;
+            for (let i = 0; i < viewer.slideCount; ++i) {
+                const slide = document.createElement("div");
+                slide.className = "slide";
+                slide.style.width = width + "px";
+                slide.style.height = height + "px";
+                document.body.appendChild(slide);
+                handles.push(viewer.renderSlideToContainer(i, slide, 1));
+            }
+        };
+        render();
+        const missing = missingFonts();
+        if (missing.length) {
+            document.title = "fonts " + JSON.stringify(missing);
+            const faces = [];
+            for (const font of await atMost(theFonts, 60000) || []) {
+                const bytes = Uint8Array.from(atob(font.data), c => c.charCodeAt(0));
+                faces.push(new FontFace(font.name, bytes, { weight: font.bold ? "700" : "400",
+                                                            style: font.italic ? "italic" : "normal" }));
+            }
+            for (const face of faces) {
+                try {
+                    document.fonts.add(await face.load());
+                } catch (error) {
+                    console.warn("A downloaded font cannot be used: " + error);
+                }
+            }
+            // Drawn again: sizes and line breaks depend on the fonts.
+            if (faces.length)
+                render();
+        }
+        await atMost(Promise.allSettled(handles.map(handle => handle && handle.ready)), 30000);
+        await atMost(document.fonts.ready, 10000);
+        for (let i = 0; i < 300 && [...document.images].some(image => !image.complete); ++i)
+            await pause(50);
+        await pause(1500); // charts grow into their shape
+        if (problems.length)
+            console.warn(problems.length + " parts of the presentation could not be drawn: " + problems[0]);
+        document.title = "ready " + viewer.slideCount + " " + width + " " + height;
+    } catch (error) {
+        document.title = "failed " + error;
+    }
+}
+</script>
+</head>
+<body></body>
+</html>

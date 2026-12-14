@@ -1,0 +1,539 @@
+#include "audio/mix_state.h"
+#include "gstreamer/gst_audio_engine.h"
+#include "gstreamer/gst_input_source_factory.h"
+#include "gstreamer/gst_runtime.h"
+#include "inputs/input_source.h"
+
+#include <QElapsedTimer>
+#include <QJsonObject>
+#include <QTest>
+
+#include <gst/audio/audio.h>
+#include <gst/gst.h>
+
+#include <gtest/gtest.h>
+
+#include <iostream>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <thread>
+
+using namespace fusion;
+using application::InputType;
+using audio::AudioStatus;
+using audio::ChannelMix;
+using audio::MixState;
+namespace keys = application::input_settings;
+
+namespace {
+
+constexpr int kTimeoutMs = 10000;
+constexpr int kSampleRate = 48000;
+constexpr double kAudible = -40.0; // dBFS: the test tone is at about −18 dBFS
+constexpr double kSilent = -70.0;
+
+double loudest(const audio::Level& level)
+{
+    return std::max(level.peak[0], level.peak[1]);
+}
+
+// Largest absolute sample value of an F32 sample.
+float samplePeak(GstSample* sample)
+{
+    GstBuffer* buffer = gst_sample_get_buffer(sample);
+    GstMapInfo map;
+    if (!buffer || !gst_buffer_map(buffer, &map, GST_MAP_READ)) {
+        return 0.0F;
+    }
+    const auto* values = reinterpret_cast<const float*>(map.data);
+    float peak = 0.0F;
+    for (gsize i = 0; i < map.size / sizeof(float); ++i) {
+        peak = std::max(peak, std::abs(values[i]));
+    }
+    gst_buffer_unmap(buffer, &map);
+    return peak;
+}
+
+// 10 ms of F32 stereo at a constant value. Caller unrefs.
+GstSample* makeBlock(float value)
+{
+    constexpr int kFrames = kSampleRate / 100;
+    GstBuffer* buffer = gst_buffer_new_allocate(nullptr, kFrames * 2 * sizeof(float), nullptr);
+    GstMapInfo map;
+    gst_buffer_map(buffer, &map, GST_MAP_WRITE);
+    auto* values = reinterpret_cast<float*>(map.data);
+    for (int i = 0; i < kFrames * 2; ++i) {
+        values[i] = value;
+    }
+    gst_buffer_unmap(buffer, &map);
+    GstCaps* caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, GST_AUDIO_NE(F32),
+                                        "layout", G_TYPE_STRING, "interleaved", "channels",
+                                        G_TYPE_INT, 2, "rate", G_TYPE_INT, kSampleRate, nullptr);
+    GstSample* sample = gst_sample_new(buffer, caps, nullptr, nullptr);
+    gst_buffer_unref(buffer);
+    gst_caps_unref(caps);
+    return sample;
+}
+
+class AudioEngineTest : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        auto initialized = media::initializeGStreamer();
+        ASSERT_TRUE(initialized) << initialized.error().toString().toStdString();
+        m_engine = std::make_unique<media::GstAudioEngine>(m_factory.audioHub(), nullptr,
+                                                           QStringLiteral("fakesink"));
+        m_masterConsumer = m_factory.audioHub().addConsumer([this](const QUuid& id, GstSample* sample) {
+            if (id == media::GstAudioEngine::masterBusId()) {
+                m_masterBlocks.fetch_add(1);
+                // Continuity: a pause between blocks, or a time stamp that starts again.
+                const qint64 nowMs = m_clock.elapsed();
+                const qint64 lastMs = m_lastMasterMs.exchange(nowMs);
+                if (lastMs >= 0) {
+                    qint64 gap = m_masterMaxGapMs.load();
+                    while (nowMs - lastMs > gap && !m_masterMaxGapMs.compare_exchange_weak(gap, nowMs - lastMs)) {
+                    }
+                }
+                if (GstBuffer* buffer = gst_sample_get_buffer(sample)) {
+                    const GstClockTime pts = GST_BUFFER_PTS(buffer);
+                    const GstClockTime last = m_lastMasterPts.exchange(pts);
+                    if (GST_CLOCK_TIME_IS_VALID(pts) && GST_CLOCK_TIME_IS_VALID(last) && pts < last) {
+                        m_masterRestarts.fetch_add(1);
+                    }
+                }
+                const float peak = samplePeak(sample);
+                if (peak > 0.1F && m_firstLoudMs.load() < 0) {
+                    m_firstLoudMs.store(m_clock.elapsed());
+                }
+                float previous = m_masterMaxPeak.load();
+                while (peak > previous && !m_masterMaxPeak.compare_exchange_weak(previous, peak)) {
+                }
+            } else if (id == application::audioBusHubId(application::AudioBus::A)) {
+                m_busABlocks.fetch_add(1);
+            }
+        });
+        m_clock.start();
+    }
+
+    void TearDown() override
+    {
+        m_factory.audioHub().removeConsumer(m_masterConsumer);
+        m_engine->stopBlocking();
+        for (auto& source : m_sources) {
+            source->stopBlocking();
+        }
+    }
+
+    // Starts a black test pattern with its 1 kHz tone.
+    QUuid addTone()
+    {
+        auto definition = application::makeInputDefinition(
+            InputType::TestPattern, QStringLiteral("tone"),
+            QJsonObject{{QLatin1String(keys::kPattern), QStringLiteral("black")},
+                        {QLatin1String(keys::kTone), true}});
+        auto source = m_factory.create(definition, {320, 180, {30, 1}});
+        source->start();
+        m_sources.push_back(std::move(source));
+        return definition.id;
+    }
+
+    static MixState stateFor(const QUuid& id, ChannelMix channel = {}, bool onAir = true)
+    {
+        MixState state;
+        channel.id = id;
+        state.channels.push_back(channel);
+        if (onAir) {
+            state.onAir.push_back(id);
+        }
+        return state;
+    }
+
+    bool waitForMaster(double minimumDb)
+    {
+        return QTest::qWaitFor(
+            [&]() { return loudest(m_engine->levels().master) > minimumDb; }, kTimeoutMs);
+    }
+
+    // True when the master stays below the level for the given time (after it settled).
+    bool masterStaysBelow(double maximumDb, int milliseconds)
+    {
+        QTest::qWait(300); // previous gains and meter interval settle
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < milliseconds) {
+            if (loudest(m_engine->levels().master) > maximumDb) {
+                return false;
+            }
+            QTest::qWait(20);
+        }
+        return true;
+    }
+
+    media::GstInputSourceFactory m_factory{nullptr};
+    std::unique_ptr<media::GstAudioEngine> m_engine;
+    std::vector<std::unique_ptr<inputs::InputSource>> m_sources;
+    // Publishes silence, then loud blocks (value 0.5 × gain) of a synthetic input to the
+    // hub like an input pipeline does; returns the time until loud audio leaves the master.
+    qint64 loudLatencyMs(const QUuid& input, float loudValue = 0.5F)
+    {
+        std::atomic<bool> loud{false};
+        std::atomic<bool> running{true};
+        std::atomic<qint64> loudSentMs{-1};
+        m_firstLoudMs.store(-1);
+        std::thread feeder([&]() {
+            auto next = std::chrono::steady_clock::now();
+            while (running.load()) {
+                const bool isLoud = loud.load();
+                if (isLoud && loudSentMs.load() < 0) {
+                    loudSentMs.store(m_clock.elapsed());
+                }
+                GstSample* block = makeBlock(isLoud ? loudValue : 0.0F);
+                m_factory.audioHub().publish(input, block);
+                gst_sample_unref(block);
+                next += std::chrono::milliseconds(10);
+                std::this_thread::sleep_until(next);
+            }
+        });
+        QTest::qWait(500);
+        loud.store(true);
+        const bool arrived = QTest::qWaitFor([&]() { return m_firstLoudMs.load() >= 0; }, kTimeoutMs);
+        QTest::qWait(300); // keep feeding a little (limiter test reads the peak)
+        running.store(false);
+        feeder.join();
+        return arrived ? m_firstLoudMs.load() - loudSentMs.load() : -1;
+    }
+
+    media::SampleHub::ConsumerId m_masterConsumer = 0;
+    std::atomic<int> m_masterBlocks{0};
+    std::atomic<int> m_busABlocks{0};
+    std::atomic<float> m_masterMaxPeak{0.0F};
+    std::atomic<qint64> m_firstLoudMs{-1};
+    std::atomic<qint64> m_lastMasterMs{-1};
+    std::atomic<qint64> m_masterMaxGapMs{0};
+    std::atomic<GstClockTime> m_lastMasterPts{GST_CLOCK_TIME_NONE};
+    std::atomic<int> m_masterRestarts{0};
+    QElapsedTimer m_clock;
+};
+
+} // namespace
+
+TEST_F(AudioEngineTest, RunsAndPublishesSilentMasterWithoutChannels)
+{
+    m_engine->start(kSampleRate);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
+                                kTimeoutMs))
+        << m_engine->statusMessage().toStdString();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_masterBlocks.load() >= 20; }, kTimeoutMs));
+    EXPECT_LT(loudest(m_engine->levels().master), kSilent);
+    EXPECT_LT(m_firstLoudMs.load(), 0);
+}
+
+TEST_F(AudioEngineTest, ToneOnAirReachesMasterAndChannelMeter)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible)) << "master level "
+                                         << loudest(m_engine->levels().master);
+    EXPECT_TRUE(m_engine->levels().channels.contains(tone));
+    // Channel and master meters report independently (every 50 ms).
+    EXPECT_TRUE(QTest::qWaitFor(
+        [&]() { return loudest(m_engine->levels().channels.value(tone)) > kAudible; }, kTimeoutMs));
+    EXPECT_GE(m_firstLoudMs.load(), 0);
+}
+
+TEST_F(AudioEngineTest, MutedChannelIsSilentOnMasterAndMeter)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+
+    ChannelMix muted;
+    muted.gain = 0.0;
+    m_engine->setState(stateFor(tone, muted)); // gain-only change: no rebuild
+    EXPECT_TRUE(masterStaysBelow(kSilent, 500));
+    EXPECT_LT(loudest(m_engine->levels().channels.value(tone)), kSilent);
+}
+
+TEST_F(AudioEngineTest, AfvChannelIsHeardOnlyOnAir)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone, {}, false));
+    EXPECT_TRUE(masterStaysBelow(kSilent, 500));
+    // Off air the post-fader meter still shows the channel (pre-AFV).
+    EXPECT_TRUE(QTest::qWaitFor(
+        [&]() { return loudest(m_engine->levels().channels.value(tone)) > kAudible; }, kTimeoutMs));
+
+    m_engine->setState(stateFor(tone, {}, true));
+    EXPECT_TRUE(waitForMaster(kAudible));
+
+    ChannelMix alwaysOn;
+    alwaysOn.followsVideo = false;
+    m_engine->setState(stateFor(tone, alwaysOn, false));
+    QTest::qWait(300);
+    EXPECT_GT(loudest(m_engine->levels().master), kAudible);
+}
+
+TEST_F(AudioEngineTest, AfvFadeOutFollowsTransitionTiming)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+
+    MixState fading = stateFor(tone, {}, false);
+    fading.fade = audio::AfvFade{{tone}, {}, audio::Clock::now(), std::chrono::milliseconds(1000)};
+    m_engine->setState(fading);
+    QTest::qWait(300);
+    EXPECT_GT(loudest(m_engine->levels().master), kAudible) << "faded out too early";
+    QTest::qWait(1000);
+    EXPECT_TRUE(masterStaysBelow(kSilent, 300));
+}
+
+TEST_F(AudioEngineTest, MasterFaderScalesMix)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+    QTest::qWait(200);
+    const double full = loudest(m_engine->levels().master);
+
+    MixState lower = stateFor(tone);
+    lower.busGains[0] = 0.1; // −20 dB
+    m_engine->setState(lower);
+    QTest::qWait(400);
+    EXPECT_NEAR(loudest(m_engine->levels().master), full - 20.0, 2.0);
+}
+
+TEST_F(AudioEngineTest, MonitorBranchRunsWithFakeSinkAndKeepsMaster)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMonitor({true, {}, 0.5});
+    EXPECT_TRUE(m_engine->monitorActive());
+    ASSERT_TRUE(waitForMaster(kAudible));
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+
+    m_engine->setMonitor({false, {}, 0.5});
+    EXPECT_FALSE(m_engine->monitorActive());
+    EXPECT_TRUE(waitForMaster(kAudible));
+}
+
+TEST_F(AudioEngineTest, MasterKeepsRunningWhileUiThreadIsBlocked)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+
+    const int before = m_masterBlocks.load();
+    std::this_thread::sleep_for(std::chrono::milliseconds(500)); // UI thread busy
+    const int during = m_masterBlocks.load() - before;
+    // 10 ms blocks: about 50 in 500 ms.
+    EXPECT_GE(during, 35) << "master stalled while the UI thread was blocked";
+}
+
+TEST_F(AudioEngineTest, InputAudioReachesMasterWithLowLatency)
+{
+    // A synthetic input published to the audio hub like an input pipeline does: silence,
+    // then a loud block. Measures the time until the loud audio leaves the master mix.
+    const QUuid input = QUuid::createUuid();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(input));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
+                                kTimeoutMs));
+
+    std::atomic<bool> loud{false};
+    std::atomic<bool> running{true};
+    std::atomic<qint64> loudSentMs{-1};
+    std::thread feeder([&]() {
+        auto next = std::chrono::steady_clock::now();
+        while (running.load()) {
+            const bool isLoud = loud.load();
+            if (isLoud && loudSentMs.load() < 0) {
+                loudSentMs.store(m_clock.elapsed());
+            }
+            GstSample* block = makeBlock(isLoud ? 0.5F : 0.0F);
+            m_factory.audioHub().publish(input, block);
+            gst_sample_unref(block);
+            next += std::chrono::milliseconds(10);
+            std::this_thread::sleep_until(next);
+        }
+    });
+    QTest::qWait(500);
+    loud.store(true);
+    const bool arrived = QTest::qWaitFor([&]() { return m_firstLoudMs.load() >= 0; }, kTimeoutMs);
+    running.store(false);
+    feeder.join();
+    ASSERT_TRUE(arrived);
+    const qint64 latency = m_firstLoudMs.load() - loudSentMs.load();
+    std::cout << "[audio] input-to-master latency " << latency << " ms\n";
+    EXPECT_GE(latency, 0);
+    // Mixer latency (40 ms) plus one block and scheduling.
+    EXPECT_LT(latency, 120) << "audio latency " << latency << " ms";
+}
+
+// Adding or removing an input with sound while the program runs: its channel joins or
+// leaves the running mix. The master goes on without a pause or a new start of its time
+// stamps, and the tone stays audible.
+TEST_F(AudioEngineTest, ChannelsJoinAndLeaveWithoutInterruptingTheMix)
+{
+    const QUuid tone = addTone();
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+    QTest::qWait(300);
+    m_masterMaxGapMs.store(0);
+
+    MixState state = stateFor(tone);
+    std::vector<QUuid> others;
+    for (int i = 0; i < 4; ++i) {
+        ChannelMix other;
+        other.id = QUuid::createUuid();
+        others.push_back(other.id);
+        state.channels.push_back(other);
+        m_engine->setState(state);
+        QTest::qWait(150);
+        EXPECT_GT(loudest(m_engine->levels().master), kAudible) << "after adding channel " << i;
+    }
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->levels().channels.contains(others.back()); }, kTimeoutMs));
+    while (state.channels.size() > 1) {
+        state.channels.pop_back();
+        m_engine->setState(state);
+        QTest::qWait(150);
+        EXPECT_GT(loudest(m_engine->levels().master), kAudible) << "after removing a channel";
+    }
+    QTest::qWait(300);
+    std::cout << "[audio] longest pause of the master while channels changed: "
+              << m_masterMaxGapMs.load() << " ms\n";
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
+    EXPECT_LT(m_masterMaxGapMs.load(), 100);
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+    EXPECT_TRUE(m_engine->monitorActive());
+    EXPECT_EQ(m_engine->levels().channels.size(), 1);
+}
+
+TEST_F(AudioEngineTest, ChangingChannelSetRebuildsAndKeepsRunning)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+
+    MixState both = stateFor(tone);
+    ChannelMix other;
+    other.id = QUuid::createUuid();
+    both.channels.push_back(other);
+    m_engine->setState(both);
+    EXPECT_TRUE(waitForMaster(kAudible));
+    EXPECT_TRUE(m_engine->levels().channels.contains(other.id));
+
+    m_engine->start(44100); // sample rate change
+    EXPECT_TRUE(waitForMaster(kAudible));
+}
+
+TEST_F(AudioEngineTest, ChannelRoutedToBusAIsHeardThereAndNotOnMaster)
+{
+    const QUuid tone = addTone();
+    ChannelMix channel;
+    channel.routes = {false, true, false};
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone, channel));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return loudest(m_engine->levels().busA) > kAudible; },
+                                kTimeoutMs));
+    EXPECT_TRUE(masterStaysBelow(kSilent, 500));
+    EXPECT_LT(loudest(m_engine->levels().busB), kSilent);
+    EXPECT_GT(m_busABlocks.load(), 0) << "Bus A is published to the audio hub";
+
+    // Bus fader and mute.
+    MixState muted = stateFor(tone, channel);
+    muted.busGains[1] = 0.0;
+    m_engine->setState(muted);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return loudest(m_engine->levels().busA) < kSilent; },
+                                kTimeoutMs));
+}
+
+TEST_F(AudioEngineTest, PanToTheLeftSilencesTheRightSide)
+{
+    const QUuid tone = addTone();
+    ChannelMix channel;
+    channel.processing.pan = -1.0;
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone, channel));
+    ASSERT_TRUE(waitForMaster(kAudible));
+    QTest::qWait(300);
+    const audio::Level level = m_engine->levels().master;
+    EXPECT_GT(level.peak[0], kAudible);
+    EXPECT_LT(level.peak[1], kSilent) << "right side " << level.peak[1] << " dB";
+}
+
+TEST_F(AudioEngineTest, ChannelDelayPostponesItsAudio)
+{
+    const QUuid input = QUuid::createUuid();
+    ChannelMix channel;
+    channel.delayMs = 300;
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(input, channel));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
+                                kTimeoutMs));
+    const qint64 latency = loudLatencyMs(input);
+    std::cout << "[audio] latency with 300 ms delay " << latency << " ms\n";
+    EXPECT_GE(latency, 290);
+    EXPECT_LT(latency, 300 + 150);
+}
+
+TEST_F(AudioEngineTest, LimiterKeepsTheBusBelowTheCeiling)
+{
+    const QUuid input = QUuid::createUuid();
+    ChannelMix channel;
+    channel.gain = 3.0; // 0.5 × 3 = 1.5: +3.5 dBFS without the limiter
+    MixState state = stateFor(input, channel);
+    state.limiters[0] = true;
+    m_engine->start(kSampleRate);
+    m_engine->setState(state);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
+                                kTimeoutMs));
+    ASSERT_GE(loudLatencyMs(input), 0);
+    const float ceiling = static_cast<float>(std::pow(10.0, application::kLimiterCeilingDb / 20.0));
+    EXPECT_LE(m_masterMaxPeak.load(), ceiling + 1e-4F) << "peak " << m_masterMaxPeak.load();
+    EXPECT_GT(m_masterMaxPeak.load(), 0.8F);
+}
+
+// The master's loudness meter: a 1 kHz sine in both channels reads its peak level in LUFS
+// (EBU Tech 3341); the integrated value survives a rebuild and starts again on reset.
+TEST_F(AudioEngineTest, MasterLoudnessOfTheTone)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    EXPECT_EQ(m_engine->masterLoudness(), audio::Loudness{});
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible)) << "master level " << loudest(m_engine->levels().master);
+    QTest::qWait(3500); // a full short-term window of the tone
+
+    const double peakDb = loudest(m_engine->levels().master);
+    const audio::Loudness loudness = m_engine->masterLoudness();
+    std::cout << "tone: peak " << peakDb << " dBFS, momentary " << loudness.momentary << ", short-term "
+              << loudness.shortTerm << ", integrated " << loudness.integrated << " LUFS" << std::endl;
+    EXPECT_NEAR(loudness.momentary, peakDb, 1.0);
+    EXPECT_NEAR(loudness.shortTerm, peakDb, 1.0);
+    EXPECT_NEAR(loudness.integrated, peakDb, 1.5);
+
+    // A second channel rebuilds the pipeline; the integrated value goes on.
+    MixState two = stateFor(tone);
+    two.channels.push_back(ChannelMix{QUuid::createUuid()});
+    m_engine->setState(two);
+    QTest::qWait(500);
+    EXPECT_TRUE(std::isfinite(m_engine->masterLoudness().integrated));
+
+    m_engine->resetLoudness();
+    EXPECT_FALSE(std::isfinite(m_engine->masterLoudness().integrated));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return std::isfinite(m_engine->masterLoudness().integrated); },
+                                kTimeoutMs));
+}

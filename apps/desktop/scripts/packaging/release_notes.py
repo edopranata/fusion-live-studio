@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Writes the notes of a GitHub release: the version's section of docs/CHANGELOG.md, and
+where the sources of the third-party parts in the macOS package are (the GPL and LGPL ask
+for it). Versions come from the Homebrew formulas installed on the build machine, the
+ones the package was made from.
+
+Usage: release_notes.py <version>      e.g. release_notes.py 0.1.0 (or the tag desktop-v0.1.0)
+Only the Python standard library and Homebrew's command line are used.
+"""
+
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parents[4]  # apps/desktop/scripts/packaging/ -> root
+# Formulas whose code is inside the package and whose license asks for the source.
+FORMULAS = ["qt", "gstreamer", "glib", "glib-networking", "gnutls", "x264", "ffmpeg", "srt"]
+
+
+def changelog_section(version):
+    text = (REPO / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")
+    match = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+    if not match:
+        raise SystemExit(f"error: docs/CHANGELOG.md has no section '## [{version}]'; "
+                         "rename [Unreleased] to the version before tagging (docs/RELEASING.md)")
+    return match.group(1).strip()
+
+
+def source_url(formula, installed):
+    url = formula["urls"]["stable"]["url"]
+    # The formula may have moved on since the package was built: point at the installed one.
+    latest = formula["versions"]["stable"]
+    version = re.sub(r"_\d+$", "", installed)  # Homebrew's own revision suffix
+    if version != latest:
+        url = url.replace(latest, version)
+    if formula["name"] == "qt":  # Homebrew points at a checksum file in the source folder
+        url = url.rsplit("/", 2)[0] + "/"
+    return url
+
+
+def sources():
+    out = subprocess.run(["brew", "info", "--json=v2", *FORMULAS], check=True,
+                         capture_output=True, text=True).stdout
+    rows = []
+    for formula in json.loads(out)["formulae"]:
+        installed = formula.get("installed") or []
+        if not installed:
+            continue
+        version = installed[0]["version"]
+        license_ = formula.get("license") or "see the project"
+        rows.append(f"| {formula['name']} | {version} | {license_} | {source_url(formula, version)} |")
+    return rows
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    version = sys.argv[1].removeprefix("desktop-").removeprefix("v")
+    print(changelog_section(version))
+    print()
+    print("## Sources of the third-party parts in the macOS package")
+    print()
+    print("Fusion Live Studio is GPL-3.0-or-later; its source is attached to this release. "
+          "The package also contains the following, built by Homebrew; their sources:")
+    print()
+    print("| Component | Version | License | Source |")
+    print("|---|---|---|---|")
+    for row in sources():
+        print(row)
+    print()
+    print("All third-party software and licenses: THIRD_PARTY.md in the repository.")
+
+
+if __name__ == "__main__":
+    main()

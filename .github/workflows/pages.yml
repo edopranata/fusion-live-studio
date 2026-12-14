@@ -1,0 +1,52 @@
+name: Website
+
+# Builds website/ (Vue 3 + Vite) and publishes it on GitHub Pages. GitHub's free plan
+# serves Pages only from public repositories: in a private one the job is skipped.
+on:
+  push:
+    branches: [main]
+    paths: ['website/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Build
+        run: npm ci && npm run build
+        env:
+          # Links to this repository (releases, docs, license) without writing its name in the code.
+          VITE_REPO_URL: https://github.com/${{ github.repository }}
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

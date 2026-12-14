@@ -1,0 +1,9 @@
+{
+  "cmake.sourceDirectory": "${workspaceFolder}/apps/desktop",
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": true,
+  "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/apps/desktop/build/debug", "--header-insertion=never"],
+  "C_Cpp.intelliSenseEngine": "disabled",
+  "files.associations": { "*.qml": "qml" },
+  "editor.formatOnSave": false
+}

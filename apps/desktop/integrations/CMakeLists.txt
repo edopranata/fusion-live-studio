@@ -1,0 +1,13 @@
+# Media and device integrations. Other directories are reserved for later milestones.
+add_subdirectory(gstreamer)
+add_subdirectory(keychain)
+add_subdirectory(power)
+add_subdirectory(ptz)
+add_subdirectory(capture)
+if(FUSION_HAS_WEBENGINE)
+    add_subdirectory(browser)
+endif()
+if(FUSION_HAS_PDF)
+    add_subdirectory(document)
+endif()
+set(FUSION_HAS_KEYCHAIN ${FUSION_HAS_KEYCHAIN} PARENT_SCOPE)

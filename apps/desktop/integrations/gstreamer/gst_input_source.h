@@ -1,0 +1,204 @@
+#pragma once
+
+#include "application/input_definition.h"
+#include "application/project.h"
+#include "core/result.h"
+#include "gstreamer/device_monitor.h"
+#include "gstreamer/page_renderer.h"
+#include "gstreamer/window_capture.h"
+#include "inputs/input_source.h"
+
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QTimer>
+
+#include <functional>
+#include <memory>
+#include <optional>
+
+typedef struct _GstElement GstElement;
+typedef struct _GstMessage GstMessage;
+
+namespace fusion::core {
+class SecretStore;
+class SerialExecutor;
+}
+
+namespace fusion::media {
+
+class SampleHub;
+
+// InputSource backed by a GStreamer pipeline ending in an appsink.
+//
+// Threads:
+// - UI thread: this object, status, frame delivery to sinks.
+// - Pipeline executor (serial): all state changes and seeks, so they never block the UI
+//   and never overtake each other.
+// - GStreamer streaming threads: frame conversion (copy into QVideoFrame) and bus
+//   messages, forwarded to the UI thread. Only the newest pending frame is kept, so a
+//   slow UI drops frames instead of queueing them. Raw samples are also published to the
+//   SampleHub (if any) on the streaming thread, for the program output and scenes.
+// - Inputs with audio (application::hasAudio) also end in an audio appsink that publishes
+//   interleaved F32 stereo samples to the audio SampleHub, for the audio engine. Audio
+//   never passes the UI thread.
+// - The replay input is a clip too: it plays part of a replay clip file (ReplayClip) at a
+//   speed; below normal speed its audio is not published.
+// - Video files are clips with a transport: they start paused on their first frame
+//   (published like any frame, so Preview, Program and scenes show it) and play, pause
+//   and seek on the pipeline executor. Without loop a clip stops on its last frame.
+// - A camera can have the sound of an audio input (a capture device or a camera with a
+//   microphone: settings audio_device_id / audio_device_name), opened in its pipeline.
+// - NDI inputs receive a named source on the network (ndisrc); while the source is not
+//   found or stops sending, the input is Disconnected and tries again every few seconds.
+// - IP cameras play an RTSP URL (uridecodebin). The password is read from the credential
+//   store (inputPasswordAccount) before each start and handed to rtspsrc; it is never
+//   logged. An unreachable camera is Disconnected and tried again like an NDI source.
+// - Browser inputs render a web page with a PageRenderer (UI thread) and push its frames
+//   into an appsrc. A transparent page keeps its alpha (BGRA), so scenes can blend it as an
+//   overlay; otherwise frames are converted like any input. While the page cannot be
+//   loaded the input is Disconnected; the renderer tries again by itself.
+// - Document inputs use the same way for the page of a PDF; frames have the shape of the page,
+//   and another page (setting `page`) is drawn without a restart.
+class GstInputSource : public inputs::InputSource {
+    Q_OBJECT
+
+public:
+    GstInputSource(application::InputDefinition definition, application::VideoFormat format,
+                   DeviceMonitor* deviceMonitor, core::SerialExecutor& executor,
+                   SampleHub* sampleHub = nullptr, SampleHub* audioHub = nullptr,
+                   QObject* parent = nullptr);
+    ~GstInputSource() override;
+
+    void start() override;
+    void stop() override;
+    void stopBlocking() override;
+
+    [[nodiscard]] bool hasPlayback() const override;
+    void play() override;
+    void pause() override;
+    void seek(qint64 positionMs) override;
+    bool updateDefinition(const application::InputDefinition& definition) override;
+    void loadReplay(const inputs::ReplayClip& clip) override;
+    void setPlaybackRate(double rate) override;
+
+    // Credential store for IP camera passwords; without one the camera is opened without
+    // a password. Not owned; must outlive this source.
+    void setSecretStore(core::SecretStore* secrets) { m_secrets = secrets; }
+    void setPageRendererFactory(PageRendererFactory factory) { m_pageRenderers = std::move(factory); }
+    // Captures the windows of window inputs; not owned, must outlive this source.
+    void setWindowCaptureSystem(WindowCaptureSystem* system) { m_windowSystem = system; }
+    // Audio inputs, for the sound of a camera (setting audio_device_id); not owned.
+    void setAudioMonitor(DeviceMonitor* monitor) { m_audioMonitor = monitor; }
+    void reload() override;
+    void interact(QEvent& event) override;
+    void pageCommand(PageCommand command) override;
+    void textCommand(TextCommand command) override;
+
+    // Implementation details shared with the GStreamer callbacks (C functions).
+    // handleFrame / handleBusMessage run on this object's thread.
+    struct Bridge;
+    // Told by the page while starting; stays when the input runs.
+    [[nodiscard]] QString pageProblem() const;
+    void handleFrame(const QVideoFrame& frame);
+    void handleBusMessage(GstMessage* message);
+
+protected:
+    void applyFrozen(bool frozen) override;
+
+private:
+    struct Pipeline {
+        GstElement* pipeline = nullptr;  // floating reference, sunk by start()
+        GstElement* appSink = nullptr;   // video; borrowed (owned by pipeline), null for audio-only
+        GstElement* audioSink = nullptr; // audio; borrowed, null without audio
+        GstElement* pageSrc = nullptr;   // browser, window: appsrc for the frames; borrowed
+        GstElement* soundSrc = nullptr;  // window or web page with sound: appsrc for the sound; borrowed
+    };
+
+    // Adds an appsrc for sound the application pushes (soundSrc) and its audio tail.
+    [[nodiscard]] bool addSoundSource(Pipeline& built);
+
+    [[nodiscard]] core::Result<Pipeline> buildPipeline();
+    [[nodiscard]] core::Result<Pipeline> buildTestPattern();
+    [[nodiscard]] core::Result<Pipeline> buildCamera();
+    // The camera's sound (setting audio_device_id) added to its pipeline: the audio appsink,
+    // or null without sound.
+    [[nodiscard]] GstElement* addCameraSound(GstBin* bin);
+    [[nodiscard]] core::Result<Pipeline> buildVideoFile(const QString& path);
+    [[nodiscard]] core::Result<Pipeline> buildImage();
+    [[nodiscard]] core::Result<Pipeline> buildAudioDevice();
+    [[nodiscard]] core::Result<Pipeline> buildNdi();
+    [[nodiscard]] core::Result<Pipeline> buildIpCamera();
+    [[nodiscard]] core::Result<Pipeline> buildBrowser();
+    [[nodiscard]] core::Result<Pipeline> buildWindow();
+    void startWindowCapture();
+    void startPageRenderer();
+    void pushPageFrame(const QImage& frame);
+    void pushOpaquePage(const QImage& frame);
+    [[nodiscard]] bool retriesWhenUnavailable() const;
+
+    void teardown(bool blocking);
+    void postState(int state);
+    void updatePosition();
+    void checkCameraPicture();
+    // Remembers that the chosen mode's size gives at most maxFps (frames per second).
+    void markCaptureModeSlow(double maxFps);
+    void onDeviceAdded(const MediaDevice& device);
+    void onDeviceRemoved(const MediaDevice& device);
+    [[nodiscard]] bool matchesDevice(const MediaDevice& device) const;
+    [[nodiscard]] bool usesDevice() const;
+
+    application::InputDefinition m_definition;
+    application::VideoFormat m_format;
+    QPointer<DeviceMonitor> m_deviceMonitor; // cameras or audio inputs, by input type
+    QPointer<DeviceMonitor> m_audioMonitor;  // camera inputs: the sound of the camera
+    bool m_deviceBusy = false;               // camera open in another application (retried)
+    core::SerialExecutor& m_executor;
+    SampleHub* m_sampleHub = nullptr;
+    SampleHub* m_audioHub = nullptr;
+    GstElement* m_pipeline = nullptr;
+    std::shared_ptr<Bridge> m_bridge;
+    std::optional<MediaDevice> m_device;
+    bool m_wantRunning = false;
+    QTimer m_positionTimer; // while a clip plays
+    QTimer m_retryTimer;    // NDI, IP camera: tries again while the source is not reachable
+    // Cameras: starts the camera again when its picture stops (an HDMI capture device that
+    // loses the signal freezes) or never comes.
+    QTimer m_stallTimer;
+    QElapsedTimer m_sinceFrame; // since the last frame, or since the start
+    bool m_framesSeen = false;  // a frame came since the start
+    int m_stallRestarts = 0;    // restarts in a row without a frame (longer waits)
+    int m_captureChoice = 0;    // cameras: which of the capture modes (0 = best; see cameraCapsChoices)
+    bool m_lastCaptureChoice = true;
+    double m_captureFps = 0.0;  // frame rate of the chosen mode, 0 if open
+    QString m_captureSize;      // size of the chosen mode, "1920x1080"
+    int m_errorRetries = 0;     // cameras, audio devices: tries after an error, until a picture
+    bool m_modeProven = false;  // the camera ran at its mode's rate for a whole check window
+    bool m_slowWarned = false;  // logged that a proven mode slowed down
+    QElapsedTimer m_rateWindow; // frame rate check
+    quint64 m_rateWindowSamples = 0;
+    core::SecretStore* m_secrets = nullptr;
+    WindowCaptureSystem* m_windowSystem = nullptr;
+    std::unique_ptr<WindowCapturer> m_windowCapturer; // window input, while running
+    GstElement* m_soundSrc = nullptr;                 // window input: owned reference
+    struct WindowFeed;
+    std::shared_ptr<WindowFeed> m_windowFeed; // window input: shared with the capture thread
+    QTimer m_windowRepeatTimer;               // repeats the picture of a still window
+    PageRendererFactory m_pageRenderers;
+    std::unique_ptr<PageRenderer> m_pageRenderer; // browser input, while running
+    GstElement* m_pageSrc = nullptr;              // browser input: appsrc (owned reference)
+    // Fixed while the page renderer runs; pushPageFrame uses them on its thread.
+    QSize m_pageSize; // empty: frames of any size (documents)
+    bool m_pageOpaque = false;
+    QSize m_pageFrameSize; // only used by pushPageFrame: size of the caps of m_pageSrc
+    bool m_readingPassword = false; // IP camera: waiting for the credential store
+    bool m_passwordReady = false;   // IP camera: m_password holds the stored password
+    QString m_password;             // IP camera; never logged
+    bool m_seekBeforePlay = false; // the clip ended: play() starts from the beginning
+    std::optional<inputs::ReplayClip> m_replay; // replay input: the loaded clip
+
+    // Seeks a clip to a position of its transport (replay: relative to the clip start,
+    // with the clip's speed and end). Runs on the pipeline executor.
+    [[nodiscard]] std::function<void(GstElement*)> seekTask(qint64 positionMs) const;
+};
+
+} // namespace fusion::media

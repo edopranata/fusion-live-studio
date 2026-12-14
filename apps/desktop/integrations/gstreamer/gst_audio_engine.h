@@ -1,0 +1,103 @@
+#pragma once
+
+#include "audio/audio_engine.h"
+#include "core/serial_executor.h"
+#include "gstreamer/sample_hub.h"
+
+#include <QPointer>
+#include <QString>
+
+#include <memory>
+#include <mutex>
+
+typedef struct _GstElement GstElement;
+typedef struct _GstMessage GstMessage;
+
+namespace fusion::media {
+
+class DeviceMonitor;
+
+// Audio engine on GStreamer audiomixers: one per bus (Master, Bus A, Bus B) and one for
+// the monitor:
+//
+//   audiotestsrc (silence, live) ─────────────────────────────────────────────┐ (each bus)
+//   appsrc (channel) ─ audioconvert ─ audioresample ─ caps* ─ level ─ tee ─┬─ queue ─┤ bus audiomixer
+//                                                                          │  ─ caps ─ volume*
+//                                                                          │  ─ level ─ appsink → hub
+//                                      (only while monitoring is on)       └─ queue ─ monitor audiomixer
+//                                                                          ─ volume ─ convert ─ sink
+//   * pad probes: channel processing (gate, EQ, compressor, pan; audio/channel_dsp.h)
+//     on the channel caps, the bus limiter on the bus volume.
+//
+// Input audio arrives from the audio SampleHub on the inputs' streaming threads and is
+// timestamped on arrival (continuous per channel while it stays within a tolerance), like
+// the program output does with video; a channel delay is added to those timestamps. Channel
+// gain, mute, AFV, routing and solo are the mixer pads' "volume", recomputed for every
+// output block in the master mixer's samples-selected callback, so AFV fades follow the
+// transition timing without the UI thread. A channel not routed to a bus is silent there.
+// Channel meters are measured after processing, before the pad volume, and reported
+// post-fader (pre-AFV); delay is not in the meters.
+//
+// Each bus mix is published to the audio hub under application::audioBusHubId() (the
+// master under masterBusId(), the same id) for the encoders. The monitor hears one bus
+// (MonitorSettings::source) or the solo channels, before the bus limiter. Changing the
+// channel set, the sample rate or the monitor device rebuilds the pipeline. Pad volumes
+// are limited to 10 (+20 dB) by audiomixer.
+class GstAudioEngine final : public audio::AudioEngine {
+    Q_OBJECT
+
+public:
+    // outputMonitor resolves monitor device ids; monitorSinkFactory, if set, replaces the
+    // device sink by that element (tests use "fakesink").
+    explicit GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor = nullptr,
+                            QString monitorSinkFactory = {}, QObject* parent = nullptr);
+    ~GstAudioEngine() override;
+
+    // Id under which the master mix is published to the audio hub.
+    [[nodiscard]] static QUuid masterBusId();
+
+    void start(int sampleRate) override;
+    void stop() override;
+    void stopBlocking() override;
+    void setState(const audio::MixState& state) override;
+    void setMonitor(const audio::MonitorSettings& monitor) override;
+    [[nodiscard]] audio::AudioLevels levels() const override;
+    [[nodiscard]] audio::Loudness masterLoudness() const override;
+    void resetLoudness() override;
+
+    // True while the monitor branch is part of the pipeline.
+    [[nodiscard]] bool monitorActive() const;
+
+    // Implementation details shared with the GStreamer callbacks (C functions).
+    struct Shared;
+    // Loudness meter of the master: outlives pipeline rebuilds, so the integrated value
+    // covers the whole show. Fed on the master appsink's streaming thread.
+    struct MasterLoudness {
+        std::mutex mutex;
+        std::unique_ptr<audio::LoudnessMeter> meter; // guarded by mutex
+    };
+    void handleBusMessage(GstMessage* message);
+
+private:
+    void rebuild();
+    void teardown(bool blocking);
+    [[nodiscard]] GstElement* makeMonitorSink() const;
+
+    SampleHub& m_audioHub;
+    QPointer<DeviceMonitor> m_outputMonitor;
+    QString m_monitorSinkFactory;
+    SampleHub::ConsumerId m_consumerId = 0;
+    core::SerialExecutor m_executor{"fusion-audio"};
+    int m_sampleRate = 0;
+    audio::MixState m_state;
+    audio::MonitorSettings m_monitor;
+    bool m_monitorFailed = false; // monitor device failed: run without it until it changes
+    GstElement* m_pipeline = nullptr;
+
+    // Read by the SampleHub consumer on input streaming threads.
+    mutable std::mutex m_sharedMutex;
+    std::shared_ptr<Shared> m_shared;
+    std::shared_ptr<MasterLoudness> m_loudness = std::make_shared<MasterLoudness>();
+};
+
+} // namespace fusion::media

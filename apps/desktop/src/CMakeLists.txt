@@ -1,0 +1,15 @@
+# Implemented modules. Other directories under src/ are reserved for later milestones
+# (see docs/DEVELOPMENT_ROADMAP.md) and are added here when they gain sources.
+add_subdirectory(core)
+add_subdirectory(storage)
+add_subdirectory(application)
+add_subdirectory(inputs)
+add_subdirectory(switcher)
+add_subdirectory(scenes)
+add_subdirectory(audio)
+add_subdirectory(playback)
+add_subdirectory(output)
+add_subdirectory(streaming)
+add_subdirectory(recording)
+add_subdirectory(replay)
+add_subdirectory(ptz)

@@ -1,0 +1,182 @@
+#pragma once
+
+#include "application/audio_settings.h"
+#include "core/result.h"
+
+#include <QJsonObject>
+#include <QSize>
+#include <QString>
+#include <QStringList>
+#include <QUuid>
+
+#include <optional>
+#include <utility>
+
+namespace fusion::application {
+
+// Kinds of input sources. Stored by name (see inputTypeName), never by number.
+enum class InputType {
+    TestPattern,
+    Camera,
+    VideoFile,
+    Image,
+    AudioDevice, // microphone or audio interface (no video)
+    Replay,      // instant replay: plays clips cut from the rolling program buffer
+    Ndi,         // NDI source on the network (video and audio)
+    IpCamera,    // network camera over RTSP (video and audio)
+    Browser,     // web page (URL or local HTML file) rendered by Qt WebEngine (video)
+    Text,        // ticker, news box, timer… (see text_input.h), rendered like a browser input
+    Window,      // window of another application, captured also while covered (video and audio)
+    Document,    // PDF: one page is the picture, chosen by the operator (video)
+};
+
+[[nodiscard]] QString inputTypeName(InputType type);
+[[nodiscard]] std::optional<InputType> inputTypeFromName(const QString& name);
+
+// Keys used in InputDefinition::settings.
+namespace input_settings {
+inline constexpr auto kDeviceId = "device_id";     // Camera, AudioDevice: stable platform device id
+inline constexpr auto kDeviceName = "device_name"; // Camera, AudioDevice: display name (fallback match)
+inline constexpr auto kAudioDeviceId = "audio_device_id";     // Camera: sound from this audio input (id); none when empty
+inline constexpr auto kAudioDeviceName = "audio_device_name"; // Camera: display name of that audio input (fallback match)
+inline constexpr auto kFilePath = "file_path";     // VideoFile, Image, Document
+inline constexpr auto kLoop = "loop";              // VideoFile: bool, default true
+inline constexpr auto kAutoPlay = "auto_play";     // VideoFile: bool, default true; play when on air
+inline constexpr auto kAutoPause = "auto_pause";   // VideoFile: bool, default true; pause and rewind off air
+inline constexpr auto kPattern = "pattern";        // TestPattern: GStreamer pattern nick
+inline constexpr auto kNdiName = "ndi_name";       // Ndi: source name, "MACHINE (Source)"
+inline constexpr auto kUrl = "url";                // IpCamera: rtsp:// or rtsps:// URL without credentials;
+                                                   // Browser: http://, https:// or file:// URL
+inline constexpr auto kPicture = "picture"; // inputs with video: object, see picture_placement.h
+inline constexpr auto kLayerPosition = "layer_position"; // inputs with video: see LayerPosition
+inline constexpr auto kPageWidth = "page_width";   // Browser: page width in pixels, 0 = project width
+inline constexpr auto kPageHeight = "page_height"; // Browser: page height in pixels, 0 = project height
+inline constexpr auto kPageFps = "page_fps";       // Browser, Text: frames per second, default 30
+inline constexpr auto kTransparent = "transparent"; // Browser: bool, clear the page background (overlays), default false
+inline constexpr auto kCustomCss = "custom_css";   // Browser: CSS added to the page
+inline constexpr auto kPageAudio = "page_audio";   // Browser: bool, the page's sound as a mixer channel, default false
+inline constexpr auto kUsername = "username";      // IpCamera: user name (password in the credential store)
+inline constexpr auto kWindowApp = "window_app";     // Window: bundle id of the application
+inline constexpr auto kWindowTitle = "window_title"; // Window: title when it was chosen
+inline constexpr auto kWindowAudio = "window_audio"; // Window: bool, the application's sound, default true
+inline constexpr auto kPage = "page";              // Document: page shown, from 1
+inline constexpr auto kTone = "tone";              // TestPattern: bool, 1 kHz test tone, default false
+inline constexpr auto kIsoRecord = "iso_record";   // Camera, VideoFile, TestPattern: bool, default false
+inline constexpr auto kBufferSeconds = "buffer_seconds"; // Replay: length of the rolling buffer
+inline constexpr auto kReplaySeconds = "replay_seconds"; // Replay: length of an instant replay
+inline constexpr auto kMini = "mini"; // any input: bool, shown small in the Inputs panel (done), default false
+} // namespace input_settings
+
+// Persistent description of an input source. Runtime state (status, frames) lives in
+// the inputs module, not here.
+struct InputDefinition {
+    QUuid id;
+    QString name;
+    InputType type = InputType::TestPattern;
+    QJsonObject settings;
+    bool enabled = true;
+    // Mixer channel; only used when the input has audio (see hasAudio).
+    ChannelAudio audio;
+
+    bool operator==(const InputDefinition&) const = default;
+};
+
+// True if the input produces audio: video files (if the file has a sound track), audio
+// devices, and test patterns with the test tone on.
+[[nodiscard]] bool hasAudio(const InputDefinition& input);
+// Whether the input produces video: it can be switched to Preview/Program and used as a
+// scene layer. Audio inputs (microphones) cannot.
+[[nodiscard]] bool hasVideo(const InputDefinition& input);
+// Whether the input is a clip with a transport (play, pause, seek): video files and the
+// replay input. Cameras, test patterns, images and audio inputs are always live.
+[[nodiscard]] bool hasPlayback(const InputDefinition& input);
+// Playback options of a clip (settings with defaults).
+[[nodiscard]] bool loops(const InputDefinition& input);
+[[nodiscard]] bool autoPlays(const InputDefinition& input);
+[[nodiscard]] bool autoPauses(const InputDefinition& input);
+// Whether the input can be recorded to its own file (ISO recording): live video sources
+// and clips, not images or the replay input.
+[[nodiscard]] bool canRecordIso(const InputDefinition& input);
+[[nodiscard]] bool recordsIso(const InputDefinition& input);
+
+// Replay input options (settings with defaults, clamped to the limits).
+inline constexpr int kDefaultReplayBufferSeconds = 60;
+inline constexpr int kMinReplayBufferSeconds = 10;
+inline constexpr int kMaxReplayBufferSeconds = 600;
+inline constexpr int kDefaultReplaySeconds = 8;
+inline constexpr int kMinReplaySeconds = 2;
+inline constexpr int kMaxReplaySeconds = 60;
+[[nodiscard]] int replayBufferSeconds(const InputDefinition& input);
+[[nodiscard]] int replaySeconds(const InputDefinition& input);
+
+inline constexpr int kMaxInputNameLength = 100;
+
+[[nodiscard]] core::Result<void> validateInputDefinition(const InputDefinition& input);
+
+// Sound-only media file (MP3, WAV, AAC/M4A, FLAC, Ogg, Opus, AIFF), by its extension. Such
+// files are played by a clip input (InputType::VideoFile) with a picture made from the sound.
+[[nodiscard]] bool isAudioFile(const QString& path);
+
+// Extensions (lower case, without the dot) of the files that can be added as inputs. The
+// file dialogs offer them; dropped files are told apart by them.
+[[nodiscard]] const QStringList& videoFileExtensions();
+[[nodiscard]] const QStringList& audioFileExtensions();
+[[nodiscard]] const QStringList& imageFileExtensions();
+[[nodiscard]] const QStringList& documentFileExtensions();
+// A presentation (PPTX), which is converted to a PDF before it is shown.
+[[nodiscard]] bool isPresentationFile(const QString& path);
+// The kind of input that plays or shows the file, by its extension; none if unsupported.
+[[nodiscard]] std::optional<InputType> inputTypeForFile(const QString& path);
+
+// Document input: the page shown, from 1 (the document may have fewer pages).
+[[nodiscard]] int documentPage(const InputDefinition& input);
+// Text that names a page of a file in an image address (image://document/<key>), and back.
+// The page is 0 if the key is not valid.
+[[nodiscard]] QString documentPageKey(const QString& path, int page);
+[[nodiscard]] std::pair<QString, int> documentPageFromKey(const QString& key);
+
+// Creates a definition with a fresh id. Audio devices and sound-only files (music for a
+// backsound) default to always on (AFV off); everything else follows video.
+[[nodiscard]] InputDefinition makeInputDefinition(InputType type, const QString& name,
+                                                  const QJsonObject& settings = {});
+
+// Where an input appears when it is on a Program layer (see switcher::ProgramState).
+enum class LayerPosition {
+    Auto, // as on Preview: where the input's picture placement puts it
+    Full, // the others keep the crop only
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+};
+[[nodiscard]] QString layerPositionName(LayerPosition position);
+[[nodiscard]] std::optional<LayerPosition> layerPositionFromName(const QString& name);
+[[nodiscard]] LayerPosition layerPosition(const InputDefinition& input);
+
+// Browser input options (settings with defaults, clamped to the limits).
+inline constexpr int kDefaultPageFps = 30;
+inline constexpr int kMaxPageFps = 60;
+inline constexpr int kMinPageSize = 16;
+inline constexpr int kMaxPageWidth = 3840;
+inline constexpr int kMaxPageHeight = 2160;
+inline constexpr int kMaxCustomCssLength = 20000;
+struct VideoFormat;
+// Page size: the input's size, or the project format's where it is 0.
+[[nodiscard]] QSize browserPageSize(const InputDefinition& input, const VideoFormat& format);
+[[nodiscard]] int browserFps(const InputDefinition& input);
+// Whether the input's frames carry per-pixel alpha (a transparent browser page), so
+// scenes blend it with transparency.
+[[nodiscard]] bool hasAlpha(const InputDefinition& input);
+// Browser URL for logs: scheme and host only (overlay URLs often carry access tokens).
+[[nodiscard]] QString browserUrlForLog(const QString& url);
+
+// Whether a window with this title is the one chosen earlier. Titles change from meeting to
+// meeting: "Meeting join | Monday" also finds "Meeting join | Tuesday" (the part before the
+// first " | "). Nothing looser: another window of the same application, a chat for example,
+// must never go on air by accident.
+[[nodiscard]] bool matchesWindowTitle(const QString& chosen, const QString& title);
+
+// Credential store account of an IP camera input's password.
+[[nodiscard]] QString inputPasswordAccount(const QUuid& inputId);
+
+} // namespace fusion::application

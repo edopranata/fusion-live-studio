@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<!-- Template of every text input (Milestone 7h). The application calls fusionApply with
+     application::textSettings and fusionCommand with start, pause, reset, show, hide.
+     Text only goes in through textContent, so it can never become markup or script.
+     document.title tells the application when the picture changes ("live" while it
+     moves all the time, else a counter), so a still text is not grabbed 30 times a second,
+     and where the box is: "still 12 x y width height", fractions of the page. -->
+<html><head><meta charset="utf-8"><style>
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent;
+             font-family: "Helvetica Neue", "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif; }
+#stage { position: absolute; inset: 0; display: flex; box-sizing: border-box; }
+#box { position: relative; overflow: hidden; max-width: 100%; flex: none; }
+#box.animated { transition: opacity .5s ease, transform .5s ease; }
+#back { position: absolute; inset: 0; }
+#color, #image, #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#content { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; }
+.digits { font-variant-numeric: tabular-nums; white-space: pre; }
+#track { position: relative; white-space: pre; width: max-content; will-change: transform; }
+</style></head><body>
+<div id="stage"><div id="box"><div id="back"><div id="color"></div><img id="image" alt=""><video id="video" muted loop autoplay></video></div>
+<div id="content"><div id="one"></div><div id="two"></div></div><div id="track"></div></div></div>
+<script>
+"use strict";
+var laidOut = {}, laying = false;
+var S = null, shown = true, revision = 0, problem = "";
+var elapsed = 0, startedAt = null;       // timer and countdown from a duration
+var offset = 0, unit = 0, lastFrame = 0; // ticker
+var $ = function (id) { return document.getElementById(id); };
+var px = function (v) { return v * innerHeight / 1080 + "px"; };
+
+function moving() { return S && shown && ((S.kind === "ticker" && unit > 0) || S.background === "video"); }
+function changed() { document.title = (problem ? "problem " : moving() ? "live " : "still ") + (++revision) + " " + boxArea(); }
+function setText(element, text) { if (element.textContent !== text) { element.textContent = text; changed(); } }
+function boxArea() { // without the movement of Show / Hide
+    var box = $("box");
+    return [box.offsetLeft / innerWidth, box.offsetTop / innerHeight, box.offsetWidth / innerWidth, box.offsetHeight / innerHeight]
+        .map(function (v) { return (v || 0).toFixed(4); }).join(" ");
+}
+// A position of the user's own: pos_x is the side the text is aligned to, so it stays there
+// when the text gets longer; the box never leaves the picture.
+function putBox() {
+    if (S.position !== "custom") return;
+    var box = $("box"), w = box.offsetWidth, h = box.offsetHeight;
+    var part = { left: 0, center: 0.5, right: 1 }[S.align];
+    var x = S.kind === "ticker" ? 0 : Math.max(0, Math.min(innerWidth - w, S.pos_x / 10000 * innerWidth - w * part));
+    var y = Math.max(0, Math.min(innerHeight - h, S.pos_y / 10000 * innerHeight - h / 2));
+    var left = x.toFixed(1) + "px", top = y.toFixed(1) + "px";
+    if (box.dataset.at !== left + top) {
+        box.dataset.at = left + top;
+        box.style.left = left; box.style.top = top;
+        changed();
+    }
+}
+function setMedia(element, url, on) {
+    element.style.display = on && url ? "" : "none";
+    var wanted = on ? url : "";
+    if (element.dataset.url !== wanted) {
+        element.dataset.url = wanted;
+        problem = "";
+        if (wanted) element.src = wanted; else element.removeAttribute("src");
+        if (element.load) element.load();
+    }
+}
+["image", "video"].forEach(function (id) {
+    $(id).onerror = function () { if (this.dataset.url) { problem = id; this.style.display = "none"; changed(); } };
+    $(id).onload = $(id).onloadeddata = function () { changed(); };
+});
+
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function time(seconds) {
+    var h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60;
+    return (h ? h + ":" : "") + pad(m) + ":" + pad(seconds % 60);
+}
+function run() { return elapsed + (startedAt === null ? 0 : performance.now() - startedAt); }
+function remaining() { // countdown, seconds
+    if (S.count_to === "duration") return Math.max(0, Math.ceil(S.duration_s - run() / 1000));
+    var now = new Date(), to = new Date(now), t = S.target_time.split(":");
+    to.setHours(+t[0], +t[1], 0, 0);
+    var left = (to - now) / 1000;
+    if (left < -12 * 3600) left += 24 * 3600; // after midnight
+    return Math.max(0, Math.ceil(left));
+}
+function tick() {
+    if (!S) return;
+    // The page may get its size only after the text (a project that is just opening), and
+    // every measure depends on it.
+    if (!laying && (innerHeight !== laidOut.height || innerWidth !== laidOut.width || (S.kind === "ticker" && unit === 0 && S.text.trim()))) layOut();
+    if (S.kind === "timer") setText($("two"), time(Math.floor(run() / 1000)));
+    else if (S.kind === "countdown") {
+        var left = remaining();
+        setText($("two"), left === 0 && S.end_text ? S.end_text : time(left));
+    } else if (S.kind === "clock") {
+        var d = new Date();
+        setText($("one"), pad(d.getHours()) + ":" + pad(d.getMinutes()) + (S.show_seconds ? ":" + pad(d.getSeconds()) : ""));
+        setText($("two"), S.show_date ? d.toLocaleDateString(S.date_language === "system" ? navigator.language : S.date_language, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "");
+    }
+    if (!laying) putBox(); // the box may have another size now
+}
+setInterval(tick, 100);
+
+function buildTicker() {
+    var items = S.text.split("\n").map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+    var track = $("track");
+    track.textContent = "";
+    unit = 0;
+    if (!items.length) return;
+    var gap = "   " + S.separator + "   ";
+    var one = document.createElement("span");
+    one.textContent = items.join(gap) + gap;
+    track.appendChild(one);
+    unit = one.getBoundingClientRect().width;
+    var copies = unit > 0 ? Math.ceil(innerWidth / unit) + 1 : 0;
+    for (var i = 0; i < copies; ++i) track.appendChild(one.cloneNode(true));
+    offset = unit > 0 ? offset % unit : 0;
+}
+function frame(now) {
+    if (S && S.kind === "ticker" && unit > 0) {
+        offset = (offset + S.speed * innerHeight / 1080 * Math.min(now - lastFrame, 200) / 1000) % unit;
+        $("track").style.transform = "translateX(" + (S.direction === "left" ? -offset : offset - unit) + "px)";
+    }
+    lastFrame = now;
+    requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function place() { // Show / Hide
+    var box = $("box"), p = S.position.split("-");
+    if (S.position === "custom") { // the way out is to the nearest side
+        var middle = (box.offsetLeft + box.offsetWidth / 2) / innerWidth;
+        p = [box.offsetTop + box.offsetHeight / 2 < innerHeight / 2 ? "top" : "bottom", middle < 1 / 3 ? "left" : middle > 2 / 3 ? "right" : "center"];
+    }
+    box.className = S.animation === "none" ? "" : "animated";
+    box.style.opacity = shown ? 1 : 0;
+    var away = S.kind !== "ticker" && p[1] === "left" ? "translateX(-110%)" : S.kind !== "ticker" && p[1] === "right" ? "translateX(110%)"
+             : p[0] === "top" ? "translateY(-110%)" : "translateY(110%)";
+    box.style.transform = !shown && S.animation === "slide" ? away : "none";
+    changed();
+}
+
+function fusionApply(settings) {
+    if (S !== null && settings.kind !== S.kind) { elapsed = 0; startedAt = null; }
+    S = settings;
+    layOut();
+}
+function layOut() {
+    laidOut = { width: innerWidth, height: innerHeight };
+    var ticker = S.kind === "ticker", boxed = S.background !== "none", box = $("box"), one = $("one"), two = $("two"), stage = $("stage");
+    var custom = S.position === "custom", p = custom ? ["top", "left"] : S.position.split("-");
+    if (!custom) { box.style.left = box.style.top = ""; box.dataset.at = ""; }
+    stage.style.alignItems = { top: "flex-start", middle: "center", bottom: "flex-end" }[p[0]];
+    stage.style.justifyContent = { left: "flex-start", center: "center", right: "flex-end" }[p[1]];
+    stage.style.padding = custom ? 0 : ticker ? px(S.margin) + " 0" : px(S.margin);
+    box.style.width = ticker ? "100%" : "";
+    box.style.fontSize = px(S.size);
+    box.style.fontFamily = S.font ? JSON.stringify(S.font) + ", sans-serif" : "";
+    box.style.fontWeight = S.bold ? 700 : 400;
+    box.style.color = S.color;
+    box.style.textAlign = S.align;
+    box.style.textShadow = S.shadow ? "0.05em 0.05em 0.12em rgba(0,0,0,.8)" : "none";
+    $("color").style.display = boxed ? "" : "none";
+    $("color").style.background = S.back_color;
+    $("back").style.opacity = S.back_opacity / 100;
+    setMedia($("image"), S.back_url, S.background === "image");
+    setMedia($("video"), S.back_url, S.background === "video");
+
+    $("content").style.display = ticker ? "none" : "";
+    $("track").style.display = ticker ? "" : "none";
+    $("track").style.padding = ".25em 0";
+    one.className = S.kind === "clock" ? "digits" : "";
+    two.className = S.kind === "timer" || S.kind === "countdown" ? "digits" : "";
+    one.style.cssText = two.style.cssText = box.style.borderLeft = "";
+    var side = px(S.size * 0.5); // the same for both lines, whatever their size
+    one.style.padding = two.style.padding = boxed ? ".15em " + side : "0";
+    if (S.kind === "highlight") {
+        one.style.background = S.accent; one.style.padding = ".15em " + side; two.style.padding = ".25em " + side;
+        two.style.fontSize = ".8em"; two.style.fontWeight = 400;
+    } else if (S.kind === "lower_third") {
+        box.style.borderLeft = ".15em solid " + S.accent;
+        two.style.fontSize = ".6em"; two.style.fontWeight = 400; two.style.paddingTop = 0;
+    } else if (S.kind === "timer" || S.kind === "countdown") {
+        one.style.fontSize = ".4em";
+    } else if (S.kind === "clock") {
+        two.style.fontSize = ".45em"; two.style.fontWeight = 400;
+    }
+    if (ticker) buildTicker(); else unit = 0;
+    laying = true;
+    if (S.kind !== "clock") setText(one, ticker ? "" : S.text);
+    if (S.kind === "highlight" || S.kind === "lower_third") setText(two, S.subtitle);
+    else if (S.kind === "plain" || ticker) setText(two, "");
+    tick();
+    laying = false;
+    one.style.display = one.textContent ? "" : "none";
+    two.style.display = two.textContent ? "" : "none";
+    putBox();
+    place();
+}
+function fusionCommand(name) {
+    if (!S) return;
+    if (name === "start" && startedAt === null) {
+        if (S.kind === "countdown" && S.count_to === "duration" && remaining() === 0) elapsed = 0;
+        startedAt = performance.now();
+    } else if (name === "pause" && startedAt !== null) {
+        elapsed = run(); startedAt = null;
+    } else if (name === "reset") {
+        elapsed = 0; startedAt = null;
+    } else if (name === "show" || name === "hide") {
+        shown = name === "show"; place();
+    }
+    tick();
+}
+</script></body></html>

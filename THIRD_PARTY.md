@@ -1,0 +1,98 @@
+# Third-party software
+
+Everything Fusion Live Studio uses that others made, with its license. Checked against the
+build files, the linked libraries and `gst-inspect-1.0` on 2026-12-12 (macOS, Homebrew).
+Purpose, platforms and reasons are in [docs/TECH_STACK.md](docs/TECH_STACK.md).
+
+Fusion Live Studio itself is licensed under the GNU General Public License, version 3 or
+(at your option) any later version (`LICENSE`, decided 2026-12-14).
+
+This is an overview for developers, not legal advice. Versions are those of the development
+machine; each installer needs its own check.
+
+## In this repository
+
+The only code of others in the source tree.
+
+| Component | Version | License | Where |
+|---|---|---|---|
+| [pptx-renderer](https://github.com/aiden0z/pptx-renderer) | 1.4.0 | Apache-2.0 | `third_party/pptx-renderer` |
+| ↳ [JSZip](https://github.com/Stuk/jszip), with [pako](https://github.com/nodeca/pako) | 3.10.1 | MIT (JSZip: MIT or GPL-3.0) | inside `pptx-renderer.js` |
+| ↳ [Apache ECharts](https://github.com/apache/echarts), with [ZRender](https://github.com/ecomfe/zrender) | as bundled | Apache-2.0; BSD-3-Clause | inside `pptx-renderer.js` |
+| ↳ [mtx-decompressor](https://github.com/ChristopherVR/mtx-decompressor) | 1.4.2 | MPL-2.0 | inside `pptx-renderer.js` |
+| ↳ ECMA-376 shape definitions | 5th edition | Ecma text copyright policy | inside `pptx-renderer.js` |
+| Sample presentation from pptx-renderer | – | Apache-2.0 | `tests/data/slides.pptx` (tests only) |
+
+License texts: `third_party/pptx-renderer/LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses/`.
+
+## Linked libraries
+
+Not in this repository; installed on the build machine and linked dynamically.
+
+| Component | Version | License | Used for | Required |
+|---|---|---|---|---|
+| [Qt 6](https://www.qt.io): Core, Gui, Network, OpenGL, Qml, Quick, Quick Controls 2, Sql, Multimedia | 6.12.1 (minimum 6.5) | LGPL-3.0 (or GPL, commercial) | application, user interface, project files, PTZ | yes |
+| Qt WebEngine, WebChannel, Positioning | 6.140.0 | LGPL-3.0; contains Chromium (BSD-3-Clause, LGPL-2.1, MPL and others) | browser and text inputs, PowerPoint slides | no |
+| Qt PDF | 6.140.0 | LGPL-3.0; contains PDFium (BSD-3-Clause, Apache-2.0) | PDF and PowerPoint inputs | no |
+| Qt D-Bus | with Qt | LGPL-3.0 | Linux: no screensaver | no |
+| SQLite (inside Qt Sql) | with Qt | Public domain | project files | yes |
+| [GStreamer](https://gstreamer.freedesktop.org): core, base, app, video, audio | 1.28.9 (minimum 1.20) | LGPL-2.1-or-later | all video and audio | yes |
+| [GLib, GObject](https://gitlab.gnome.org/GNOME/glib), gettext (libintl) | 2.90.2 | LGPL-2.1-or-later | needed by GStreamer | yes |
+| GIO (part of GLib), [glib-networking](https://gitlab.gnome.org/GNOME/glib-networking) with [GnuTLS](https://gnutls.org) | with GLib; GnuTLS 3.8 | LGPL-2.1-or-later | TLS of RTMPS streams; the macOS package sets the CA certificates through GIO | macOS package |
+| [Mozilla CA certificates](https://curl.se/docs/caextract.html) (`cert.pem`) | from Homebrew `ca-certificates` | MPL-2.0 | trusted certificates for RTMPS, inside the macOS package | macOS package |
+| [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | 0.18.0 (0.15.0 when built from source) | BSD-3-Clause | stream keys and camera passwords | no |
+
+## GStreamer plugins
+
+Loaded at run time. "Optional" ones are used only where they are installed.
+
+| Package | Plugins and elements used | License |
+|---|---|---|
+| gstreamer, gst-plugins-base | queue, filesink, appsrc, appsink, playbin, decodebin, uridecodebin, compositor, videoconvert, videoscale, videotestsrc, audioconvert, audioresample, audiomixer, audiotestsrc, volume | LGPL |
+| gst-plugins-good | alpha, level, videocrop, imagefreeze, autoaudiosink, osxaudiosrc/-sink, aacparse, matroskamux, mp4mux, flvmux, splitmuxsink, rtspsrc; avimux, jpegenc (tests) | LGPL |
+| gst-plugins-bad | h264parse, h265parse, mpegtsmux, rtmp2sink, wavescope, avfvideosrc, vtenc_h264_hw; srtsink (with [libsrt](https://github.com/Haivision/srt), MPL-2.0) | LGPL |
+| gst-plugins-bad, optional encoders | mfh264enc, amfh264enc, nvh264enc, qsvh264enc, vah264enc, voaacenc (Apache-2.0 library), fdkaacenc (Fraunhofer FDK license) | LGPL plugins |
+| gst-plugins-ugly, optional | **x264enc** with [x264](https://www.videolan.org/developers/x264.html) | **GPL-2.0-or-later** |
+| gst-libav | avenc_aac with [FFmpeg](https://ffmpeg.org) | LGPL plugin; FFmpeg LGPL-2.1-or-later, **Homebrew's build GPL-3.0-or-later** |
+| [gst-plugin-ndi](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs), optional | ndisrc, ndisrcdemux, ndisink, ndisinkcombiner, ndideviceprovider | MPL-2.0 |
+
+## Software and services of the user (never shipped, not linked by the application)
+
+| Component | License | Used for |
+|---|---|---|
+| NDI runtime (Vizrt NDI AB) | Proprietary | NDI input and output; loaded by gst-plugin-ndi. NDI® is a registered trademark of Vizrt NDI AB |
+| [Google Fonts](https://fonts.google.com) | OFL-1.1, Apache-2.0 or UFL-1.0, per font | fonts missing for a presentation, downloaded to the user's computer; only the free catalog |
+| Microsoft PowerPoint | Proprietary | optional converter for PowerPoint files (macOS) |
+
+System parts of macOS (IOKit, AppKit, AVFoundation, Foundation, ScreenCaptureKit, CoreMedia, CoreVideo, CoreGraphics,
+CoreFoundation, VideoToolbox, Keychain), Windows and Linux desktops carry no obligations.
+
+## Only for building and testing
+
+| Component | License |
+|---|---|
+| CMake; Ninja; pkg-config | BSD-3-Clause; Apache-2.0; GPL-2.0-or-later |
+| [GoogleTest](https://github.com/google/googletest) 1.18.0 (1.17.0 when fetched), Qt Test | BSD-3-Clause; LGPL-3.0 |
+| gst-rtsp-server (one test) | LGPL |
+| [aqtinstall](https://github.com/miurahr/aqtinstall), actions/checkout, actions/cache (CI) | MIT |
+| Website (`website/`, built by CI, not part of the application): [Vue](https://vuejs.org) 3.5, [Vite](https://vite.dev) 8, @vitejs/plugin-vue 6 | MIT |
+| actions/setup-node, actions/configure-pages, actions/upload-pages-artifact, actions/deploy-pages (website CI) | MIT |
+| [ilammy/msvc-dev-cmd](https://github.com/ilammy/msvc-dev-cmd) (Windows CI) | MIT |
+| [Chocolatey](https://chocolatey.org) with pkgconfiglite, Ninja (Windows CI, when missing) | Apache-2.0; GPL-2.0-or-later; Apache-2.0 |
+| GStreamer official Windows installer (MSVC, runtime and development files) | LGPL-2.1-or-later, plugins as listed above |
+
+## What this means for a release
+
+- **Source only:** keep `third_party/pptx-renderer` with its license files.
+- **Installers** must also carry the license texts of everything they contain, name the
+  versions, and say where the source of the LGPL, MPL and GPL parts is to be found. Qt and
+  GStreamer stay separate libraries, so users can replace them.
+- **x264 and a GPL build of FFmpeg** put the whole installer under the GPL. Fusion Live
+  Studio is GPL-3.0-or-later, which is compatible with both (x264: GPL-2.0-or-later;
+  Homebrew's FFmpeg: GPL-3.0-or-later), so they may stay in the installer; its release must
+  still offer their sources.
+- **H.264, HEVC and AAC** can need patent licenses, whatever the software license.
+
+## Adding something
+
+Add it here and in `docs/TECH_STACK.md` in the same change.
