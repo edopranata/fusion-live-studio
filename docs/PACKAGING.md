@@ -23,7 +23,7 @@ Python 3 (standard library only).
 
 1. Builds the release (`cmake --preset release`, warnings as errors).
 2. Copies the application to `dist/work` and runs `macdeployqt` for Qt, its plugins and the
-   QML modules of `app/qml` and of `scripts/packaging/macos/qml_imports` (modules
+   QML modules of `app/qml` and of `scripts/packaging/qml_imports` (modules
    that C++ code loads from QML strings, e.g. Qt WebEngine for browser and text inputs: add
    an import there when C++ starts loading a new QML module), and adds Qt's `offscreen` platform (for
    `--screenshot` and checks of the package). Messages that `macdeployqt` "cannot resolve rpath" of

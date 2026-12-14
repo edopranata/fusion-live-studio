@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: C:\Qt\${{ env.QT_VERSION }}
-          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-msvc2022_64-multimedia
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-msvc2022_64-multimedia-webengine-pdf
 
       - name: Cache GStreamer
         uses: actions/cache@v4
