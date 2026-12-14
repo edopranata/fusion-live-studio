@@ -41,7 +41,7 @@ parts" below). No code for them yet.
 | VS Code configuration | Done | `.vscode/` |
 | Repository | Done | Private GitHub repository `fusion-live-studio`, branch `main` |
 | Documentation | Done | `docs/` |
-| Basic CI | Done | Linux job (Ubuntu 24.04, GCC, Qt 6.8.3 via aqtinstall; `scripts/ci/`) runs on every push and pull request and has passed on GitHub (runs 48595204657, 48610218115). The macOS job runs only on manual dispatch: hosted macOS arm64 runners were never acquired for this private repo. |
+| Basic CI | Done | Linux job (Ubuntu 24.04, GCC, Qt 6.8.3 via aqtinstall; `scripts/ci/`) runs on every push and pull request and has passed on GitHub (runs 48595204657, 48610218115). Since the repository is public (2026-12-14) Linux, Windows and macOS jobs run on every push and pull request that changes `apps/desktop/` (`.github/workflows/desktop.yml`); the macOS job leaves out eight tests that measure in real time, which the hosted virtual machine cannot meet (they pass on a Mac). |
 
 ## M1: Application foundation: Done
 
