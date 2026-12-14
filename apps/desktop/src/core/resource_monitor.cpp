@@ -7,7 +7,10 @@
 #include <limits>
 
 #if defined(Q_OS_WIN)
-#  include <winsock2.h> // before windows.h, for the IP Helper headers
+// IP Helper (GetIfTable2): winsock2.h before windows.h, and ws2ipdef.h before iphlpapi.h,
+// which declares the interface table (netioapi.h) only then.
+#  include <winsock2.h>
+#  include <ws2ipdef.h>
 #  include <windows.h>
 #  include <iphlpapi.h>
 #  include <psapi.h>
