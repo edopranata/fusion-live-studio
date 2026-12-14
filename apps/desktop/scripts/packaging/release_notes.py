@@ -60,6 +60,14 @@ def main():
     version = sys.argv[1].removeprefix("desktop-").removeprefix("v")
     print(changelog_section(version))
     print()
+    print("## Installing on macOS")
+    print()
+    print("Apple Silicon, macOS 26 or newer. Copy the application from the disk image to "
+          "Applications. The package is not notarized by Apple yet, so macOS blocks its first "
+          "start (\"Apple could not verify …\"); do not move it to the Trash. Click Done, open "
+          "System Settings › Privacy & Security, click Open Anyway next to Fusion Live Studio "
+          "and confirm. Later starts open normally.")
+    print()
     print("## Sources of the third-party parts in the macOS package")
     print()
     print("Fusion Live Studio is GPL-3.0-or-later; its source is attached to this release. "

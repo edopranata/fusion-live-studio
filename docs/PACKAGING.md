@@ -78,9 +78,10 @@ without Homebrew and with a real RTMPS destination: needs a check.
   the package does not start on older macOS. For older Macs build against the official GStreamer framework and the
   Qt online installer, which target older macOS versions.
 - **Ad hoc signature, no notarization.** macOS blocks the first start of an application
-  downloaded from the internet: open it with right-click › Open (or System Settings ›
-  Privacy & Security › Open Anyway). A Developer ID certificate (paid Apple Developer
-  Program) and `notarytool` remove this.
+  downloaded from the internet ("Apple could not verify …"). Allow it once in System
+  Settings › Privacy & Security › *Open Anyway* (steps in the README); since macOS 15,
+  right-click › Open no longer does this. A Developer ID certificate (paid Apple Developer
+  Program) and `notarytool` remove the step.
 - **Permissions** (camera, microphone, screen recording, automation) are asked again for the
   package, as it is a different application from the build in `build/`.
 - **NDI** is not shipped: users install the NDI runtime themselves (see `THIRD_PARTY.md`).
