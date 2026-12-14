@@ -7,8 +7,8 @@ Decided with the user on 2026-12-14.
 - **`main`** always builds and passes CI. It holds the newest usable state.
 - **Work branches** for each feature or fix, short-lived (hours to days):
   `feature/<topic>`, `fix/<topic>`, `refactor/<topic>`, `ci/<topic>`, `docs/<topic>`. The
-  desktop CI (`.github/workflows/desktop.yml`) runs on every push to them and on every pull
-  request that changes `apps/desktop/`.
+  desktop CI (`.github/workflows/desktop.yml`) runs for every pull request that changes
+  `apps/desktop/` (a newer push to it cancels the older run) and for every push to `main`.
 - A work branch joins `main` through a **pull request** once CI is green. In the public
   repository, protect `main`: require a pull request and the CI checks (Settings › Branches).
 - No `develop` or long-lived release branches. A `release/<x.y>` branch is made only if an

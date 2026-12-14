@@ -15,6 +15,12 @@ on:
     paths: ['apps/desktop/scripts/packaging/**', 'apps/desktop/integrations/gstreamer/gst_runtime.cpp', '.github/workflows/release.yml']
   workflow_dispatch:
 
+# A newer push to the same pull request cancels the package build of the older one; tag
+# runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: write
 

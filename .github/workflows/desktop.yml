@@ -1,14 +1,20 @@
 name: Desktop
 
 # The desktop application (apps/desktop: macOS, Windows, Linux). Runs when it changes.
+# Work branches are checked through their pull request (one run per push, not two); a newer
+# push to the same pull request cancels the run of the older one.
 on:
   push:
-    branches: [main, 'ci/**', 'feature/**', 'fix/**', 'refactor/**']
+    branches: [main]
     paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
   pull_request:
     paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
   # Manual runs (Actions → Desktop → Run workflow) also run the macOS job in a private repository.
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # macOS minutes cost 10x Linux minutes in a private repository, so there macOS runs only
