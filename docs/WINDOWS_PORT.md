@@ -27,6 +27,8 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | No screensaver / display sleep | `integrations/power/display_sleep_inhibitor.cpp` (`SetThreadExecutionState`) | Needs a check |
 | NDI runtime | `integrations/gstreamer/gst_ndi.cpp` (`NDI_RUNTIME_DIR_V6`) | Needs a PC with NDI Tools |
 | Stream keys | QtKeychain → Windows Credential Manager | Needs a check |
+| Network totals in the status bar | `core::networkTotals`: `GetIfTable2` (iphlpapi), hardware interfaces without their filter layers | Test runs in CI; needs a check against Task Manager |
+| Output window above other applications | `integrations/capture/window_level_win.cpp`: `SetWindowPos(HWND_TOPMOST)` | Needs a check with a meeting application on a second display |
 | Hardware encoders | `GstOutputSink` tries `nvh264enc`, `qsvh264enc`, `amfh264enc`, `mfh264enc`, then `x264enc` | Needs hardware (NVIDIA, Intel, AMD) |
 | Cameras, microphones, speakers | GStreamer's device providers (`mfvideosrc`, WASAPI) through `DeviceMonitor`; the element comes from the device | Needs a check with real devices |
 
@@ -34,9 +36,7 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 
 | Feature | macOS code | Windows plan |
 |---|---|---|
-| Network totals in the status bar | `core::networkTotals` (returns nothing on Windows) | `GetIfTable2` (iphlpapi), sum of the physical adapters |
 | Window capture input | `integrations/capture/screen_capture_kit.mm` (`media::WindowCaptureSystem`) | Windows Graphics Capture, or GStreamer's `d3d11screencapturesrc` / `d3d12screencapturesrc` with `window-handle`; sound of a window: WASAPI process loopback (Windows 10 2004+) |
-| Output window above other applications | `integrations/capture/window_level.mm` | `SetWindowPos(HWND_TOPMOST)` |
 | "Camera in use by another application" | `integrations/gstreamer/device_in_use.mm` | Not essential; maybe the capability access manager registry keys |
 | Polled device lists | `DeviceMonitor` polls `avfdeviceprovider` / `osxaudiodeviceprovider` | Check whether the Windows providers report plug in / out by themselves |
 | PowerPoint converter | `integrations/document/powerpoint.cpp` (AppleScript) | PowerPoint COM automation (`Presentation.SaveAs` PDF); the built-in converter works everywhere |
@@ -62,5 +62,5 @@ Virtual camera, remote guest and MIDI controller (decided 2026-12-12, see
 3. The user runs the app on a Windows PC (Windows 11, laptop with an NVIDIA RTX 4070 Laptop
    GPU and an AMD Ryzen 9): start, cameras, microphones, a recording (NVENC), a stream;
    findings go into this file.
-4. Network totals, output window on top, window capture.
+4. Window capture (network totals and output on top: written 2026-12-14, need a check).
 5. The deferred M7 parts.
