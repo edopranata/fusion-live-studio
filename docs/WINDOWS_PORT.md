@@ -8,7 +8,7 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | Item | Status |
 |---|---|
 | CI job (GitHub Actions `windows-2022`, MSVC 2022, Qt 6.8.3, GStreamer 1.28.9 official installer, QtKeychain from source) | Done (green since 2026-12-14) |
-| Unit and integration tests on Windows | Done in CI: 497 tests (no Qt WebEngine / Qt PDF in the CI Qt yet, so browser, text and document inputs are not built there); SRT test skipped (below) |
+| Unit and integration tests on Windows | Done in CI: 550 tests with Qt WebEngine and Qt PDF (since 2026-12-14); SRT test skipped, 11 web page tests left out (below) |
 | Warnings as errors (`/W4 /WX`) | Not yet: the CI job builds with warnings allowed until MSVC's warnings are cleaned up |
 | App started on a real Windows PC | Needs a check by the user |
 
@@ -17,6 +17,7 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | Finding | Status |
 |---|---|
 | After an SRT stream the process ends with 0xc0000409 (fast fail) on exit; the stream itself works (`OutputSinkTest.StreamsOverSrtToLocalListener` passes, then the test executable crashes). Probably libsrt's clean-up at exit. The test is skipped on Windows until it is understood | Open; needs a Windows PC |
+| Web pages (browser and text inputs) on the CI runner: Chromium has no GPU there ("Failed to create shared context") and draws pages without transparency; 11 page tests are left out in Windows CI (list in `.github/workflows/desktop.yml`). SwiftShader made it worse (25 failures) | Needs a check on a PC with a graphics card: transparent ticker, lower third and clock over video; run the left-out tests there (`ctest --preset debug -R "BrowserInputTest|TextInputTest"`) |
 | Timers fire up to a tick (about 15 ms) early: the switcher now waits out the rest of a transition (`Switcher::onTransitionTimer`) | Fixed |
 
 ## Already written for Windows

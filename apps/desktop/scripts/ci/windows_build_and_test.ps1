@@ -3,11 +3,13 @@
 #
 # Usage: scripts/ci/windows_build_and_test.ps1 [-QtVersion 6.8.3] [-QtRoot C:\Qt]
 #                                              [-GstRoot C:\gstreamer\1.0\msvc_x86_64]
+#                                              [-ExcludeTests <ctest -E regex>]
 param(
     [string]$QtVersion = "6.8.3",
     [string]$QtRoot = "C:\Qt",
     [string]$GstRoot = "C:\gstreamer\1.0\msvc_x86_64",
-    [string]$WarningsAsErrors = "OFF"
+    [string]$WarningsAsErrors = "OFF",
+    [string]$ExcludeTests = ""   # ctest -E regular expression (tests the machine cannot run)
 )
 $ErrorActionPreference = "Stop"
 
@@ -29,11 +31,9 @@ if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 # No display on CI: render offscreen.
 $env:QT_QPA_PLATFORM = "offscreen"
-# The CI virtual machine has no GPU: Chromium (Qt WebEngine) cannot create its GPU context
-# there and draws web pages without transparency. SwiftShader, Chromium's software GPU,
-# keeps it. A PC with a graphics card does not need this.
-if (-not $env:QTWEBENGINE_CHROMIUM_FLAGS) {
-    $env:QTWEBENGINE_CHROMIUM_FLAGS = "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader"
+if ($ExcludeTests) {
+    ctest --preset debug -E $ExcludeTests
+} else {
+    ctest --preset debug
 }
-ctest --preset debug
 if ($LASTEXITCODE -ne 0) { throw "tests failed" }
