@@ -80,6 +80,16 @@ CoreFoundation, VideoToolbox, Keychain), Windows and Linux desktops carry no obl
 | [ilammy/msvc-dev-cmd](https://github.com/ilammy/msvc-dev-cmd) (Windows CI) | MIT |
 | [Chocolatey](https://chocolatey.org) with pkgconfiglite, Ninja (Windows CI, when missing) | Apache-2.0; GPL-2.0-or-later; Apache-2.0 |
 | GStreamer official Windows installer (MSVC, runtime and development files) | LGPL-2.1-or-later, plugins as listed above |
+| [Inno Setup](https://jrsoftware.org/isinfo.php) 6 (builds the Windows installer; its setup program is part of the installer) | Inno Setup License (free, also for commercial use) |
+| actions/upload-artifact, actions/download-artifact (release CI) | MIT |
+
+## Inside the Windows installer only
+
+| Component | License |
+|---|---|
+| Qt 6.8.3 official MSVC binaries (the modules above, Qt WebEngine and Qt PDF included) | LGPL-3.0 |
+| GStreamer 1.28.9 official MSVC binaries: its DLLs, plugins (GTK, Python and Qt plugins left out), plugin scanner, GIO modules and CA certificates; they include x264 (GPL-2.0-or-later) and FFmpeg's libraries | LGPL-2.1-or-later; GPL parts as listed above |
+| Microsoft Visual C++ runtime (app-local DLLs from Visual Studio 2022) | Microsoft Visual C++ Redistributable license (redistributable files) |
 
 ## What this means for a release
 

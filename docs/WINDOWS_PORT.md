@@ -40,8 +40,14 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | "Camera in use by another application" | `integrations/gstreamer/device_in_use.mm` | Not essential; maybe the capability access manager registry keys |
 | Polled device lists | `DeviceMonitor` polls `avfdeviceprovider` / `osxaudiodeviceprovider` | Check whether the Windows providers report plug in / out by themselves |
 | PowerPoint converter | `integrations/document/powerpoint.cpp` (AppleScript) | PowerPoint COM automation (`Presentation.SaveAs` PDF); the built-in converter works everywhere |
-| Installer | `apps/desktop/scripts/packaging/macos` (DMG) | `windeployqt`, GStreamer runtime files, Inno Setup or MSIX; code signing certificate |
 | Development build signing | `apps/desktop/app/CMakeLists.txt` (`codesign` on macOS) | Not needed for development |
+
+## Installer
+
+`apps/desktop/scripts/packaging/windows` (Inno Setup, `docs/PACKAGING.md`): Qt with Qt
+WebEngine and Qt PDF, GStreamer runtime and plugins, Visual C++ runtime; built and checked
+offscreen on CI, attached to releases. Not signed (SmartScreen asks once). Needs a check on
+a real PC: start, cameras, microphones, a recording, a stream.
 
 ## Deferred M7 parts (to be built on Windows first)
 
@@ -51,8 +57,10 @@ Virtual camera, remote guest and MIDI controller (decided 2026-12-12, see
 ## Order of work
 
 1. CI job green (build and tests).
-2. The user runs the app on a Windows PC: start, cameras, microphones, a recording, a
-   stream; findings go into this file.
-3. Network totals, output window on top, window capture.
-4. Installer.
+2. Installer built on CI (done first, 2026-12-14: the user tries the app without a
+   development setup).
+3. The user runs the app on a Windows PC (Windows 11, laptop with an NVIDIA RTX 4070 Laptop
+   GPU and an AMD Ryzen 9): start, cameras, microphones, a recording (NVENC), a stream;
+   findings go into this file.
+4. Network totals, output window on top, window capture.
 5. The deferred M7 parts.

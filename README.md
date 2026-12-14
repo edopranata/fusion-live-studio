@@ -39,6 +39,10 @@ not verify …"). Do not move it to the Trash; allow it once:
    **Open Anyway** next to "Fusion Live Studio" (shown for about an hour after the try).
 3. Confirm with **Open Anyway** and your password. Later starts open normally.
 
+Windows 10 (1809) or 11, x64, from the release after 0.1.0: run the *Setup* file. It is not
+signed yet, so SmartScreen may say it protected your PC: click **More info**, then
+**Run anyway**.
+
 See [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ## Build from source
