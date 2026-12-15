@@ -1,7 +1,8 @@
 # Packaging
 
-How to make an installer of Fusion Live Studio. Only macOS has a package script so far;
-Windows and Linux follow (see "Other platforms").
+How to make an installer of Fusion Live Studio: a disk image for macOS and an installer for
+Windows; Linux follows (see "Other platforms"). Releases build both on CI
+(`docs/RELEASING.md`).
 
 ## macOS: disk image
 
@@ -23,7 +24,7 @@ Python 3 (standard library only).
 
 1. Builds the release (`cmake --preset release`, warnings as errors).
 2. Copies the application to `dist/work` and runs `macdeployqt` for Qt, its plugins and the
-   QML modules of `app/qml` and of `scripts/packaging/macos/qml_imports` (modules
+   QML modules of `app/qml` and of `scripts/packaging/qml_imports` (modules
    that C++ code loads from QML strings, e.g. Qt WebEngine for browser and text inputs: add
    an import there when C++ starts loading a new QML module), and adds Qt's `offscreen` platform (for
    `--screenshot` and checks of the package). Messages that `macdeployqt` "cannot resolve rpath" of
@@ -100,12 +101,52 @@ means for a release".
 
 ### Releases
 
-Releases are built on CI from a tag (`docs/RELEASING.md`): the same script on GitHub's
-macOS runner, whose Homebrew targets the runner's macOS version, so that package also
+Releases are built on CI from a tag (`docs/RELEASING.md`, `.github/workflows/release.yml`;
+pull requests that change the packaging build the packages too, as artifacts of the run):
+the same script on GitHub's macOS runner, whose Homebrew targets the runner's macOS version, so that package also
 runs on older macOS than a package built on the development Mac.
+
+## Windows: installer
+
+Paths are relative to `apps/desktop/`. In an MSVC developer shell (x64 Native Tools), after
+`scripts/ci/windows_install_deps.ps1` (Qt with WebEngine and PDF, GStreamer) and with
+Inno Setup 6:
+
+```powershell
+scripts\packaging\windows\package.ps1              # release build, then the installer
+scripts\packaging\windows\package.ps1 -SkipBuild   # package build\release as it is
+```
+
+Result: `dist\FusionLiveStudio-<version>-Windows-x64-Setup.exe`. It installs into Program
+Files (or, if the user chooses, for the current user only) with a Start menu entry and an
+uninstaller.
+
+### What the script does
+
+1. Builds the release (`cmake --preset release`, without tests).
+2. Copies the executable to `dist\work` and runs `windeployqt` with the QML modules of
+   `app/qml` and `scripts/packaging/qml_imports` (as on macOS); adds Qt's `offscreen` platform.
+3. Copies GStreamer's DLLs next to the executable (Windows finds a plugin's DLLs in the
+   application folder; Qt's own copies are kept), the plugins to `lib\gstreamer-1.0` (not the
+   GTK, Python and Qt ones), `gst-plugin-scanner.exe`, the GIO modules (`lib\gio\modules`,
+   TLS for RTMPS) and `etc\ssl\certs\ca-certificates.crt`. `gst_runtime.cpp` points
+   GStreamer and GIO at them when it finds `lib\gstreamer-1.0` beside the executable.
+4. Copies the Visual C++ runtime DLLs app-local, and the licenses (`licenses\`).
+5. Checks the folder (`check_package.ps1`): started offscreen with `--screenshot` and a PATH
+   of only Windows, the log must say "Using the GStreamer of the application package", the
+   GStreamer registry must hold the plugins and the screenshot must exist. The same script
+   checks an installed copy: `check_package.ps1 -Folder "C:\Program Files\Fusion Live Studio"`.
+6. Makes the installer (`fusion_live_studio.iss`). An update replaces the `lib` and `qml`
+   folders, so no plugin of an older version stays.
+
+### Limits
+
+- **Not signed.** Windows SmartScreen may say it protected the PC: *More info › Run
+  anyway*. A code signing certificate removes this.
+- **NDI** is not shipped (NDI Tools, as on macOS).
+- **Hardware encoders** come from the GStreamer plugins (`nvh264enc`, `qsvh264enc`,
+  `amfh264enc`, `mfh264enc`); they need the graphics card's driver. Without one, x264.
 
 ## Other platforms
 
-- **Windows:** `windeployqt`, the official GStreamer MSVC runtime, an installer (NSIS,
-  Inno Setup or MSIX). Not written yet.
 - **Linux:** AppImage or Flatpak. Not written yet.

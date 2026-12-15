@@ -8,7 +8,7 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | Item | Status |
 |---|---|
 | CI job (GitHub Actions `windows-2022`, MSVC 2022, Qt 6.8.3, GStreamer 1.28.9 official installer, QtKeychain from source) | Done (green since 2026-12-14) |
-| Unit and integration tests on Windows | Done in CI: 497 tests (no Qt WebEngine / Qt PDF in the CI Qt yet, so browser, text and document inputs are not built there); SRT test skipped (below) |
+| Unit and integration tests on Windows | Done in CI: 550 tests with Qt WebEngine and Qt PDF (since 2026-12-14); SRT test skipped, 11 web page tests left out (below) |
 | Warnings as errors (`/W4 /WX`) | Not yet: the CI job builds with warnings allowed until MSVC's warnings are cleaned up |
 | App started on a real Windows PC | Needs a check by the user |
 
@@ -17,6 +17,7 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | Finding | Status |
 |---|---|
 | After an SRT stream the process ends with 0xc0000409 (fast fail) on exit; the stream itself works (`OutputSinkTest.StreamsOverSrtToLocalListener` passes, then the test executable crashes). Probably libsrt's clean-up at exit. The test is skipped on Windows until it is understood | Open; needs a Windows PC |
+| Web pages (browser and text inputs) on the CI runner: Chromium has no GPU there ("Failed to create shared context") and draws pages without transparency; 11 page tests are left out in Windows CI (list in `.github/workflows/desktop.yml`). SwiftShader made it worse (25 failures) | Needs a check on a PC with a graphics card: transparent ticker, lower third and clock over video; run the left-out tests there (`ctest --preset debug -R "BrowserInputTest|TextInputTest"`) |
 | Timers fire up to a tick (about 15 ms) early: the switcher now waits out the rest of a transition (`Switcher::onTransitionTimer`) | Fixed |
 
 ## Already written for Windows
@@ -27,6 +28,8 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | No screensaver / display sleep | `integrations/power/display_sleep_inhibitor.cpp` (`SetThreadExecutionState`) | Needs a check |
 | NDI runtime | `integrations/gstreamer/gst_ndi.cpp` (`NDI_RUNTIME_DIR_V6`) | Needs a PC with NDI Tools |
 | Stream keys | QtKeychain → Windows Credential Manager | Needs a check |
+| Network totals in the status bar | `core::networkTotals`: `GetIfTable2` (iphlpapi), hardware interfaces without their filter layers | Test runs in CI; needs a check against Task Manager |
+| Output window above other applications | `integrations/capture/window_level_win.cpp`: `SetWindowPos(HWND_TOPMOST)` | Needs a check with a meeting application on a second display |
 | Hardware encoders | `GstOutputSink` tries `nvh264enc`, `qsvh264enc`, `amfh264enc`, `mfh264enc`, then `x264enc` | Needs hardware (NVIDIA, Intel, AMD) |
 | Cameras, microphones, speakers | GStreamer's device providers (`mfvideosrc`, WASAPI) through `DeviceMonitor`; the element comes from the device | Needs a check with real devices |
 
@@ -34,14 +37,18 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 
 | Feature | macOS code | Windows plan |
 |---|---|---|
-| Network totals in the status bar | `core::networkTotals` (returns nothing on Windows) | `GetIfTable2` (iphlpapi), sum of the physical adapters |
 | Window capture input | `integrations/capture/screen_capture_kit.mm` (`media::WindowCaptureSystem`) | Windows Graphics Capture, or GStreamer's `d3d11screencapturesrc` / `d3d12screencapturesrc` with `window-handle`; sound of a window: WASAPI process loopback (Windows 10 2004+) |
-| Output window above other applications | `integrations/capture/window_level.mm` | `SetWindowPos(HWND_TOPMOST)` |
 | "Camera in use by another application" | `integrations/gstreamer/device_in_use.mm` | Not essential; maybe the capability access manager registry keys |
 | Polled device lists | `DeviceMonitor` polls `avfdeviceprovider` / `osxaudiodeviceprovider` | Check whether the Windows providers report plug in / out by themselves |
 | PowerPoint converter | `integrations/document/powerpoint.cpp` (AppleScript) | PowerPoint COM automation (`Presentation.SaveAs` PDF); the built-in converter works everywhere |
-| Installer | `apps/desktop/scripts/packaging/macos` (DMG) | `windeployqt`, GStreamer runtime files, Inno Setup or MSIX; code signing certificate |
 | Development build signing | `apps/desktop/app/CMakeLists.txt` (`codesign` on macOS) | Not needed for development |
+
+## Installer
+
+`apps/desktop/scripts/packaging/windows` (Inno Setup, `docs/PACKAGING.md`): Qt with Qt
+WebEngine and Qt PDF, GStreamer runtime and plugins, Visual C++ runtime; built and checked
+offscreen on CI, attached to releases. Not signed (SmartScreen asks once). Needs a check on
+a real PC: start, cameras, microphones, a recording, a stream.
 
 ## Deferred M7 parts (to be built on Windows first)
 
@@ -51,8 +58,10 @@ Virtual camera, remote guest and MIDI controller (decided 2026-12-12, see
 ## Order of work
 
 1. CI job green (build and tests).
-2. The user runs the app on a Windows PC: start, cameras, microphones, a recording, a
-   stream; findings go into this file.
-3. Network totals, output window on top, window capture.
-4. Installer.
+2. Installer built on CI (done first, 2026-12-14: the user tries the app without a
+   development setup).
+3. The user runs the app on a Windows PC (Windows 11, laptop with an NVIDIA RTX 4070 Laptop
+   GPU and an AMD Ryzen 9): start, cameras, microphones, a recording (NVENC), a stream;
+   findings go into this file.
+4. Window capture (network totals and output on top: written 2026-12-14, need a check).
 5. The deferred M7 parts.

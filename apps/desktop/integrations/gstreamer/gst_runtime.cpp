@@ -26,7 +26,7 @@ namespace {
 
 constexpr auto kModule = "media.gstreamer";
 
-// A packaged application (installer, scripts/packaging) carries its own GStreamer plugins,
+// A packaged application (disk image or installer, scripts/packaging) carries its own GStreamer plugins,
 // plugin scanner, GIO modules (TLS for RTMPS) and CA certificates. A development build has
 // none of them and uses the installed GStreamer.
 struct BundledRuntime {
@@ -48,6 +48,14 @@ std::optional<BundledRuntime> findBundledRuntime()
                            contents.absoluteFilePath(QStringLiteral("Helpers/gst-plugin-scanner")),
                            contents.absoluteFilePath(QStringLiteral("PlugIns/gio-modules")),
                            contents.absoluteFilePath(QStringLiteral("Resources/certs/cert.pem"))};
+#elif defined(Q_OS_WIN)
+    // <install folder>\FusionLiveStudio.exe beside GStreamer's DLLs and the plugin scanner
+    // (scripts/packaging/windows): the plugins find their DLLs in the application folder.
+    const QDir folder(QCoreApplication::applicationDirPath());
+    BundledRuntime runtime{folder.absoluteFilePath(QStringLiteral("lib/gstreamer-1.0")),
+                           folder.absoluteFilePath(QStringLiteral("gst-plugin-scanner.exe")),
+                           folder.absoluteFilePath(QStringLiteral("lib/gio/modules")),
+                           folder.absoluteFilePath(QStringLiteral("etc/ssl/certs/ca-certificates.crt"))};
 #else
     BundledRuntime runtime;
 #endif

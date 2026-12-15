@@ -5,10 +5,13 @@ for it). Versions come from the Homebrew formulas installed on the build machine
 ones the package was made from.
 
 Usage: release_notes.py <version>      e.g. release_notes.py 0.1.0 (or the tag desktop-v0.1.0)
-Only the Python standard library and Homebrew's command line are used.
+Only the Python standard library and Homebrew's command line are used. With WINDOWS_QT_VERSION
+and WINDOWS_GST_VERSION set (the release workflow sets them), the notes also cover the
+Windows installer.
 """
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -60,6 +63,16 @@ def main():
     version = sys.argv[1].removeprefix("desktop-").removeprefix("v")
     print(changelog_section(version))
     print()
+    windows_qt = os.environ.get("WINDOWS_QT_VERSION")
+    windows_gst = os.environ.get("WINDOWS_GST_VERSION")
+    if windows_qt and windows_gst:
+        print("## Installing on Windows")
+        print()
+        print("Windows 10 (1809) or 11, x64. Run the Setup file. It is not signed yet, so Windows "
+              "SmartScreen may say it protected your PC: click More info, then Run anyway. "
+              "Recording and streaming use the graphics card's encoder (NVIDIA, Intel, AMD) "
+              "when there is one.")
+        print()
     print("## Installing on macOS")
     print()
     print("Apple Silicon, macOS 26 or newer. Copy the application from the disk image to "
@@ -77,6 +90,21 @@ def main():
     print("|---|---|---|---|")
     for row in sources():
         print(row)
+    if windows_qt and windows_gst:
+        print()
+        print("## Sources of the third-party parts in the Windows installer")
+        print()
+        print("The installer contains the official binaries of Qt and GStreamer for MSVC "
+              "(GStreamer's include x264 and FFmpeg's libraries, GPL / LGPL); their sources:")
+        print()
+        print("| Component | Version | Source |")
+        print("|---|---|---|")
+        qt_minor = ".".join(windows_qt.split(".")[:2])
+        print(f"| Qt | {windows_qt} | https://download.qt.io/official_releases/qt/{qt_minor}/{windows_qt}/ |")
+        print(f"| GStreamer and the libraries it bundles | {windows_gst} | "
+              f"https://gstreamer.freedesktop.org/src/ and the build recipes with every bundled "
+              f"library's source: https://gitlab.freedesktop.org/gstreamer/cerbero/-/tree/{windows_gst} |")
+        print("| Microsoft Visual C++ runtime | 2022 | Redistributable binaries (Microsoft license) |")
     print()
     print("All third-party software and licenses: THIRD_PARTY.md in the repository.")
 

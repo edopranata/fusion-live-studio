@@ -45,7 +45,7 @@ TEST(ResourceMonitor, TellsWhetherAProcessIsRunning)
 
 TEST(ResourceMonitor, ReadsNetworkTrafficOfTheComputer)
 {
-#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     const auto first = networkTotals();
     ASSERT_TRUE(first.has_value());
     const auto second = networkTotals();

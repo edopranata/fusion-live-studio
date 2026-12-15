@@ -4,7 +4,8 @@
 #
 # The package carries Qt (macdeployqt), GStreamer with its plugins and plugin scanner, the
 # GIO TLS module and CA certificates (RTMPS), so it runs on a Mac without Homebrew. It is
-# signed ad hoc (no Apple Developer ID): the first start needs right-click > Open.
+# signed ad hoc (no Apple Developer ID): the first start needs System Settings ›
+# Privacy & Security › Open Anyway.
 # Built from Homebrew, it needs the macOS version Homebrew built for (see docs/PACKAGING.md).
 #
 # Usage: scripts/packaging/macos/package.sh [--skip-build]
@@ -38,7 +39,7 @@ CONTENTS="$APP/Contents"
 step "Qt (macdeployqt)"
 # The second folder names the QML modules that C++ code loads (Qt WebEngine for web pages).
 macdeployqt "$APP" -qmldir="$ROOT/app/qml" \
-    -qmldir="$ROOT/scripts/packaging/macos/qml_imports" -verbose=1
+    -qmldir="$ROOT/scripts/packaging/qml_imports" -verbose=1
 for module in QtWebEngine QtQuick/Controls QtQuick/Dialogs; do
     [[ -d "$CONTENTS/Resources/qml/$module" ]] || { echo "error: QML module $module is missing" >&2; exit 1; }
 done

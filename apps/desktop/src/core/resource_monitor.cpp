@@ -7,7 +7,12 @@
 #include <limits>
 
 #if defined(Q_OS_WIN)
+// IP Helper (GetIfTable2): winsock2.h before windows.h, and ws2ipdef.h before iphlpapi.h,
+// which declares the interface table (netioapi.h) only then.
+#  include <winsock2.h>
+#  include <ws2ipdef.h>
 #  include <windows.h>
+#  include <iphlpapi.h>
 #  include <psapi.h>
 #else
 #  include <cerrno>
@@ -132,6 +137,25 @@ std::optional<NetworkTotals> networkTotals()
         totals.receivedBytes += fields.at(0).toULongLong();
         totals.sentBytes += fields.at(8).toULongLong();
     }
+    return totals;
+#elif defined(Q_OS_WIN)
+    // The interface table with 64-bit counters. Only hardware interfaces, and not their
+    // filter layers (NDIS filters repeat an adapter's counters under another row).
+    MIB_IF_TABLE2* table = nullptr;
+    if (GetIfTable2(&table) != NO_ERROR || !table) {
+        return std::nullopt;
+    }
+    NetworkTotals totals;
+    for (ULONG i = 0; i < table->NumEntries; ++i) {
+        const MIB_IF_ROW2& row = table->Table[i];
+        if (row.Type == IF_TYPE_SOFTWARE_LOOPBACK || !row.InterfaceAndOperStatusFlags.HardwareInterface
+            || row.InterfaceAndOperStatusFlags.FilterInterface) {
+            continue;
+        }
+        totals.sentBytes += row.OutOctets;
+        totals.receivedBytes += row.InOctets;
+    }
+    FreeMibTable(table);
     return totals;
 #else
     return std::nullopt;

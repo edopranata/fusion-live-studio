@@ -13,12 +13,15 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-# Qt (MSVC 2022, 64-bit) with Qt Multimedia.
-if (Test-Path "$QtRoot\$QtVersion\msvc2022_64\bin\qmake.exe") {
+# Qt (MSVC 2022, 64-bit) with Qt Multimedia, Qt WebEngine (browser and text inputs, and the
+# built-in presentation converter; needs Qt Positioning and Qt WebChannel) and Qt PDF
+# (document inputs).
+if (Test-Path "$QtRoot\$QtVersion\msvc2022_64\bin\Qt6WebEngineCore.dll") {
     Write-Host "Qt $QtVersion already present in $QtRoot (cache hit)"
 } else {
     python -m pip install --quiet aqtinstall
-    python -m aqt install-qt windows desktop $QtVersion win64_msvc2022_64 -m qtmultimedia --outputdir $QtRoot
+    python -m aqt install-qt windows desktop $QtVersion win64_msvc2022_64 `
+        -m qtmultimedia qtwebengine qtpositioning qtwebchannel qtpdf --outputdir $QtRoot
     if ($LASTEXITCODE -ne 0) { throw "aqtinstall failed" }
 }
 

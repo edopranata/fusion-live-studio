@@ -219,6 +219,15 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Windows installer (user request 2026-12-14): Inno Setup package built and checked on CI
+  (`apps/desktop/scripts/packaging/windows`, `release.yml` builds macOS and Windows packages
+  and publishes both). Needs a check on the user's Windows 11 laptop (RTX 4070 Laptop GPU,
+  Ryzen 9): install, start, cameras, microphones, NVENC recording, a stream.
+  First CI build: installer 190 MB (141 GStreamer libraries, 269 plugins, GIO OpenSSL
+  module, CA certificates), package check passed. Web page tests: 11 left out on the CI
+  runner (no GPU, pages without transparency); transparency needs a check on the PC.
+- Windows network totals (`GetIfTable2`) and output window on top (`SetWindowPos`)
+  written 2026-12-14; the network test runs in Windows CI; both need a check on the PC.
 - Repository layout (user request 2026-12-14): one repository, the desktop application in
   `apps/desktop/` (executable in `apps/desktop/app/`), room for an Android app under
   `apps/`; CI `desktop.yml` with path filters; release tags `desktop-v*`. Checked: full

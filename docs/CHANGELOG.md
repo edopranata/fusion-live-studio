@@ -4,6 +4,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Windows installer (`apps/desktop/scripts/packaging/windows`, Inno Setup): Qt with Qt
+  WebEngine and Qt PDF, GStreamer with its plugins, TLS module and CA certificates, and the
+  Visual C++ runtime, so a PC needs nothing else installed; checked offscreen on CI and
+  attached to releases next to the macOS disk image. Browser, text and document inputs are
+  now built on Windows too.
+- Windows: network upload and download in the status bar (`GetIfTable2`), and *Keep
+  Fullscreen Output on Top* keeps the output above other applications (topmost window).
+
 ### Changed
 - First start of the macOS package: README, website and release notes describe System
   Settings › Privacy & Security › *Open Anyway* (right-click › Open no longer works since
