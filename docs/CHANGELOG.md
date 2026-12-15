@@ -21,6 +21,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   the project's status and milestones, the repository layout, FFmpeg used only through
   GStreamer, the database tables as built and the GPL-3.0-or-later license.
 
+### Fixed
+- IP cameras: after lost or late network packets the picture no longer flashes green for a
+  second or two (seen on Windows). The H.264/H.265 depayloader now waits for a keyframe and
+  asks the camera for one, and the decoder drops damaged frames instead of showing them.
+  The log names the video decoder of each IP camera and counts lost picture packets (until
+  now only sound packets were counted).
+
 ## [0.1.0] - 2026-12-14
 
 First public release, a **pre-release**: the application is used in rehearsals, not yet
