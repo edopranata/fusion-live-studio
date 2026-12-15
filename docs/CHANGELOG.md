@@ -5,6 +5,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- `docs/PLATFORM_TEST_STATUS.md`: per feature and platform (Mac, Windows, Linux), what was
+  tried on a real computer, what only automated tests cover, known problems and what is
+  not available.
 - Windows installer (`apps/desktop/scripts/packaging/windows`, Inno Setup): Qt with Qt
   WebEngine and Qt PDF, GStreamer with its plugins, TLS module and CA certificates, and the
   Visual C++ runtime, so a PC needs nothing else installed; checked offscreen on CI and
