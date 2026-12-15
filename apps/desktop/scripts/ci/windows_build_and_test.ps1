@@ -31,9 +31,11 @@ if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 # No display on CI: render offscreen.
 $env:QT_QPA_PLATFORM = "offscreen"
+# A failed test runs once more: on the shared runners a test that waits for a picture can
+# miss its time limit now and then. A test that fails twice still fails the job.
 if ($ExcludeTests) {
-    ctest --preset debug -E $ExcludeTests
+    ctest --preset debug --repeat until-pass:2 -E $ExcludeTests
 } else {
-    ctest --preset debug
+    ctest --preset debug --repeat until-pass:2
 }
 if ($LASTEXITCODE -ne 0) { throw "tests failed" }

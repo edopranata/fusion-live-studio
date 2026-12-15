@@ -225,7 +225,10 @@ live updates). Drawn by one page template on the renderer of M7g.
   text changes when 0.2.0 is released.
 - Website workflow fixed (user approval 2026-12-16): after the icon merge the deploy step
   found no artifact twice although the upload had succeeded (known race in
-  actions/deploy-pages); build and deploy are now separate jobs. Checked when it runs on `main`.
+  actions/deploy-pages); build and deploy are now separate jobs. Deployed from `main` on 2026-12-16 (build and deploy jobs passed).
+- CI retries a failed test once on Linux and Windows too (user approval 2026-12-16): scene
+  layer tests (`SceneSourceTest`) and a browser test failed once each on the hosted runners
+  (2026-12-15) and passed when run again.
 - Platform test status (user request 2026-12-15): `docs/PLATFORM_TEST_STATUS.md`, one table
   per area with 🟢 tried / 🟡 not tried yet / 🔴 problem / ⚪ not available for Mac,
   Windows and Linux; updated after each check on a real computer.
