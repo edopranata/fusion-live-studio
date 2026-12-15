@@ -16,6 +16,8 @@ follows a show: set up, inputs, switching, sound, outputs, then load and shutdow
 
 Plan about 2 hours, plus the long run at the end if you want it.
 
+Status of every feature per platform (Mac, Windows, Linux): `PLATFORM_TEST_STATUS.md`.
+
 ## 1. Set up
 
 - [ ] **Power and hubs.** Mac on its charger, Low Power Mode off. One capture device per USB

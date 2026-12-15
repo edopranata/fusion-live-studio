@@ -219,6 +219,9 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Platform test status (user request 2026-12-15): `docs/PLATFORM_TEST_STATUS.md`, one table
+  per area with 🟢 tried / 🟡 not tried yet / 🔴 problem / ⚪ not available for Mac,
+  Windows and Linux; updated after each check on a real computer.
 - First run on the user's Windows laptop (2026-12-15): the installer starts the app. Finding:
   an IP camera's picture flashed green for 1-2 seconds (damaged H.264 frames after lost or
   late RTP packets; the Windows decoders show them, VideoToolbox hides them). Fixed: the
