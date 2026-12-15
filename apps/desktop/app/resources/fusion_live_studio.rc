@@ -1,0 +1,2 @@
+// Windows resources of the executable: the application icon (Explorer, taskbar, shortcuts).
+IDI_ICON1 ICON "icon/FusionLiveStudio.ico"

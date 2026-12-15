@@ -147,6 +147,15 @@ uninstaller.
 - **Hardware encoders** come from the GStreamer plugins (`nvh264enc`, `qsvh264enc`,
   `amfh264enc`, `mfh264enc`); they need the graphics card's driver. Without one, x264.
 
+## Application icon
+
+The icon's source is `app/resources/icon/fusion_live_studio.svg`. After a change, run
+`scripts/packaging/make_icons.sh` (macOS: needs `rsvg-convert` from librsvg, `iconutil` and
+`python3`) and commit the generated files next to it: `FusionLiveStudio.icns` (bundle icon,
+`MACOSX_BUNDLE_ICON_FILE`), `FusionLiveStudio.ico` (Windows executable through
+`app/resources/fusion_live_studio.rc`, and the installer's `SetupIconFile`) and
+`fusion_live_studio_256.png` (window icon, `:/icon/` in the Qt resources).
+
 ## Other platforms
 
 - **Linux:** AppImage or Flatpak. Not written yet.

@@ -68,6 +68,7 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -99,6 +100,7 @@ int main(int argc, char* argv[])
     QGuiApplication::setApplicationName(QStringLiteral("FusionLiveStudio"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Fusion Live Studio"));
     QGuiApplication::setApplicationVersion(QStringLiteral(FUSION_VERSION));
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/icon/fusion_live_studio_256.png")));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Fusion Live Studio"));

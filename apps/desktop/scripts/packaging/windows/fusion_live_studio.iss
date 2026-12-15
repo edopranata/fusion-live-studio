@@ -33,6 +33,8 @@ Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
+; Icon of the installer itself (the program carries the same icon in its resources).
+SetupIconFile={#SourcePath}..\..\..\app\resources\icon\FusionLiveStudio.ico
 UninstallDisplayIcon={app}\FusionLiveStudio.exe
 UninstallDisplayName=Fusion Live Studio {#AppVersion}
 CloseApplications=yes

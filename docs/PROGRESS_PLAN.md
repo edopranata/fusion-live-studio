@@ -222,6 +222,10 @@ live updates). Drawn by one page template on the renderer of M7g.
 - Platform test status (user request 2026-12-15): `docs/PLATFORM_TEST_STATUS.md`, one table
   per area with 🟢 tried / 🟡 not tried yet / 🔴 problem / ⚪ not available for Mac,
   Windows and Linux; updated after each check on a real computer.
+- Application icon (user request 2026-12-15, concept "F with a live dot" chosen from
+  three): SVG source and generated `.icns`, `.ico` and PNG in `app/resources/icon/`;
+  bundle icon on macOS, executable and installer icon on Windows, window icon from the
+  Qt resources. Checked in the macOS debug bundle; the Windows icon needs a check on the PC.
 - First run on the user's Windows laptop (2026-12-15): the installer starts the app. Finding:
   an IP camera's picture flashed green for 1-2 seconds (damaged H.264 frames after lost or
   late RTP packets; the Windows decoders show them, VideoToolbox hides them). Fixed: the
@@ -229,7 +233,6 @@ live updates). Drawn by one page template on the renderer of M7g.
   (`gst_input_source.cpp`). The log now names each camera's video decoder and counts lost
   picture packets; the user's first log (3 cameras, about 90 min) only counted sound packets
   (a few lost). IP camera tests pass (RTSP loopback); needs a check on the PC.
-
 - Windows installer (user request 2026-12-14): Inno Setup package built and checked on CI
   (`apps/desktop/scripts/packaging/windows`, `release.yml` builds macOS and Windows packages
   and publishes both). Needs a check on the user's Windows 11 laptop (RTX 4070 Laptop GPU,
