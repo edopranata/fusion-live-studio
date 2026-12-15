@@ -239,7 +239,15 @@ live updates). Drawn by one page template on the renderer of M7g.
   depayloader waits for a keyframe and requests one, the decoder discards corrupted frames
   (`gst_input_source.cpp`). The log now names each camera's video decoder and counts lost
   picture packets; the user's first log (3 cameras, about 90 min) only counted sound packets
-  (a few lost). IP camera tests pass (RTSP loopback); needs a check on the PC.
+  (a few lost). IP camera tests pass (RTSP loopback). Checked on the PC (2026-12-15): no
+  green frames; the new log shows `d3d12h264dec` and up to about 40 lost picture packets
+  per 10 s on one camera (its network link), dropped without green frames.
+- Fullscreen output on Windows (user report 2026-12-15): opened on the laptop's display
+  although the log named the external display. Placement moved to
+  `DisplayOutputModel::placeOnScreen` (screen, then one `setGeometry`) and `checkScreen`
+  (logs the window's display, places it again once). Builds and tests pass on macOS;
+  checked by the user on the Windows laptop with an external
+  display (2026-12-16): the output opens on the chosen display.
 - Windows installer (user request 2026-12-14): Inno Setup package built and checked on CI
   (`apps/desktop/scripts/packaging/windows`, `release.yml` builds macOS and Windows packages
   and publishes both). Needs a check on the user's Windows 11 laptop (RTX 4070 Laptop GPU,

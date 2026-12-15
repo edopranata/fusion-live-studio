@@ -83,6 +83,15 @@ public:
     Q_INVOKABLE void setOnTop(bool onTop);
     // Puts the shown output window above every application, or back among them.
     Q_INVOKABLE void applyLevel(QWindow* window, bool above);
+    // Moves window onto the output's screen, covering it, and shows it there: fullscreen,
+    // or as a normal window of the screen's size. One setGeometry with the screen set
+    // first: QML sets x, y, width and height one at a time, and on Windows, with displays
+    // of different scale, a step could be converted with the main display's scale and the
+    // window then went fullscreen on the main display.
+    Q_INVOKABLE void placeOnScreen(QWindow* window, bool fullscreen);
+    // Logs the screen the shown output window is on; if it is not the output's screen,
+    // logs a warning and places the window once more. Returns true when it is there.
+    Q_INVOKABLE bool checkScreen(QWindow* window);
 
 signals:
     void screensChanged();
