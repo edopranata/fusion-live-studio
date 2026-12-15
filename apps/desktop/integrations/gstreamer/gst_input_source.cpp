@@ -22,6 +22,7 @@
 #include <gst/app/gstappsrc.h>
 #include <gst/audio/audio.h>
 #include <gst/gst.h>
+#include <gst/video/gstvideodecoder.h>
 #include <gst/video/video.h>
 
 #include <algorithm>
@@ -315,6 +316,8 @@ struct DriftProbe {
     int reportedRestarts = 0;
     guint64 reportedLost = 0;
     guint64 reportedLate = 0;
+    guint64 reportedPictureLost = 0;
+    guint64 reportedPictureLate = 0;
     // Sound the network lost (gap events after the jitter buffer reported lost packets):
     // filled with silence in front of the next block, so the time stays right.
     std::int64_t pendingGapNs = 0;
@@ -335,11 +338,18 @@ void deleteDriftProbe(gpointer data)
     delete static_cast<DriftProbePtr*>(data);
 }
 
-// Lost and late packets of the camera's sound so far (the jitter buffer whose stream is audio).
-std::pair<guint64, guint64> soundPacketTrouble(DriftProbe& probe)
-{
+// Lost and late packets of the camera so far, of its sound (the jitter buffer whose stream
+// is audio) and of its picture (the other jitter buffers).
+struct PacketTrouble {
     guint64 lost = 0;
     guint64 late = 0;
+    guint64 pictureLost = 0;
+    guint64 pictureLate = 0;
+};
+
+PacketTrouble cameraPacketTrouble(DriftProbe& probe)
+{
+    PacketTrouble trouble;
     std::lock_guard lock(probe.mutex);
     for (const auto& ref : probe.jitterBuffers) {
         auto* buffer = static_cast<GstElement*>(g_weak_ref_get(ref.get()));
@@ -370,23 +380,21 @@ std::pair<guint64, guint64> soundPacketTrouble(DriftProbe& probe)
                 gst_object_unref(sinkPad);
             }
         }
-        if (audio) {
-            GstStructure* stats = nullptr;
-            g_object_get(buffer, "stats", &stats, nullptr);
-            if (stats) {
-                guint64 value = 0;
-                if (gst_structure_get_uint64(stats, "num-lost", &value)) {
-                    lost += value;
-                }
-                if (gst_structure_get_uint64(stats, "num-late", &value)) {
-                    late += value;
-                }
-                gst_structure_free(stats);
+        GstStructure* stats = nullptr;
+        g_object_get(buffer, "stats", &stats, nullptr);
+        if (stats) {
+            guint64 value = 0;
+            if (gst_structure_get_uint64(stats, "num-lost", &value)) {
+                (audio ? trouble.lost : trouble.pictureLost) += value;
             }
+            if (gst_structure_get_uint64(stats, "num-late", &value)) {
+                (audio ? trouble.late : trouble.pictureLate) += value;
+            }
+            gst_structure_free(stats);
         }
         gst_object_unref(buffer);
     }
-    return {lost, late};
+    return trouble;
 }
 
 void reportCameraSound(DriftProbe& probe)
@@ -398,7 +406,18 @@ void reportCameraSound(DriftProbe& probe)
         return;
     }
     if (now - probe.lastReportNs >= kSoundReportNs) {
-        const auto [lost, late] = soundPacketTrouble(probe);
+        const PacketTrouble trouble = cameraPacketTrouble(probe);
+        const guint64 lost = trouble.lost;
+        const guint64 late = trouble.late;
+        const guint64 pictureLost = trouble.pictureLost - probe.reportedPictureLost;
+        const guint64 pictureLate = trouble.pictureLate - probe.reportedPictureLate;
+        if (pictureLost > 0 || pictureLate > 0) {
+            qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "picture in the last"
+                                      << (now - probe.lastReportNs) / 1'000'000'000 << "s: network:"
+                                      << pictureLost << "packet(s) lost," << pictureLate << "too late";
+        }
+        probe.reportedPictureLost = trouble.pictureLost;
+        probe.reportedPictureLate = trouble.pictureLate;
         const int gaps = probe.compensator.gaps() - probe.reportedGaps;
         const int restarts = probe.compensator.restarts() - probe.reportedRestarts;
         const std::int64_t aheadMs = (probe.compensator.gapAheadNs() - probe.reportedAheadNs) / 1'000'000;
@@ -519,10 +538,39 @@ GstPadProbeReturn onAacRtpPacket(GstPad* pad, GstPadProbeInfo* info, gpointer da
     return GST_PAD_PROBE_OK;
 }
 
+// After lost or late packets (UDP; rtspsrc drops what comes after its latency) a frame
+// lacks data its decoder needs. Some decoders show such frames: Windows' Direct3D and NVIDIA
+// decoders as green areas until the next keyframe. The depayloader waits for a keyframe
+// after a loss and asks the camera for one at once (RTCP), and decoders drop frames marked
+// corrupted: the picture holds for a moment instead.
+void keepBrokenFramesAway(GstElement* element, const char* factoryName, const QString& camera)
+{
+    GObjectClass* klass = G_OBJECT_GET_CLASS(element);
+    if (std::strcmp(factoryName, "rtph264depay") == 0 || std::strcmp(factoryName, "rtph265depay") == 0) {
+        if (g_object_class_find_property(klass, "wait-for-keyframe")) {
+            g_object_set(element, "wait-for-keyframe", TRUE, nullptr);
+        }
+        if (g_object_class_find_property(klass, "request-keyframe")) {
+            g_object_set(element, "request-keyframe", TRUE, nullptr);
+        }
+    } else if (GST_IS_VIDEO_DECODER(element)) {
+        const bool discards = g_object_class_find_property(klass, "discard-corrupted-frames") != nullptr;
+        if (discards) {
+            g_object_set(element, "discard-corrupted-frames", TRUE, nullptr);
+        }
+        qCInfo(lcMedia).noquote() << "IP camera" << camera << "decodes its picture with" << factoryName
+                                  << (discards ? "(damaged frames dropped)" : "");
+    }
+}
+
 void onDecoderElement(GstBin*, GstBin*, GstElement* element, gpointer data)
 {
     GstElementFactory* factory = gst_element_get_factory(element);
-    if (!factory || std::strcmp(GST_OBJECT_NAME(factory), "rtpmp4gdepay") != 0) {
+    if (!factory) {
+        return;
+    }
+    keepBrokenFramesAway(element, GST_OBJECT_NAME(factory), *static_cast<const QString*>(data));
+    if (std::strcmp(GST_OBJECT_NAME(factory), "rtpmp4gdepay") != 0) {
         return;
     }
     if (GstPad* sinkPad = gst_element_get_static_pad(element, "sink")) {

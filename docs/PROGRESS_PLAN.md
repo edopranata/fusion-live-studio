@@ -219,6 +219,14 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- First run on the user's Windows laptop (2026-12-15): the installer starts the app. Finding:
+  an IP camera's picture flashed green for 1-2 seconds (damaged H.264 frames after lost or
+  late RTP packets; the Windows decoders show them, VideoToolbox hides them). Fixed: the
+  depayloader waits for a keyframe and requests one, the decoder discards corrupted frames
+  (`gst_input_source.cpp`). The log now names each camera's video decoder and counts lost
+  picture packets; the user's first log (3 cameras, about 90 min) only counted sound packets
+  (a few lost). IP camera tests pass (RTSP loopback); needs a check on the PC.
+
 - Windows installer (user request 2026-12-14): Inno Setup package built and checked on CI
   (`apps/desktop/scripts/packaging/windows`, `release.yml` builds macOS and Windows packages
   and publishes both). Needs a check on the user's Windows 11 laptop (RTX 4070 Laptop GPU,
