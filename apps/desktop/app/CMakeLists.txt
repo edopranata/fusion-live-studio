@@ -60,7 +60,23 @@ set_target_properties(fusion_live_studio PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     # Custom plist: adds camera/microphone usage descriptions required by macOS.
-    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist.in")
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist.in"
+    MACOSX_BUNDLE_ICON_FILE "FusionLiveStudio.icns")
+
+# Application icon (generated from resources/icon/fusion_live_studio.svg by
+# scripts/packaging/make_icons.sh): bundle icon on macOS, executable icon on Windows,
+# window icon from the Qt resources everywhere.
+if(APPLE)
+    set(fusion_icns "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon/FusionLiveStudio.icns")
+    set_source_files_properties("${fusion_icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(fusion_live_studio PRIVATE "${fusion_icns}")
+elseif(WIN32)
+    target_sources(fusion_live_studio PRIVATE resources/fusion_live_studio.rc)
+endif()
+qt_add_resources(fusion_live_studio "app_icon"
+    PREFIX "/icon"
+    BASE resources/icon
+    FILES resources/icon/fusion_live_studio_256.png)
 
 set(FUSION_QML_FILES
     qml/Main.qml

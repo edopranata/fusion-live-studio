@@ -13,6 +13,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   Visual C++ runtime, so a PC needs nothing else installed; checked offscreen on CI and
   attached to releases next to the macOS disk image. Browser, text and document inputs are
   now built on Windows too.
+- Application icon: a white F with a red "live" dot on a dark rounded square. Source
+  `apps/desktop/app/resources/icon/fusion_live_studio.svg`; `scripts/packaging/make_icons.sh`
+  generates the macOS bundle icon (`.icns`), the Windows icon (`.ico`, executable and
+  installer) and the window icon; the website uses it as its favicon.
 - Windows: network upload and download in the status bar (`GetIfTable2`), and *Keep
   Fullscreen Output on Top* keeps the output above other applications (topmost window).
 
