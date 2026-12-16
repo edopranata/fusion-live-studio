@@ -47,6 +47,43 @@ void DisplayOutputModel::applyLevel(QWindow* window, bool above)
     }
 }
 
+void DisplayOutputModel::placeOnScreen(QWindow* window, bool fullscreen)
+{
+    if (window == nullptr || m_screen == nullptr) {
+        return;
+    }
+    const QRect area = m_screen->geometry();
+    window->setScreen(m_screen);
+    window->setGeometry(area);
+    if (fullscreen) {
+        window->showFullScreen();
+    } else {
+        window->showNormal();
+        window->setGeometry(area);
+    }
+}
+
+bool DisplayOutputModel::checkScreen(QWindow* window)
+{
+    if (window == nullptr || m_screen == nullptr || !window->isVisible()) {
+        return true;
+    }
+    const QScreen* actual = window->screen();
+    const QRect frame = window->geometry();
+    if (actual == m_screen.data() && m_screen->geometry().contains(frame.center())) {
+        qCInfo(lcUi).noquote() << "Display output window is on" << labelOf(m_screen);
+        return true;
+    }
+    qCWarning(lcUi).noquote() << "Display output window landed on" << labelOf(actual)
+                              << "instead of" << labelOf(m_screen) << "- placing it again";
+    const bool fullscreen = (window->windowStates() & Qt::WindowFullScreen) != 0;
+    if (fullscreen) {
+        window->showNormal();
+    }
+    placeOnScreen(window, fullscreen);
+    return false;
+}
+
 bool DisplayOutputModel::keepDisplayAwake() const
 {
     return m_settings.data().keepDisplayAwake;

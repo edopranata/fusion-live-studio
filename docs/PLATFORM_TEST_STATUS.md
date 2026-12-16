@@ -1,6 +1,6 @@
 # Platform Test Status
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 What has been tried by a person on a real computer with real devices, per platform, and
 what is only covered by automated tests so far. Automated tests (`ctest`) run on every
@@ -88,7 +88,7 @@ started by a person, and there is no Linux package yet.
 | Recording to a file | 🟢 | 🟡 | 🟡 | |
 | Hardware encoder | 🟢 | 🟡 | 🟡 | Mac: VideoToolbox; Windows: NVENC expected on the RTX laptop (the log names the encoder) |
 | ISO files per input, MP4 copies | 🟡 | 🟡 | 🟡 | |
-| Fullscreen Program on the external display | 🟢 | 🔴 | 🟡 | Windows: opened on the laptop's display (2026-12-15); fix in PR #7 waits for a check |
+| Fullscreen Program on the external display | 🟢 | 🟢 | 🟡 | Windows: opened on the laptop's display (2026-12-15); fixed, checked on the laptop with an external display (2026-12-16) |
 | Multiview on a second display | 🟢 | 🟡 | 🟡 | |
 | Output stays above other applications (Teams room window) | 🟡 | 🟡 | ⚪ | Not built for Linux |
 | Display unplugged while the output is open | 🟡 | 🟡 | 🟡 | |

@@ -117,26 +117,32 @@ Window {
         // Never over the main window's own display: it would cover everything the user needs.
         if (display.onTop && !(homeScreen && homeScreen.name === target.name)) {
             setCovering(true)
-            placeOn(target, target.width, target.height)
-            show()
+            display.placeOnScreen(root, false)
             display.applyLevel(root, true)
             requestActivate() // Esc closes it
+            later(500, () => root.checkPlacement())
             return
         }
         setCovering(false)
         // Cover the target display as a normal window first, so the window lives on
         // that display; then make it fullscreen there.
-        placeOn(target, target.width, target.height)
-        showNormal()
+        display.placeOnScreen(root, false)
         later(150, () => {
-            const info = root.screenInfo(root.display.screen)
-            if (root.display.active && root.display.fullscreen && info) {
-                root.placeOn(info, info.width, info.height)
-                root.showFullScreen()
+            if (root.display.active && root.display.fullscreen) {
+                root.display.placeOnScreen(root, true)
                 root.raise()
                 root.requestActivate()
+                root.later(Qt.platform.os === "osx" ? 1000 : 500, () => root.checkPlacement())
             }
         })
+    }
+
+    // The window manager may still have put the window elsewhere: check once, and log
+    // where it is (the display model places it again if needed).
+    function checkPlacement() {
+        if (display.active && display.fullscreen && !display.checkScreen(root) && covering) {
+            display.applyLevel(root, true)
+        }
     }
 
     function enterWindow() {

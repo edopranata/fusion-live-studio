@@ -38,6 +38,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Website publishing: the Pages workflow builds and uploads in one job and deploys in a
   second one, with `upload-pages-artifact@v5`, `deploy-pages@v5` and `actions: read`. In one
   job the deploy step sometimes found no uploaded site (after the icon change, 2026-12-16).
+- Windows: the fullscreen output opened on the main display instead of the chosen external
+  display. The window is now placed on its display in one step (screen first, then the
+  whole area); half a second later the app checks where it is, logs it and places it again
+  if needed.
 - IP cameras: after lost or late network packets the picture no longer flashes green for a
   second or two (seen on Windows). The H.264/H.265 depayloader now waits for a keyframe and
   asks the camera for one, and the decoder drops damaged frames instead of showing them.
