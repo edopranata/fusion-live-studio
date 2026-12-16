@@ -60,6 +60,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   together, so sources that arrive at different times line up (a USB camera was about
   230 ms ahead of an IP camera and an HDMI capture of the same camera). Changing it starts
   the source again for a moment.
+- macOS: the MacBook's microphone (and other mono devices, e.g. a USB camera's sound) was
+  heard on the right side only. macOS also offers a mono microphone as stereo and then fills
+  one side; audio inputs and camera sound now ask a device for the channel count it lists
+  first, its own, and a mono sound is heard on both sides.
 
 ## [0.2.0] - 2026-12-16
 
