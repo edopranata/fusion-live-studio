@@ -64,6 +64,14 @@ SwitcherViewModel::SwitcherViewModel(application::ProjectManager& projectManager
             &SwitcherViewModel::onSourceReplaced);
     connect(&m_output, &switcher::ProgramOutput::statusChanged, this,
             &SwitcherViewModel::outputStatusChanged);
+    // What is seen on the monitors, and how its inputs are doing.
+    for (const auto signal : {&switcher::Switcher::previewChanged, &switcher::Switcher::programChanged,
+                              &switcher::Switcher::layersChanged}) {
+        connect(&m_switcher, signal, this, &SwitcherViewModel::problemsChanged);
+    }
+    connect(&m_projectManager, &application::ProjectManager::inputsChanged, this, &SwitcherViewModel::problemsChanged);
+    connect(&m_projectManager, &application::ProjectManager::scenesChanged, this, &SwitcherViewModel::problemsChanged);
+    connect(&m_inputManager, &inputs::InputManager::sourceStatusChanged, this, &SwitcherViewModel::problemsChanged);
     connect(&m_output, &switcher::ProgramOutput::statsChanged, this,
             &SwitcherViewModel::outputStatsChanged);
 }
@@ -76,6 +84,52 @@ QString SwitcherViewModel::previewInputId() const
 QString SwitcherViewModel::previewInputName() const
 {
     return sourceName(m_switcher.preview());
+}
+
+QString SwitcherViewModel::problemOf(std::vector<QUuid> inputs) const
+{
+    const auto& project = m_projectManager.currentProject();
+    if (!project) {
+        return {};
+    }
+    QStringList problems;
+    for (const QUuid& id : inputs) {
+        const inputs::InputSource* source = m_inputManager.source(id);
+        const application::InputDefinition* input = m_projectManager.findInput(id);
+        if (!source || !input || !input->enabled) {
+            continue;
+        }
+        const inputs::InputStatus status = source->status();
+        if (status != inputs::InputStatus::Disconnected && status != inputs::InputStatus::Error) {
+            continue;
+        }
+        const QString why = source->statusMessage().isEmpty()
+                                ? (status == inputs::InputStatus::Error ? tr("failed") : tr("disconnected"))
+                                : source->statusMessage().section(QLatin1Char('\n'), 0, 0); // without the advice
+        problems.append(QStringLiteral("%1: %2").arg(input->name, why));
+    }
+    return problems.join(QStringLiteral("\n"));
+}
+
+QString SwitcherViewModel::previewProblem() const
+{
+    const auto& project = m_projectManager.currentProject();
+    return project ? problemOf(application::onAirInputs(*project, m_switcher.preview())) : QString();
+}
+
+QString SwitcherViewModel::programProblem() const
+{
+    const auto& project = m_projectManager.currentProject();
+    if (!project) {
+        return {};
+    }
+    std::vector<QUuid> inputs = application::onAirInputs(*project, m_switcher.program());
+    for (const QUuid& id : m_switcher.layerInputs()) {
+        if (std::find(inputs.begin(), inputs.end(), id) == inputs.end()) {
+            inputs.push_back(id);
+        }
+    }
+    return problemOf(std::move(inputs));
 }
 
 bool SwitcherViewModel::previewIsScene() const

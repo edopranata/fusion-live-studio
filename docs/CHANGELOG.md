@@ -38,6 +38,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   which ends the monitor's sound. The mix goes on without the monitor as before, and the
   monitor is now tried again after 1, 3, 10 and 30 s, then every minute, and at once when
   an output device comes or goes.
+### Added
+- Preview and Program show a blinking red "NO LIVE PICTURE" bar with the input's name and
+  reason when an input seen there (the input itself, an input of its scene, or a Program
+  layer) lost its device or failed. Until now the monitors kept its last picture, which
+  looked live; only the input's tile said "Disconnected". The bar is on the operator's
+  monitors only, never in the stream, recording or fullscreen output.
 
 ## [0.2.0] - 2026-12-16
 
