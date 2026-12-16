@@ -39,6 +39,7 @@ started by a person, and there is no Linux package yet.
 | PTZ control (ONVIF) | 🟢 | 🟢 | 🟡 | Windows: the 3 cameras connect; moving them not reported yet |
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
 | Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |
+| Audio device (USB microphone) plugged in again while the app runs | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): came back only after a restart; fix waiting for a check |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
 | Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |

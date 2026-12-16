@@ -90,11 +90,14 @@ void DeviceMonitor::addOnce(std::vector<Entry>& entries, Entry entry)
 namespace {
 
 // Providers that never report a device plugged in or out (GStreamer 1.28 on macOS: they
-// list the devices once). They are asked again from time to time; a provider asked
+// list the devices once; on Windows the WASAPI provider was seen not to report a USB
+// microphone plugged in). They are asked again from time to time; a provider asked
 // directly lists the devices present at that moment.
-constexpr const char* kPolledProviders[] = {"avfdeviceprovider", "osxaudiodeviceprovider"};
+constexpr const char* kPolledProviders[] = {"avfdeviceprovider", "osxaudiodeviceprovider", "wasapi2deviceprovider"};
 // Properties of the ids these providers give their devices.
 constexpr const char* kPolledIdProperties[] = {"avf.unique_id", "unique-id"};
+// Or their device.api.
+constexpr const char* kPolledApis[] = {"wasapi2"};
 constexpr int kCameraPollMs = 2000;
 constexpr int kAudioPollMs = 5000; // listing audio devices takes about 0.1 s
 
@@ -104,8 +107,12 @@ bool fromPolledProvider(GstDevice* device)
     if (!properties) {
         return false;
     }
-    const bool polled = std::any_of(std::begin(kPolledIdProperties), std::end(kPolledIdProperties),
-                                    [&](const char* key) { return gst_structure_has_field(properties, key); });
+    const gchar* api = gst_structure_get_string(properties, "device.api");
+    const bool polled =
+        std::any_of(std::begin(kPolledIdProperties), std::end(kPolledIdProperties),
+                    [&](const char* key) { return gst_structure_has_field(properties, key); }) ||
+        std::any_of(std::begin(kPolledApis), std::end(kPolledApis),
+                    [&](const char* polledApi) { return g_strcmp0(api, polledApi) == 0; });
     gst_structure_free(properties);
     return polled;
 }
@@ -152,6 +159,18 @@ struct DeviceMonitor::Bridge {
     // What the polled providers listed last time (only used by poll tasks, one at a time).
     QStringList lastPresent;
     bool polledOnce = false;
+    // The polled providers' devices as asked last (owned references, under mutex). They are
+    // listed in place of the monitor's own: on Windows the monitor kept an old list of the
+    // WASAPI provider even when started again.
+    std::vector<GstDevice*> fresh;
+    bool haveFresh = false;
+
+    ~Bridge()
+    {
+        for (GstDevice* device : fresh) {
+            gst_object_unref(device);
+        }
+    }
 
     void notifyOwner()
     {
@@ -263,6 +282,7 @@ void DeviceMonitor::poll(bool force)
     QThreadPool::globalInstance()->start([monitor, bridge, deviceClass, label, force]() {
         // The devices of the polled providers now, and as the monitor lists them.
         QStringList present;
+        std::vector<GstDevice*> freshNow;
         gchar** providers = gst_device_monitor_get_providers(monitor);
         for (gchar** name = providers; name && *name; ++name) {
             if (std::none_of(std::begin(kPolledProviders), std::end(kPolledProviders),
@@ -275,6 +295,7 @@ void DeviceMonitor::poll(bool force)
                 auto* device = GST_DEVICE(item->data);
                 if (gst_device_has_classes(device, deviceClass)) {
                     present.append(deviceId(device));
+                    freshNow.push_back(GST_DEVICE(gst_object_ref(device)));
                 }
             }
             g_list_free_full(list, gst_object_unref);
@@ -284,8 +305,17 @@ void DeviceMonitor::poll(bool force)
         }
         const bool anyPolled = providers && *providers;
         g_strfreev(providers);
+        {
+            std::lock_guard lock(bridge->mutex);
+            std::swap(bridge->fresh, freshNow);
+            bridge->haveFresh = true;
+        }
+        for (GstDevice* device : freshNow) { // the previous list
+            gst_object_unref(device);
+        }
 
         bool changed = false;
+        bool news = false;
         if (anyPolled) {
             std::lock_guard probeLock(bridge->probeMutex);
             QStringList listed;
@@ -305,7 +335,7 @@ void DeviceMonitor::poll(bool force)
             }
             // Only after a change of the providers' own list: a device the monitor filters
             // out would otherwise restart it on every poll.
-            const bool news = !bridge->polledOnce || present != bridge->lastPresent;
+            news = !bridge->polledOnce || present != bridge->lastPresent;
             bridge->lastPresent = present;
             bridge->polledOnce = true;
             changed = alive && (force || (news && present != listed));
@@ -318,7 +348,7 @@ void DeviceMonitor::poll(bool force)
         }
         gst_object_unref(monitor);
         bridge->polling = false;
-        if (changed || force) {
+        if (changed || force || news) {
             bridge->notifyOwner();
         }
     });
@@ -473,11 +503,30 @@ void DeviceMonitor::refresh()
         std::lock_guard probeLock(m_bridge->probeMutex);
         list = m_provider ? gst_device_provider_get_devices(m_provider) : gst_device_monitor_get_devices(m_monitor);
     }
+    // Devices of the polled providers as they were asked last, in place of the monitor's.
+    std::vector<GstDevice*> fresh;
+    bool haveFresh = false;
+    {
+        std::lock_guard lock(m_bridge->mutex);
+        haveFresh = m_bridge->haveFresh && !m_provider;
+        if (haveFresh) {
+            for (GstDevice* device : m_bridge->fresh) {
+                fresh.push_back(GST_DEVICE(gst_object_ref(device)));
+            }
+        }
+    }
     for (GList* item = list; item; item = item->next) {
         auto* device = GST_DEVICE(item->data); // reference transferred to us
+        if (haveFresh && fromPolledProvider(device)) {
+            gst_object_unref(device);
+            continue;
+        }
         addOnce(current, Entry{describe(device), device});
     }
     g_list_free(list);
+    for (GstDevice* device : fresh) {
+        addOnce(current, Entry{describe(device), device});
+    }
 
     const auto contains = [](const std::vector<Entry>& entries, const MediaDevice& info) {
         for (const Entry& entry : entries) {

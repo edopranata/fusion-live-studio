@@ -4,6 +4,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- Windows: a USB microphone or camera sound plugged in again did not come back until the
+  application was restarted (neither in *Add Input* nor as a running input): GStreamer's
+  WASAPI device provider did not report it, and *Refresh* still showed its old list. Audio
+  devices on Windows are now asked for every 5 s, as on macOS, and listed as found then; an
+  audio input whose device returns starts again.
+- Windows: choosing a camera in *Add Input* now also chooses its microphone when Windows
+  names it after the camera, e.g. "Digital Audio Interface (Cam Link 4K)" or "OBSBOT
+  Tiny2 Microphone (OBSBOT Tiny2 Audio)"; until now only macOS names were recognised.
+
 ## [0.2.0] - 2026-12-16
 
 Second pre-release: the first Windows installer, the application icon, and fixes from the
