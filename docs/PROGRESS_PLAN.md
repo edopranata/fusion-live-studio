@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-14
+Last updated: 2026-12-16
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
@@ -216,6 +216,26 @@ live updates). Drawn by one page template on the renderer of M7g.
 | Own position by dragging in the editor, opacity slider (asked 2026-12-12) | Done offscreen | `TextInputTest.OwnPositionFollowsTheAlignedSideAndStaysInside`, `TickerOnlyMovesUpAndDown`, `BackgroundOpacityCoversPicturesToo`; drag and arrow keys simulated in the app; checked by the user (2026-12-13) |
 | Editor with live picture | Done offscreen | App run: fields follow the edited text, on-air state recognised; the live picture needs the native app |
 | Scoreboard, own templates, entry animations per letter | Later | Scoreboard needs its own control panel |
+
+## Credits roll (2026-12-16): Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-15, details agreed 2026-12-16): credits after the event, rolling
+over the closing video with a transparent background; written like in a word processor;
+shown as a Program layer or in a scene; speed only, no duration; rolls until everything
+has gone; the time until the credits are gone is shown. Built on a work branch, to be
+merged after release 0.2.0.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| New text kind "credits": rolls up from below the picture until nothing is left; transparent | Done offscreen and on Metal | `TextInputTest.CreditsRollUpUntilEverythingHasGone` |
+| Colour behind the column with opacity (asked by the user after trying it, 2026-12-16) | Done | `TextInputTest.CreditsCanHaveAColourBehindTheirColumn` |
+| Column at the left or right edge with a margin (asked 2026-12-16: half of the picture for the credits; *Adjust on Preview* squeezed the text) | Done | `TextInputTest.CreditsColumnCanBeAtTheLeftOrRightEdge` |
+| Play, pause, seek, back to the start; position and duration reported; speed changes the duration | Done | same test |
+| Rolls on air as Program input, Program layer or in a scene; back to the start off air | Done | `PlaybackDirectorTest.CreditsRollWhileOnAirAndGoBackToTheStartAfterwards`; scenes use the same rule as clips |
+| On air while the input starts (before its page is there) | Done | `TextInputTest.CreditsOnAirAtOnceRollWhenTheirPageIsThere` (failed on Metal before the fix) |
+| Only the stored format: no markup, limits on lines and length | Done | `TextInput.CreditsKeepOnlyTheirOwnFormat`, `CreditsAreLimited` |
+| Rich text editor (bold, italic, underline, size, colour, alignment, heading, role — name), paste cleaned | Done (editor text) | `CreditsDocument.*` (3 tests); the editor window itself needs a check in the native app |
+| Controls: transport and speed −/+ under Preview and Program, play/pause and time left on the tile | Implemented | Needs a check in the native app |
 
 ## M9: Optimization and release: Started (2026-12-13)
 

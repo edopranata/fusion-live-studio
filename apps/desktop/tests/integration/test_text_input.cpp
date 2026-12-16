@@ -105,6 +105,9 @@ const QColor kRed(255, 0, 0);
 TEST_F(TextInputTest, EveryKindShowsItsBoxAndText)
 {
     for (const QString& kind : application::textKinds()) {
+        if (kind == QStringLiteral("credits")) {
+            continue; // waits below the picture until played: CreditsRollUpUntilEverythingHasGone
+        }
         start(kind, {{QLatin1String(t::kColor), QStringLiteral("#ff0000")}, {QLatin1String(t::kAccent), QStringLiteral("#0000ff")},
                      {QLatin1String(t::kDate), true}});
         EXPECT_TRUE(becomes([&]() { return count(kGreen) > 200 && count(kRed) > 20; }))
@@ -156,6 +159,81 @@ TEST_F(TextInputTest, CountdownEndsWithItsText)
     EXPECT_TRUE(becomes([&]() { return count(kGreen) + count(kRed) > digits * 3 / 2; })) << "the end text is wider";
     QTest::qWait(300);
     EXPECT_TRUE(steady(1200));
+}
+
+TEST_F(TextInputTest, CreditsRollUpUntilEverythingHasGone)
+{
+    start(QStringLiteral("credits"), {{QLatin1String(t::kColor), QStringLiteral("#ff0000")}, {QLatin1String(t::kSize), 120},
+                                      {QLatin1String(t::kSpeed), 600}});
+    ASSERT_TRUE(m_source->hasPlayback());
+    ASSERT_TRUE(becomes([&]() { return m_source->status() == inputs::InputStatus::Running && m_source->playback().durationMs > 0; }));
+    const qint64 duration = m_source->playback().durationMs;
+    EXPECT_EQ(count(kRed), 0) << "waits below the picture";
+    EXPECT_EQ(m_source->playback().positionMs, 0);
+
+    m_source->play();
+    EXPECT_TRUE(becomes([&]() { return count(kRed) > 20; })) << "rolls in from the bottom";
+    EXPECT_TRUE(becomes([&]() { return m_source->playback().positionMs > 0; })) << "reports where it is";
+    m_source->pause();
+    QTest::qWait(400);
+    EXPECT_TRUE(steady(800)) << "stands still while paused";
+    const qint64 paused = m_source->playback().positionMs;
+    EXPECT_GT(paused, 0);
+
+    change(t::kSpeed, 300);
+    EXPECT_TRUE(becomes([&]() { return m_source->playback().durationMs > duration * 3 / 2; })) << "slower: takes longer";
+    EXPECT_FALSE(m_source->playback().playing);
+
+    m_source->seek(0);
+    EXPECT_TRUE(becomes([&]() { return count(kRed) == 0; })) << "back below the picture";
+    change(t::kSpeed, 1500);
+    m_source->play();
+    EXPECT_TRUE(becomes([&]() { return m_source->playback().ended; })) << "ends once everything has gone";
+    EXPECT_FALSE(m_source->playback().playing);
+    EXPECT_EQ(m_source->playback().positionMs, m_source->playback().durationMs);
+    EXPECT_TRUE(becomes([&]() { return count(kRed) == 0; })) << "nothing left on the picture";
+
+    m_source->play();
+    EXPECT_TRUE(becomes([&]() { return count(kRed) > 20; })) << "plays again from the beginning";
+    m_source->rewind();
+    EXPECT_TRUE(becomes([&]() { return count(kRed) == 0 && m_source->playback().positionMs == 0; }));
+    EXPECT_EQ(picture().pixelColor(320, 180).alpha(), 0) << "transparent";
+}
+
+TEST_F(TextInputTest, CreditsCanHaveAColourBehindTheirColumn)
+{
+    start(QStringLiteral("credits"), {{QLatin1String(t::kBackground), QStringLiteral("color")}, {QLatin1String(t::kOpacity), 100},
+                                      {QLatin1String(t::kWidth), 50}});
+    // The band stands still, as high as the picture, also before the roll is played.
+    EXPECT_TRUE(becomes([&]() { return picture().pixelColor(320, 10).green() > 200 && picture().pixelColor(320, 350).green() > 200; }));
+    EXPECT_EQ(picture().pixelColor(320, 10).alpha(), 255);
+    EXPECT_EQ(picture().pixelColor(20, 180).alpha(), 0) << "transparent beside the column";
+    change(t::kOpacity, 40);
+    EXPECT_TRUE(becomes([&]() { return std::abs(picture().pixelColor(320, 180).alpha() - 102) < 15; })) << "see-through";
+}
+
+TEST_F(TextInputTest, CreditsColumnCanBeAtTheLeftOrRightEdge)
+{
+    start(QStringLiteral("credits"), {{QLatin1String(t::kBackground), QStringLiteral("color")}, {QLatin1String(t::kOpacity), 100},
+                                      {QLatin1String(t::kWidth), 50}, {QLatin1String(t::kColumn), QStringLiteral("left")},
+                                      {QLatin1String(t::kMargin), 0}});
+    const auto covered = [&](int x) { return picture().pixelColor(x, 180).alpha() == 255; };
+    EXPECT_TRUE(becomes([&]() { return covered(10) && covered(300) && !covered(340) && !covered(630); })) << "the left half";
+    change(t::kColumn, QStringLiteral("right"));
+    EXPECT_TRUE(becomes([&]() { return !covered(10) && !covered(300) && covered(340) && covered(630); })) << "the right half";
+    change(t::kMargin, 60); // 20 pixels on a 360-line picture
+    EXPECT_TRUE(becomes([&]() { return !covered(630) && covered(600); })) << "away from the edge";
+    change(t::kWidth, 100);
+    EXPECT_TRUE(becomes([&]() { return covered(10) && covered(600) && !covered(630); }))
+        << "as wide as the picture less the margin, never past it";
+}
+
+TEST_F(TextInputTest, CreditsOnAirAtOnceRollWhenTheirPageIsThere)
+{
+    start(QStringLiteral("credits"), {{QLatin1String(t::kColor), QStringLiteral("#ff0000")}, {QLatin1String(t::kSize), 120},
+                                      {QLatin1String(t::kSpeed), 600}});
+    m_source->play(); // before the page has loaded, as the playback director does
+    EXPECT_TRUE(becomes([&]() { return count(kRed) > 20; }));
 }
 
 TEST_F(TextInputTest, TickerMovesOnlyWhileShown)
