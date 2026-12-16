@@ -39,6 +39,7 @@ started by a person, and there is no Linux package yet.
 | PTZ control (ONVIF) | 🟢 | 🟢 | 🟡 | Windows: the 3 cameras connect; moving them not reported yet |
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
 | Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |
+| Delay per input (picture and its sound) | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the built-in camera at 500 ms showed movements about half a second late, at 30 fps (user, log); lining up a USB-C camera with an IP camera at 230 ms still to try |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
 | Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |
