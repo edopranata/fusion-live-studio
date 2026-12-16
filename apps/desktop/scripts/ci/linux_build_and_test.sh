@@ -18,4 +18,6 @@ cmake --preset debug -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DFUSION_WARNINGS_AS_ERROR
     -DFUSION_FETCH_QTKEYCHAIN=ON
 cmake --build --preset debug -- -k 0  # report every failing file
 # No display on CI: render offscreen. Qt finds its plugins relative to its libraries.
-QT_QPA_PLATFORM=offscreen ctest --preset debug
+# A failed test runs once more: on the shared runners a test that waits for a picture can
+# miss its time limit now and then. A test that fails twice still fails the job.
+QT_QPA_PLATFORM=offscreen ctest --preset debug --repeat until-pass:2

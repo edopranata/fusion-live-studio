@@ -27,6 +27,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   figures, feature cards with icons, a copy button for the build commands. Light
   animations only (CSS, sections fade in when scrolled to), none with "reduce motion";
   no new dependencies. Windows is shown as "installer coming" until the release.
+- CI on Linux and Windows runs a failed test once more (`ctest --repeat until-pass:2`), as
+  on macOS: tests that wait for a picture sometimes missed their time limit on the shared
+  runners and held up pull requests. A test that fails twice still fails the job.
 - First start of the macOS package: README, website and release notes describe System
   Settings › Privacy & Security › *Open Anyway* (right-click › Open no longer works since
   macOS 15).
