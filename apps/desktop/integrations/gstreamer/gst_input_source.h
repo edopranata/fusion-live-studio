@@ -74,6 +74,10 @@ public:
     void stopBlocking() override;
 
     [[nodiscard]] bool hasPlayback() const override;
+    // A video file or replay clip: its pipeline is paused and sought.
+    [[nodiscard]] bool playsFile() const;
+    // A credits roll: play, pause and seek go to its page.
+    [[nodiscard]] bool rollsCredits() const;
     void play() override;
     void pause() override;
     void seek(qint64 positionMs) override;
@@ -133,6 +137,7 @@ private:
     void startWindowCapture();
     void startPageRenderer();
     void pushPageFrame(const QImage& frame);
+    void onRollChanged(qint64 positionMs, qint64 durationMs, bool ended);
     void pushOpaquePage(const QImage& frame);
     [[nodiscard]] bool retriesWhenUnavailable() const;
     // IP camera or NDI source lost (error or end of its stream): tries again 3 times every

@@ -21,6 +21,7 @@ Window {
     readonly property bool timed: kind === "timer" || kind === "countdown"
     readonly property bool twoLines: kind === "highlight" || kind === "lower_third"
     readonly property bool manual: values.position === "custom"
+    readonly property bool credits: kind === "credits"
     // Guards the fields while they are filled from the model.
     property bool loading: false
 
@@ -46,6 +47,8 @@ Window {
         endField.text = values.end_text ?? ""
         separatorField.text = values.separator ?? ""
         targetField.text = values.target_time ?? ""
+        if (credits)
+            creditsArea.load(values.credits ?? [])
         pending = false
         discard = false
         errorText = ""
@@ -56,7 +59,10 @@ Window {
         requestActivate()
         inputModel.attachSink(id, picture.videoSink)
         inputModel.attachSink(id, positionOverlay.copySink)
-        textArea.focusText()
+        if (credits)
+            creditsArea.focusText()
+        else
+            textArea.focusText()
     }
     function set(key, value) {
         if (loading || values[key] === value)
@@ -222,7 +228,7 @@ Window {
 
         ScrollView {
             id: formScroll
-            Layout.preferredWidth: 400
+            Layout.preferredWidth: root.credits ? 500 : 400
             Layout.fillHeight: true
             contentWidth: availableWidth
 
@@ -232,12 +238,22 @@ Window {
                 columnSpacing: 10
                 rowSpacing: 7
 
+                // Credits: the lines, as they will look.
+                CreditsArea {
+                    id: creditsArea
+                    visible: root.credits
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 320
+                    onEdited: blocks => root.set("credits", blocks)
+                }
+
                 FieldLabel {
                     text: root.ticker ? qsTr("Items") : root.kind === "highlight" ? qsTr("Title")
                         : root.kind === "lower_third" ? qsTr("Name") : root.timed ? qsTr("Caption") : qsTr("Text")
-                    visible: root.kind !== "clock"
+                    visible: root.kind !== "clock" && !root.credits
                 }
-                Lines { id: textArea; key: "text"; visible: root.kind !== "clock" }
+                Lines { id: textArea; key: "text"; visible: root.kind !== "clock" && !root.credits }
                 Item { visible: root.ticker; implicitWidth: 1; implicitHeight: 1 }
                 Text {
                     visible: root.ticker
@@ -257,8 +273,23 @@ Window {
                     font.pixelSize: Theme.fontSmall
                     onTextEdited: root.set("separator", text)
                 }
-                FieldLabel { text: qsTr("Speed"); visible: root.ticker }
-                Number { key: "speed"; visible: root.ticker; from: 20; to: 1500; stepSize: 20 }
+                FieldLabel { text: qsTr("Speed"); visible: root.ticker || root.credits }
+                Number { key: "speed"; visible: root.ticker || root.credits; from: 20; to: 1500; stepSize: root.credits ? 10 : 20 }
+                FieldLabel { text: qsTr("Column width"); visible: root.credits }
+                Number { key: "width"; visible: root.credits; from: 20; to: 100; stepSize: 5; suffix: " %" }
+                FieldLabel { text: qsTr("Column position"); visible: root.credits }
+                Choice {
+                    key: "column"
+                    visible: root.credits
+                    model: [{ value: "left", text: qsTr("Left") }, { value: "center", text: qsTr("Center") },
+                            { value: "right", text: qsTr("Right") }]
+                }
+                FieldLabel { text: qsTr("Margin"); visible: root.credits && root.values.column !== "center" }
+                Number {
+                    key: "margin"
+                    visible: root.credits && root.values.column !== "center"
+                    from: 0; to: 500; stepSize: 10; suffix: " px"
+                }
                 FieldLabel { text: qsTr("Direction"); visible: root.ticker }
                 Choice {
                     key: "direction"
@@ -350,22 +381,25 @@ Window {
                 ColorField { key: "color" }
                 FieldLabel { text: root.kind === "highlight" ? qsTr("Title color") : qsTr("Stripe color"); visible: root.twoLines }
                 ColorField { key: "accent"; visible: root.twoLines }
-                FieldLabel { text: qsTr("Align"); visible: !root.ticker }
+                FieldLabel { text: qsTr("Align"); visible: !root.ticker && !root.credits }
                 Choice {
                     key: "align"
-                    visible: !root.ticker
+                    visible: !root.ticker && !root.credits
                     model: [{ value: "left", text: qsTr("Left") }, { value: "center", text: qsTr("Center") }, { value: "right", text: qsTr("Right") }]
                 }
 
                 FieldLabel { text: qsTr("Background") }
                 Choice {
                     key: "background"
-                    model: [{ value: "none", text: qsTr("None") }, { value: "color", text: qsTr("Color") },
-                            { value: "image", text: qsTr("Picture") }, { value: "video", text: qsTr("Video (no sound)") }]
+                    // Credits: a colour behind the column, as high as the picture.
+                    model: root.credits
+                        ? [{ value: "none", text: qsTr("None") }, { value: "color", text: qsTr("Color behind the column") }]
+                        : [{ value: "none", text: qsTr("None") }, { value: "color", text: qsTr("Color") },
+                           { value: "image", text: qsTr("Picture") }, { value: "video", text: qsTr("Video (no sound)") }]
                 }
-                FieldLabel { text: qsTr("File"); visible: root.values.background === "image" || root.values.background === "video" }
+                FieldLabel { text: qsTr("File"); visible: (root.values.background === "image" || root.values.background === "video") && !root.credits }
                 RowLayout {
-                    visible: root.values.background === "image" || root.values.background === "video"
+                    visible: (root.values.background === "image" || root.values.background === "video") && !root.credits
                     Layout.fillWidth: true
                     spacing: 4
                     Text {
@@ -407,8 +441,9 @@ Window {
                     Number { key: "back_opacity"; from: 0; to: 100; stepSize: 5; suffix: " %"; Layout.preferredWidth: 100 }
                 }
 
-                FieldLabel { text: qsTr("Position") }
+                FieldLabel { text: qsTr("Position"); visible: !root.credits }
                 RowLayout {
+                    visible: !root.credits
                     Layout.fillWidth: true
                     spacing: 10
                     Grid {
@@ -443,12 +478,12 @@ Window {
                         font.pixelSize: Theme.fontSmall
                     }
                 }
-                FieldLabel { text: qsTr("From the left"); visible: root.manual && !root.ticker }
-                Place { key: "pos_x"; visible: root.manual && !root.ticker }
-                FieldLabel { text: qsTr("From the top"); visible: root.manual }
-                Place { key: "pos_y"; visible: root.manual }
-                FieldLabel { text: qsTr("Margin"); visible: !root.manual }
-                Number { key: "margin"; visible: !root.manual; from: 0; to: 500; stepSize: 10; suffix: " px" }
+                FieldLabel { text: qsTr("From the left"); visible: root.manual && !root.ticker && !root.credits }
+                Place { key: "pos_x"; visible: root.manual && !root.ticker && !root.credits }
+                FieldLabel { text: qsTr("From the top"); visible: root.manual && !root.credits }
+                Place { key: "pos_y"; visible: root.manual && !root.credits }
+                FieldLabel { text: qsTr("Margin"); visible: !root.manual && !root.credits }
+                Number { key: "margin"; visible: !root.manual && !root.credits; from: 0; to: 500; stepSize: 10; suffix: " px" }
                 FieldLabel { text: qsTr("Show / hide") }
                 Choice {
                     key: "animation"
@@ -475,6 +510,7 @@ Window {
                 }
                 TextPositionOverlay {
                     id: positionOverlay
+                    visible: !root.credits
                     waiting: !liveCheck.checked
                     x: picture.x + picture.contentRect.x
                     y: picture.y + picture.contentRect.y
@@ -491,7 +527,21 @@ Window {
                 spacing: 4
                 FlatButton { text: qsTr("Show"); implicitHeight: 28; onClicked: root.inputModel.textCommand(root.inputId, "show") }
                 FlatButton { text: qsTr("Hide"); implicitHeight: 28; onClicked: root.inputModel.textCommand(root.inputId, "hide") }
-                Item { implicitWidth: 12; visible: root.timed }
+                Item { implicitWidth: 12; visible: root.timed || root.credits }
+                // Credits: try the roll here (it waits below the picture until played).
+                FlatButton {
+                    visible: root.credits
+                    text: qsTr("Play / Pause")
+                    implicitHeight: 28
+                    accent: true
+                    onClicked: root.inputModel.togglePlay(root.inputId)
+                }
+                FlatButton {
+                    visible: root.credits
+                    text: qsTr("To the start")
+                    implicitHeight: 28
+                    onClicked: root.inputModel.seek(root.inputId, 0)
+                }
                 FlatButton {
                     text: qsTr("Start")
                     visible: root.timed && !(root.kind === "countdown" && root.values.count_to === "clock")

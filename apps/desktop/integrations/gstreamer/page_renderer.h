@@ -41,6 +41,8 @@ public:
     // a document.
     virtual void updateInput(const application::InputDefinition& input) = 0;
     virtual void textCommand(inputs::InputSource::TextCommand command) = 0;
+    // Credits: moves the roll to this time from its start (at its speed now).
+    virtual void textSeek(qint64 positionMs) { Q_UNUSED(positionMs) }
 
 signals:
     // Emitted on a thread of the renderer where it has one: connect directly and only use
@@ -52,6 +54,9 @@ signals:
     void problem(const QString& message);
     // Text inputs: where the text's box is, in fractions of the page.
     void contentBoxChanged(const QRectF& box);
+    // Credits: where the roll is and how long it takes at its speed now; ended once the
+    // last line has left the picture (the roll then stands still).
+    void rollChanged(qint64 positionMs, qint64 durationMs, bool ended);
     // Documents: number of pages, after loaded.
     void pageCountChanged(int count);
     // Browser inputs with the page's sound: interleaved stereo float samples at 48 kHz, on

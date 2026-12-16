@@ -87,9 +87,13 @@ struct InputDefinition {
 // Whether the input produces video: it can be switched to Preview/Program and used as a
 // scene layer. Audio inputs (microphones) cannot.
 [[nodiscard]] bool hasVideo(const InputDefinition& input);
-// Whether the input is a clip with a transport (play, pause, seek): video files and the
-// replay input. Cameras, test patterns, images and audio inputs are always live.
+// Whether the input is a clip with a transport (play, pause, seek): video files, the
+// replay input and credits rolls. Cameras, test patterns, images and audio inputs are
+// always live.
 [[nodiscard]] bool hasPlayback(const InputDefinition& input);
+// Of those, the ones whose pipeline plays a file (paused and sought in GStreamer); a credits
+// roll is moved by its page.
+[[nodiscard]] bool playsFile(const InputDefinition& input);
 // Playback options of a clip (settings with defaults).
 [[nodiscard]] bool loops(const InputDefinition& input);
 [[nodiscard]] bool autoPlays(const InputDefinition& input);

@@ -50,6 +50,7 @@ started by a person, and there is no Linux package yet.
 | Web presentation and clicker (Google Slides, Canva) | 🟡 | 🟡 | 🟡 | |
 | Text input: lower third, ticker on air | 🟢 | 🟡 | 🟡 | Windows: the ticker runs (log), on air not reported yet |
 | Ticker / text background transparency | 🟢 | 🟡 | 🟡 | Windows CI draws pages without transparency (no GPU); needs a check on the PC |
+| Credits roll over the closing video (layer or scene), editor, speed, time left | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): tried by the user in the dev build as a layer over a video, with the editor, colour band and a half-picture column; not released yet |
 | Window capture (an application's window) | 🟢 | ⚪ | ⚪ | Teams window as an input; Windows: planned (Windows Graphics Capture) |
 | Sound of a captured window | 🟡 | ⚪ | ⚪ | |
 | Chroma key (green screen) | 🟡 | 🟡 | 🟡 | |

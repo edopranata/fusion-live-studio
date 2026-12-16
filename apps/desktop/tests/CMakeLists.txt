@@ -103,7 +103,11 @@ add_executable(fusion_integration_tests
     integration/test_ndi.cpp
     integration/test_ip_camera.cpp
     integration/test_window_input.cpp
-    integration/test_performance.cpp)
+    integration/test_performance.cpp
+    # The credits editor's text (Qt GUI only), from the application.
+    integration/test_credits_document.cpp
+    ${PROJECT_SOURCE_DIR}/app/viewmodels/credits_document.cpp)
+target_include_directories(fusion_integration_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/viewmodels)
 target_link_libraries(fusion_integration_tests PRIVATE
     fusion_gstreamer
     fusion_audio
