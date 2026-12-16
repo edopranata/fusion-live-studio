@@ -13,7 +13,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <map>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -98,6 +100,38 @@ constexpr const char* kPolledProviders[] = {"avfdeviceprovider", "osxaudiodevice
 constexpr const char* kPolledIdProperties[] = {"avf.unique_id", "unique-id"};
 // Or their device.api.
 constexpr const char* kPolledApis[] = {"wasapi2"};
+// Polled providers that, once started, only give the list they keep (GStreamer has one
+// shared instance per provider, and the monitor starts it): asked through an instance of
+// their own that is never started, so each listing asks the system (WASAPI enumerates the
+// endpoints on every probe).
+constexpr const char* kOwnInstanceProviders[] = {"wasapi2deviceprovider"};
+
+// The devices a polled provider has now (owned list, as gst_device_provider_get_devices).
+GList* devicesNow(const char* providerName)
+{
+    const bool own = std::any_of(std::begin(kOwnInstanceProviders), std::end(kOwnInstanceProviders),
+                                 [&](const char* name) { return g_strcmp0(name, providerName) == 0; });
+    GstDeviceProvider* shared = gst_device_provider_factory_get_by_name(providerName);
+    if (!shared) {
+        return nullptr;
+    }
+    if (!own) {
+        GList* list = gst_device_provider_get_devices(shared);
+        gst_object_unref(shared);
+        return list;
+    }
+    // Kept for the whole run; one listing at a time (also between the monitors).
+    static std::mutex mutex;
+    static std::map<std::string, GstDeviceProvider*> instances;
+    std::lock_guard lock(mutex);
+    GstDeviceProvider*& instance = instances[providerName];
+    if (!instance) {
+        instance = GST_DEVICE_PROVIDER(g_object_new(G_OBJECT_TYPE(shared), nullptr));
+        gst_object_ref_sink(instance);
+    }
+    gst_object_unref(shared);
+    return gst_device_provider_get_devices(instance);
+}
 constexpr int kCameraPollMs = 2000;
 constexpr int kAudioPollMs = 5000; // listing audio devices takes about 0.1 s
 
@@ -289,8 +323,7 @@ void DeviceMonitor::poll(bool force)
                              [&](const char* polled) { return g_strcmp0(*name, polled) == 0; })) {
                 continue;
             }
-            GstDeviceProvider* provider = gst_device_provider_factory_get_by_name(*name);
-            GList* list = provider ? gst_device_provider_get_devices(provider) : nullptr;
+            GList* list = devicesNow(*name);
             for (GList* item = list; item; item = item->next) {
                 auto* device = GST_DEVICE(item->data);
                 if (gst_device_has_classes(device, deviceClass)) {
@@ -299,9 +332,6 @@ void DeviceMonitor::poll(bool force)
                 }
             }
             g_list_free_full(list, gst_object_unref);
-            if (provider) {
-                gst_object_unref(provider);
-            }
         }
         const bool anyPolled = providers && *providers;
         g_strfreev(providers);
@@ -401,12 +431,8 @@ GstDevice* DeviceMonitor::currentDevice(const MediaDevice& device) const
     // now gives the device as it is.
     if (fromPolledProvider(listed)) {
         for (const char* providerName : kPolledProviders) {
-            GstDeviceProvider* provider = gst_device_provider_factory_get_by_name(providerName);
-            if (!provider) {
-                continue;
-            }
             GstDevice* found = nullptr;
-            GList* list = gst_device_provider_get_devices(provider);
+            GList* list = devicesNow(providerName);
             for (GList* item = list; item && !found; item = item->next) {
                 auto* candidate = GST_DEVICE(item->data);
                 if (gst_device_has_classes(candidate, deviceClassOf(m_kind)) &&
@@ -415,7 +441,6 @@ GstDevice* DeviceMonitor::currentDevice(const MediaDevice& device) const
                 }
             }
             g_list_free_full(list, gst_object_unref);
-            gst_object_unref(provider);
             if (found) {
                 return found;
             }

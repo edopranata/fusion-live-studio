@@ -226,7 +226,11 @@ live updates). Drawn by one page template on the renderer of M7g.
   providers: its devices are listed every 5 s. Refresh did not help either (the user):
   the monitor kept the provider's old list even when started again, so the devices of
   polled providers are now taken from that fresh listing, not from the monitor; inputs
-  start again on `deviceAdded`. Needs a check on Windows.
+  start again on `deviceAdded`. First installer check (2026-12-16 19:18 WIB): the camera
+  came back at once, its microphone only on Refresh. Cause: GStreamer keeps one provider
+  instance per factory, and a started one only returns its kept list. WASAPI is now asked
+  through an instance of its own that is never started (each listing enumerates the
+  endpoints). Needs a check on Windows.
 - Windows camera sound (user report 2026-12-16): the Sound of a USB camera was not chosen
   by itself. `audioOfCamera` now also reads Windows names, "<kind> (<device>)": the part in
   parentheses (without a last "Audio"/"Microphone") equal to the camera's name or the start
