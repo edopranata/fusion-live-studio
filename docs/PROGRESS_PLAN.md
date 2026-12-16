@@ -226,7 +226,9 @@ live updates). Drawn by one page template on the renderer of M7g.
   monitor now keeps one entry per id, preferring Media Foundation, and logs the element a
   device is opened with (to see why the Cam Link gave about 10.6 fps). Saved projects keep
   their camera ids. Two cameras with the very same name still cannot be told apart.
-  Needs a check on Windows.
+  Checked by the user on Windows (2026-12-16): each camera listed once, the USB-C camera
+  and the Cam Link opened with `mfvideosrc`; the Cam Link went from 10.6 to 14 fps, which
+  is about what a USB 2 port carries for uncompressed 1080p.
 
 - IP camera after a network drop (user's Windows log of 2026-12-15, 8 hours, steady at
   30 fps and ~1.5 GB): a camera that ended its stream (EOS) stopped for good ("Playback
