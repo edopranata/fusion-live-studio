@@ -21,6 +21,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   Fullscreen Output on Top* keeps the output above other applications (topmost window).
 
 ### Changed
+- Website refreshed: the application icon as logo (header, hero, call to action, footer),
+  moving light behind the hero, the screenshot in a window frame with an ON AIR badge and
+  floating highlights, a scrolling strip of input sources, "how it works" in three steps,
+  figures, feature cards with icons, a copy button for the build commands. Light
+  animations only (CSS, sections fade in when scrolled to), none with "reduce motion";
+  no new dependencies. Windows is shown as "installer coming" until the release.
 - First start of the macOS package: README, website and release notes describe System
   Settings › Privacy & Security › *Open Anyway* (right-click › Open no longer works since
   macOS 15).
