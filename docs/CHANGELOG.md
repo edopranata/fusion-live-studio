@@ -4,6 +4,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- The monitor (speakers or headphones) stayed silent until a restart after its device
+  failed: on Windows the default output changes when a USB device is plugged in or out,
+  which ends the monitor's sound. The mix goes on without the monitor as before, and the
+  monitor is now tried again after 1, 3, 10 and 30 s, then every minute, and at once when
+  an output device comes or goes.
+
 ## [0.2.0] - 2026-12-16
 
 Second pre-release: the first Windows installer, the application icon, and fixes from the
