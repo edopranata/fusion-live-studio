@@ -278,6 +278,13 @@ int main(int argc, char* argv[])
     QObject::connect(&liveSwitcher, &switcher::Switcher::previewChanged, &ptzManager,
                      [&]() { ptzManager.setPreviewInput(liveSwitcher.preview()); });
     ui::PtzViewModel ptzViewModel(projectManager, ptzManager, secretStore);
+    // Reconnect on an IP camera input connects its PTZ control again too.
+    QObject::connect(&inputListModel, &ui::InputListModel::reconnectRequested, &ptzManager,
+                     [&](const QUuid& inputId) {
+                         if (const QUuid camera = ptzManager.cameraForInput(inputId); !camera.isNull()) {
+                             ptzManager.reconnect(camera);
+                         }
+                     });
     // Recordings and snapshots go to the application's output folder (Application Settings),
     // unless the project has its own recording folder.
     recording::RecordingManager recordingManager(projectManager, outputFactory,

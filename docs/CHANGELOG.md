@@ -21,6 +21,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   Fullscreen Output on Top* keeps the output above other applications (topmost window).
 
 ### Changed
+- A lost IP camera or NDI source is tried again 3 times, 3 s apart, with the count in its
+  status; then it is shown as offline and tried every 30 s, so it comes back by itself
+  without the computer trying all the time. *Reconnect* starts the quick tries again and
+  also connects the camera's PTZ control again.
 - Website refreshed: the application icon as logo (header, hero, call to action, footer),
   moving light behind the hero, the screenshot in a window frame with an ON AIR badge and
   floating highlights, a scrolling strip of input sources, "how it works" in three steps,
@@ -38,6 +42,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   GStreamer, the database tables as built and the GPL-3.0-or-later license.
 
 ### Fixed
+- IP cameras and NDI sources that end their stream (a camera closing it after a network
+  drop or a restart) are connected again; until now the input stopped for good with
+  "Playback finished" and the camera stayed off the show (seen in a user's Windows log).
 - Website publishing: the Pages workflow builds and uploads in one job and deploys in a
   second one, with `upload-pages-artifact@v5`, `deploy-pages@v5` and `actions: read`. In one
   job the deploy step sometimes found no uploaded site (after the icon change, 2026-12-16).

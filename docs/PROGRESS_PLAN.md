@@ -219,6 +219,16 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- IP camera after a network drop (user's Windows log of 2026-12-15, 8 hours, steady at
+  30 fps and ~1.5 GB): a camera that ended its stream (EOS) stopped for good ("Playback
+  finished"). Fixed: live network inputs connect again
+  (`IpCameraTest.CameraThatEndsItsStreamIsConnectedAgain`, fails with the old code). Retry
+  rule chosen by the user 2026-12-16 (option B): 3 quick tries, then every 30 s as
+  "offline"; Reconnect tries quickly again and reconnects the linked PTZ camera
+  (`IpCameraTest.UnreachableCameraIsOfflineAfterThreeTriesAndReconnectTriesQuicklyAgain`).
+  Checked by the user on Windows (2026-12-16, a PTZ camera): the stream ended, three
+  quick tries, "offline" every 30 s, and Reconnect brought the picture and PTZ back at
+  once (log).
 - Website refresh (user request 2026-12-16: more modern, light animations, the logo):
   new layout and motion in `website/` (Vue, CSS only, `src/reveal.js`), English and
   Indonesian texts; checked in Chrome at desktop and phone widths. The Windows download

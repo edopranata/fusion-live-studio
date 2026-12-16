@@ -220,6 +220,7 @@ public:
     // Test patterns only: plays a 1 kHz tone (an audio channel in the mixer).
     Q_INVOKABLE bool setTone(const QString& inputId, bool tone);
     Q_INVOKABLE bool remove(const QString& inputId);
+    // Starts the input again (and, through reconnectRequested, the PTZ camera linked to it).
     Q_INVOKABLE void reconnect(const QString& inputId);
     // Moves the input to where the other input is (drag and drop in the Inputs panel).
     Q_INVOKABLE bool moveInput(const QString& inputId, const QString& toInputId);
@@ -266,6 +267,8 @@ signals:
     void windowsChanged();
     void lastErrorChanged();
     void groupsChanged();
+    // Reconnect was asked for this input: the PTZ camera linked to it connects again too.
+    void reconnectRequested(const QUuid& inputId);
 
 private:
     [[nodiscard]] inputs::InputSource::SinkKind sinkKind(QVideoSink* sink) const;
