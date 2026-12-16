@@ -219,6 +219,13 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- No live picture on the monitors (user's Windows screenshots 2026-12-16: Preview kept a
+  disconnected camera's last picture): `SwitcherViewModel::previewProblem` /
+  `programProblem` list inputs seen there (`onAirInputs`, plus Program layers) that are
+  Disconnected or in Error, with the first line of their status; `MonitorView` shows them
+  as a blinking bar over the picture (operator only). Checked offscreen with a camera whose
+  device is missing (screenshot); no automated test (QML).
+
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media
   Foundation provider (also enumerating through DirectShow) and the Kernel Streaming
