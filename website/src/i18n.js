@@ -4,16 +4,38 @@ import { computed, ref } from 'vue'
 
 const messages = {
   en: {
-    nav: { features: 'Features', download: 'Download', source: 'Build from source', github: 'GitHub' },
+    nav: { features: 'Features', how: 'How it works', download: 'Download', source: 'Build from source', github: 'GitHub' },
     hero: {
       eyebrow: 'Open source · GPL-3.0',
       title: 'Your whole live show in one application',
+      titleStart: 'Your whole',
+      titleAccent: 'live show',
+      titleEnd: 'in one application',
       lead: 'Switch cameras, videos, slides and graphics, mix the sound, stream to several platforms at once and record, on one computer.',
-      download: 'Download for macOS',
+      download: 'Download',
       github: 'View on GitHub',
-      note: 'Early release. macOS (Apple Silicon) package; Windows and Linux build from source.',
+      note: 'Early release. Free for everyone, no account, no watermark.',
+      chips: ['1080p60 Program', 'Up to 5 destinations', 'NDI in and out', 'Instant replay'],
       shotAlt: 'The main window of Fusion Live Studio: Preview and Program monitors, transition controls, inputs and audio mixer',
     },
+    sources: {
+      title: 'Bring in every source',
+      items: ['USB cameras', 'IP cameras (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture cards', 'Microphones', 'Video files', 'Pictures', 'Web pages', 'PDF', 'PowerPoint', 'Tickers', 'Lower thirds', 'Countdowns', 'Window capture'],
+    },
+    how: {
+      title: 'From setup to on air in three steps',
+      steps: [
+        { title: 'Add your inputs', text: 'Cameras, IP cameras, videos, slides, web pages and text graphics, each one a tile you can preview.' },
+        { title: 'Build the show', text: 'Put the next shot on Preview, take it with CUT, AUTO or the T-bar, and lay graphics over Program.' },
+        { title: 'Go live and record', text: 'Stream to several platforms at once, record every camera, and replay the best moment.' },
+      ],
+    },
+    stats: [
+      { value: '8', label: 'overlay layers over Program' },
+      { value: '5', label: 'stream destinations at once' },
+      { value: '60', label: 'frames per second Program' },
+      { value: '0', label: 'cost: free and open source' },
+    ],
     features: {
       title: 'Everything a small production team needs',
       lead: 'Made for churches, schools, events, webinars and streamers who run a show with one or two people.',
@@ -78,7 +100,7 @@ const messages = {
       title: 'Platforms',
       items: [
         { name: 'macOS', state: 'Package', detail: 'Apple Silicon. Download the disk image.' },
-        { name: 'Windows', state: 'Build from source', detail: 'Windows 10 and 11, x64. Built and tested in CI; installer planned.' },
+        { name: 'Windows', state: 'Installer coming', detail: 'Windows 10 and 11, x64. Built and tested in CI; the installer comes with the next release.' },
         { name: 'Linux', state: 'Build from source', detail: 'Ubuntu 24.04. Built and tested in CI.' },
       ],
     },
@@ -93,8 +115,15 @@ const messages = {
       title: 'Build from source',
       lead: 'C++20, Qt 6 with QML, GStreamer and FFmpeg, built with CMake.',
       guide: 'Build guide',
+      copy: 'Copy',
+      copied: 'Copied',
+    },
+    cta: {
+      title: 'Ready for your next show?',
+      lead: 'Download Fusion Live Studio and run a rehearsal today.',
     },
     footer: {
+      tagline: 'Live production, streaming and recording.',
       license: 'Fusion Live Studio is free software under the GNU General Public License v3.0.',
       thirdParty: 'Third-party software and licenses',
       trademark: 'NDI® is a registered trademark of Vizrt NDI AB.',
@@ -102,16 +131,38 @@ const messages = {
     language: 'Bahasa Indonesia',
   },
   id: {
-    nav: { features: 'Fitur', download: 'Unduh', source: 'Build dari source', github: 'GitHub' },
+    nav: { features: 'Fitur', how: 'Cara kerja', download: 'Unduh', source: 'Build dari source', github: 'GitHub' },
     hero: {
       eyebrow: 'Open source · GPL-3.0',
       title: 'Seluruh siaran langsung Anda dalam satu aplikasi',
+      titleStart: 'Seluruh',
+      titleAccent: 'siaran langsung',
+      titleEnd: 'Anda dalam satu aplikasi',
       lead: 'Ganti kamera, video, slide dan grafis, atur suara, streaming ke beberapa platform sekaligus dan rekam, cukup dari satu komputer.',
-      download: 'Unduh untuk macOS',
+      download: 'Unduh',
       github: 'Lihat di GitHub',
-      note: 'Rilis awal. Paket untuk macOS (Apple Silicon); Windows dan Linux di-build dari source.',
+      note: 'Rilis awal. Gratis untuk semua, tanpa akun, tanpa watermark.',
+      chips: ['Program 1080p60', 'Sampai 5 tujuan', 'NDI masuk dan keluar', 'Instant replay'],
       shotAlt: 'Jendela utama Fusion Live Studio: monitor Preview dan Program, kontrol transisi, input dan audio mixer',
     },
+    sources: {
+      title: 'Semua sumber bisa masuk',
+      items: ['Kamera USB', 'Kamera IP (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture card', 'Mikrofon', 'File video', 'Gambar', 'Halaman web', 'PDF', 'PowerPoint', 'Ticker', 'Lower third', 'Hitung mundur', 'Tangkapan jendela'],
+    },
+    how: {
+      title: 'Dari persiapan sampai on air dalam tiga langkah',
+      steps: [
+        { title: 'Tambahkan input', text: 'Kamera, kamera IP, video, slide, halaman web dan grafis teks, masing-masing menjadi tile yang bisa dilihat dulu.' },
+        { title: 'Susun acaranya', text: 'Siapkan gambar berikutnya di Preview, naikkan dengan CUT, AUTO atau T-bar, dan tambahkan grafis di atas Program.' },
+        { title: 'Siaran dan rekam', text: 'Streaming ke beberapa platform sekaligus, rekam setiap kamera, dan putar ulang momen terbaik.' },
+      ],
+    },
+    stats: [
+      { value: '8', label: 'layer overlay di atas Program' },
+      { value: '5', label: 'tujuan streaming sekaligus' },
+      { value: '60', label: 'frame per detik di Program' },
+      { value: '0', label: 'biaya: gratis dan open source' },
+    ],
     features: {
       title: 'Semua yang dibutuhkan tim produksi kecil',
       lead: 'Dibuat untuk gereja, sekolah, acara, webinar dan streamer yang menjalankan siaran dengan satu atau dua orang.',
@@ -176,7 +227,7 @@ const messages = {
       title: 'Platform',
       items: [
         { name: 'macOS', state: 'Paket', detail: 'Apple Silicon. Unduh disk image-nya.' },
-        { name: 'Windows', state: 'Build dari source', detail: 'Windows 10 dan 11, x64. Di-build dan diuji di CI; installer direncanakan.' },
+        { name: 'Windows', state: 'Installer segera hadir', detail: 'Windows 10 dan 11, x64. Di-build dan diuji di CI; installer hadir di rilis berikutnya.' },
         { name: 'Linux', state: 'Build dari source', detail: 'Ubuntu 24.04. Di-build dan diuji di CI.' },
       ],
     },
@@ -191,8 +242,15 @@ const messages = {
       title: 'Build dari source',
       lead: 'C++20, Qt 6 dengan QML, GStreamer dan FFmpeg, di-build dengan CMake.',
       guide: 'Panduan build',
+      copy: 'Salin',
+      copied: 'Tersalin',
+    },
+    cta: {
+      title: 'Siap untuk acara berikutnya?',
+      lead: 'Unduh Fusion Live Studio dan coba gladi hari ini.',
     },
     footer: {
+      tagline: 'Produksi live, streaming dan rekaman.',
       license: 'Fusion Live Studio adalah perangkat lunak bebas dengan lisensi GNU General Public License v3.0.',
       thirdParty: 'Perangkat lunak pihak ketiga dan lisensinya',
       trademark: 'NDI® adalah merek dagang terdaftar milik Vizrt NDI AB.',

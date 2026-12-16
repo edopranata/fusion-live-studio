@@ -219,6 +219,10 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Website refresh (user request 2026-12-16: more modern, light animations, the logo):
+  new layout and motion in `website/` (Vue, CSS only, `src/reveal.js`), English and
+  Indonesian texts; checked in Chrome at desktop and phone widths. The Windows download
+  text changes when 0.2.0 is released.
 - Website workflow fixed (user approval 2026-12-16): after the icon merge the deploy step
   found no artifact twice although the upload had succeeded (known race in
   actions/deploy-pages); build and deploy are now separate jobs. Checked when it runs on `main`.
