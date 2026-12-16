@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <string_view>
+#include <utility>
 
 namespace fusion::media {
 
@@ -58,6 +60,34 @@ MediaDevice describe(GstDevice* device)
     g_free(name);
     return info;
 }
+
+// Windows lists one camera several times under the same name and id: Media Foundation
+// (also through DirectShow) and Kernel Streaming. Lower is preferred: Media Foundation,
+// the way GStreamer recommends on Windows.
+int preference(GstDevice* device)
+{
+    return std::string_view(G_OBJECT_TYPE_NAME(device)) == "GstKsDevice" ? 1 : 0;
+}
+
+} // namespace
+
+// One entry per device: a device listed again (another provider) replaces the first one
+// only when it is preferred.
+void DeviceMonitor::addOnce(std::vector<Entry>& entries, Entry entry)
+{
+    for (Entry& listed : entries) {
+        if (listed.info == entry.info) {
+            if (preference(entry.device) < preference(listed.device)) {
+                std::swap(listed.device, entry.device);
+            }
+            gst_object_unref(entry.device);
+            return;
+        }
+    }
+    entries.push_back(entry);
+}
+
+namespace {
 
 // Providers that never report a device plugged in or out (GStreamer 1.28 on macOS: they
 // list the devices once). They are asked again from time to time; a provider asked
@@ -373,6 +403,11 @@ GstElement* DeviceMonitor::createElement(const MediaDevice& device) const
     }
     GstElement* element = gst_device_create_element(gstDevice, nullptr);
     gst_object_unref(gstDevice);
+    if (element) {
+        GstElementFactory* factory = gst_element_get_factory(element);
+        qCInfo(lcMedia).noquote() << kindLabel(m_kind) << device.displayName << "opened with"
+                                  << (factory ? GST_OBJECT_NAME(factory) : "an unknown element");
+    }
     return element;
 }
 
@@ -440,7 +475,7 @@ void DeviceMonitor::refresh()
     }
     for (GList* item = list; item; item = item->next) {
         auto* device = GST_DEVICE(item->data); // reference transferred to us
-        current.push_back(Entry{describe(device), device});
+        addOnce(current, Entry{describe(device), device});
     }
     g_list_free(list);
 

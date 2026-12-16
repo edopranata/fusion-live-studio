@@ -78,6 +78,8 @@ private:
     };
 
     void refresh();
+    // Appends an entry, or keeps one of two for the same device (takes the reference).
+    static void addOnce(std::vector<Entry>& entries, Entry entry);
     // Asks providers that report no plugging whether their devices changed (macOS).
     // force: lists them again even when the providers' own list seems unchanged.
     void poll(bool force = false);

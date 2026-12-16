@@ -42,6 +42,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   GStreamer, the database tables as built and the GPL-3.0-or-later license.
 
 ### Fixed
+- Windows: every camera was listed two or three times in *Add Input* (Media Foundation,
+  also through DirectShow, and Kernel Streaming report the same camera), and choosing one
+  selected all of its rows. Each camera is listed once now, opened through Media
+  Foundation when it is listed there; the log names the element a camera is opened with.
 - IP cameras and NDI sources that end their stream (a camera closing it after a network
   drop or a restart) are connected again; until now the input stopped for good with
   "Playback finished" and the camera stayed off the show (seen in a user's Windows log).
