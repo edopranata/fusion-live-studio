@@ -13,6 +13,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Windows: choosing a camera in *Add Input* now also chooses its microphone when Windows
   names it after the camera, e.g. "Digital Audio Interface (Cam Link 4K)" or "OBSBOT
   Tiny2 Microphone (OBSBOT Tiny2 Audio)"; until now only macOS names were recognised.
+### Changed
+- A camera used by several inputs is opened once: the first input that opens it shares
+  each picture (and its sound, when the inputs take the same sound) with the other inputs
+  of that camera, which keep their own crop, position and layers. When that input stops,
+  another one takes the camera over. On Windows, where a camera can be opened only once,
+  two inputs of one camera took it from each other every 3 seconds.
 
 ## [0.2.0] - 2026-12-16
 
