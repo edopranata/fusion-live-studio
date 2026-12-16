@@ -4,10 +4,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+Second pre-release: the first Windows installer, the application icon, and fixes from the
+first shows on a Windows laptop with three IP cameras.
+
 ### Added
-- `docs/PLATFORM_TEST_STATUS.md`: per feature and platform (Mac, Windows, Linux), what was
-  tried on a real computer, what only automated tests cover, known problems and what is
-  not available.
 - Windows installer (`apps/desktop/scripts/packaging/windows`, Inno Setup): Qt with Qt
   WebEngine and Qt PDF, GStreamer with its plugins, TLS module and CA certificates, and the
   Visual C++ runtime, so a PC needs nothing else installed; checked offscreen on CI and
@@ -19,6 +21,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   installer) and the window icon; the website uses it as its favicon.
 - Windows: network upload and download in the status bar (`GetIfTable2`), and *Keep
   Fullscreen Output on Top* keeps the output above other applications (topmost window).
+- `docs/PLATFORM_TEST_STATUS.md`: per feature and platform (Mac, Windows, Linux), what was
+  tried on a real computer, what only automated tests cover, known problems and what is
+  not available.
 
 ### Changed
 - A lost IP camera or NDI source is tried again 3 times, 3 s apart, with the count in its
@@ -30,13 +35,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   floating highlights, a scrolling strip of input sources, "how it works" in three steps,
   figures, feature cards with icons, a copy button for the build commands. Light
   animations only (CSS, sections fade in when scrolled to), none with "reduce motion";
-  no new dependencies. Windows is shown as "installer coming" until the release.
-- CI on Linux and Windows runs a failed test once more (`ctest --repeat until-pass:2`), as
-  on macOS: tests that wait for a picture sometimes missed their time limit on the shared
-  runners and held up pull requests. A test that fails twice still fails the job.
+  no new dependencies.
 - First start of the macOS package: README, website and release notes describe System
   Settings › Privacy & Security › *Open Anyway* (right-click › Open no longer works since
   macOS 15).
+- CI on Linux and Windows runs a failed test once more (`ctest --repeat until-pass:2`), as
+  on macOS: tests that wait for a picture sometimes missed their time limit on the shared
+  runners and held up pull requests. A test that fails twice still fails the job.
 - `writing-block.md` (master specification) version 1.1.0: in English throughout; records
   the project's status and milestones, the repository layout, FFmpeg used only through
   GStreamer, the database tables as built and the GPL-3.0-or-later license.
@@ -49,18 +54,18 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - IP cameras and NDI sources that end their stream (a camera closing it after a network
   drop or a restart) are connected again; until now the input stopped for good with
   "Playback finished" and the camera stayed off the show (seen in a user's Windows log).
-- Website publishing: the Pages workflow builds and uploads in one job and deploys in a
-  second one, with `upload-pages-artifact@v5`, `deploy-pages@v5` and `actions: read`. In one
-  job the deploy step sometimes found no uploaded site (after the icon change, 2026-12-16).
-- Windows: the fullscreen output opened on the main display instead of the chosen external
-  display. The window is now placed on its display in one step (screen first, then the
-  whole area); half a second later the app checks where it is, logs it and places it again
-  if needed.
 - IP cameras: after lost or late network packets the picture no longer flashes green for a
   second or two (seen on Windows). The H.264/H.265 depayloader now waits for a keyframe and
   asks the camera for one, and the decoder drops damaged frames instead of showing them.
   The log names the video decoder of each IP camera and counts lost picture packets (until
   now only sound packets were counted).
+- Windows: the fullscreen output opened on the main display instead of the chosen external
+  display. The window is now placed on its display in one step (screen first, then the
+  whole area); half a second later the app checks where it is, logs it and places it again
+  if needed.
+- Website publishing: the Pages workflow builds and uploads in one job and deploys in a
+  second one, with `upload-pages-artifact@v5`, `deploy-pages@v5` and `actions: read`. In one
+  job the deploy step sometimes found no uploaded site (after the icon change, 2026-12-16).
 
 ## [0.1.0] - 2026-12-14
 

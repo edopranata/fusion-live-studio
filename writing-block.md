@@ -2,7 +2,7 @@
 ## Master Technical Blueprint & AI Development Specification
 
 **Document Version:** 1.1.0 (2026-12-14)  
-**Project Status:** In development: version 0.1.0 released as a pre-release (2026-12-14); Milestone 9 in progress  
+**Project Status:** In development: version 0.2.0 (first Windows installer) prepared as a pre-release (2026-12-16) after 0.1.0 (2026-12-14); Milestone 9 in progress  
 **License:** GPL-3.0-or-later  
 **Project Type:** Desktop Live Production & Broadcasting Software  
 **Development Approach:** AI-Assisted Development  
@@ -742,7 +742,7 @@ Status on 2026-12-14 (details in `docs/PROGRESS_PLAN.md`):
 | M6 Streaming and recording | Done |
 | M7 Advanced broadcasting | NDI, PTZ (ONVIF), instant replay, slow motion, ISO recording, advanced audio routing: implemented, partly needing hardware validation. Added on the way: multiple stream destinations, fullscreen output and multiview, browser, text, window capture and document inputs. Virtual camera, remote guest and MIDI controller: deferred, to be developed on Windows first |
 | M8 AI production | Not started |
-| M9 Optimization and release | In progress: endurance tests, macOS package, Windows and Linux CI, first public release 0.1.0 |
+| M9 Optimization and release | In progress: endurance tests, macOS package, Windows installer, Windows and Linux CI, public releases 0.1.0 and 0.2.0 |
 
 ## MILESTONE 0: Development Environment
 

@@ -3,7 +3,7 @@
 Last updated: 2026-12-14
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
-pre-release on 2026-12-14. The notes below on M7 parts are from 2026-12-12/13.
+pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
 
 M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
@@ -240,6 +240,11 @@ live updates). Drawn by one page template on the renderer of M7g.
   Checked by the user on Windows (2026-12-16, a PTZ camera): the stream ended, three
   quick tries, "offline" every 30 s, and Reconnect brought the picture and PTZ back at
   once (log).
+- Release 0.2.0 prepared (user approval 2026-12-16): version 0.2.0 in
+  `apps/desktop/CMakeLists.txt` and the website package, changelog section with a summary,
+  README and website (English, Indonesian) offer the Windows installer with the SmartScreen
+  hint. The IP camera reconnection fix was checked on the laptop and merged first (PR #12),
+  so it is part of 0.2.0; the tag `desktop-v0.2.0` follows.
 - Website refresh (user request 2026-12-16: more modern, light animations, the logo):
   new layout and motion in `website/` (Vue, CSS only, `src/reveal.js`), English and
   Indonesian texts; checked in Chrome at desktop and phone widths. The Windows download
