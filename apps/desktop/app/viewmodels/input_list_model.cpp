@@ -1025,7 +1025,9 @@ bool InputListModel::remove(const QString& inputId)
 
 void InputListModel::reconnect(const QString& inputId)
 {
-    m_inputManager.reconnect(parseId(inputId));
+    const QUuid id = parseId(inputId);
+    m_inputManager.reconnect(id);
+    emit reconnectRequested(id);
 }
 
 bool InputListModel::moveInput(const QString& inputId, const QString& toInputId)

@@ -35,6 +35,7 @@ started by a person, and there is no Linux package yet.
 | Feature | Mac | Windows | Linux | Note |
 |---|---|---|---|---|
 | IP camera (RTSP) with its sound | 🟢 | 🟢 | 🟡 | Windows: green frames after lost packets fixed (PR #5), checked 2026-12-15 |
+| IP camera back after a network drop (3 quick tries, then every 30 s; Reconnect) | 🟡 | 🟡 | 🟡 | Written 2026-12-16 after a camera stayed off in a Windows log; tested with a local RTSP server |
 | PTZ control (ONVIF) | 🟢 | 🟢 | 🟡 | Windows: the 3 cameras connect; moving them not reported yet |
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟡 | 🟡 | Windows lists the built-in webcam; not used as an input yet |
 | Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |

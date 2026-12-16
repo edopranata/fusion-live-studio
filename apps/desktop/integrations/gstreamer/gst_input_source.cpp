@@ -858,6 +858,11 @@ void setUpRtspSource(GstElement*, GstElement* source, gpointer data)
 
 constexpr int kWindowRepeatMs = 500;
 constexpr int kNdiRetryMs = 3000;
+// A lost IP camera or NDI source: this many quick tries (kNdiRetryMs apart), then a try
+// every kSlowRetryMs until it is back, so a camera that comes back during the show
+// returns by itself without the laptop trying it all the time.
+constexpr int kQuickNetworkRetries = 3;
+constexpr int kSlowRetryMs = 30000;
 // A camera whose picture stops for this long is started again; the first picture of a
 // start may take longer (a capture device locking onto its signal), more after each
 // restart in a row without a picture.
@@ -1281,6 +1286,7 @@ void GstInputSource::stop()
 {
     m_wantRunning = false;
     m_errorRetries = 0;
+    m_networkRetries = 0; // Reconnect (stop, start) begins with quick tries again
     m_captureChoice = 0; // a new start (Reconnect) tries the best mode left again
     teardown(false);
     setStatus(inputs::InputStatus::Stopped);
@@ -1577,6 +1583,7 @@ void GstInputSource::handleFrame(const QVideoFrame& frame)
     m_framesSeen = true;
     m_stallRestarts = 0;
     m_errorRetries = 0;
+    m_networkRetries = 0;
     if (status() == inputs::InputStatus::Starting) {
         setStatus(inputs::InputStatus::Running, pageProblem());
     }
@@ -1598,16 +1605,7 @@ void GstInputSource::handleBusMessage(GstMessage* message)
 
         if (retriesWhenUnavailable()) {
             // The source left the network or was never found: wait and try again.
-            setStatus(inputs::InputStatus::Disconnected,
-                      m_definition.type == InputType::Ndi
-                          ? tr("NDI source '%1' is not available; trying again.")
-                                .arg(m_definition.settings.value(QLatin1String(keys::kNdiName)).toString())
-                          : tr("IP camera not reachable (%1); trying again. Check the address, "
-                               "the user name and the password.")
-                                .arg(text));
-            if (m_wantRunning) {
-                m_retryTimer.start();
-            }
+            retryNetworkSource(text);
             return;
         }
         if (usesDevice()) {
@@ -1672,6 +1670,17 @@ void GstInputSource::handleBusMessage(GstMessage* message)
             setPlayback(next);
             return;
         }
+        if (retriesWhenUnavailable() && m_wantRunning) {
+            // A live network source has no end: an IP camera that closes its stream (after
+            // a network drop or a restart of the camera) or an NDI source that stops is
+            // connected again, like after an error. Until 0.1.0 it stopped for good
+            // ("Playback finished"), and the camera stayed off the show.
+            qCInfo(lcMedia).noquote() << "Input" << m_definition.name
+                                      << "ended its stream; connecting again";
+            teardown(false);
+            retryNetworkSource(tr("the stream ended"));
+            return;
+        }
         m_wantRunning = false;
         teardown(false);
         setStatus(inputs::InputStatus::Stopped, tr("Playback finished."));
@@ -1708,6 +1717,42 @@ void GstInputSource::handleBusMessage(GstMessage* message)
 bool GstInputSource::retriesWhenUnavailable() const
 {
     return m_definition.type == InputType::Ndi || m_definition.type == InputType::IpCamera;
+}
+
+void GstInputSource::retryNetworkSource(const QString& reason)
+{
+    ++m_networkRetries;
+    const bool quick = m_networkRetries <= kQuickNetworkRetries;
+    const bool ndi = m_definition.type == InputType::Ndi;
+    const QString ndiName = m_definition.settings.value(QLatin1String(keys::kNdiName)).toString();
+    if (quick) {
+        setStatus(inputs::InputStatus::Disconnected,
+                  ndi ? tr("NDI source '%1' is not available; trying again (%2 of %3).")
+                            .arg(ndiName)
+                            .arg(m_networkRetries)
+                            .arg(kQuickNetworkRetries)
+                      : tr("IP camera not reachable (%1); trying again (%2 of %3). Check the "
+                           "address, the user name and the password.")
+                            .arg(reason)
+                            .arg(m_networkRetries)
+                            .arg(kQuickNetworkRetries));
+    } else {
+        if (m_networkRetries == kQuickNetworkRetries + 1) {
+            qCWarning(lcMedia).noquote() << "Input" << m_definition.name << "is offline after"
+                                         << kQuickNetworkRetries << "tries; trying again every"
+                                         << kSlowRetryMs / 1000 << "s";
+        }
+        setStatus(inputs::InputStatus::Disconnected,
+                  ndi ? tr("NDI source '%1' is offline; trying again every %2 s. Reconnect tries now.")
+                            .arg(ndiName)
+                            .arg(kSlowRetryMs / 1000)
+                      : tr("IP camera offline (%1); trying again every %2 s. Reconnect tries now.")
+                            .arg(reason)
+                            .arg(kSlowRetryMs / 1000));
+    }
+    if (m_wantRunning) {
+        m_retryTimer.start(quick ? kNdiRetryMs : kSlowRetryMs);
+    }
 }
 
 bool GstInputSource::usesDevice() const

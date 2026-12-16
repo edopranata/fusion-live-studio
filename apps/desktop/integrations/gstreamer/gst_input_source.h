@@ -135,6 +135,9 @@ private:
     void pushPageFrame(const QImage& frame);
     void pushOpaquePage(const QImage& frame);
     [[nodiscard]] bool retriesWhenUnavailable() const;
+    // IP camera or NDI source lost (error or end of its stream): tries again 3 times every
+    // 3 s, then every 30 s ("offline") until it is back or Reconnect starts it again.
+    void retryNetworkSource(const QString& reason);
 
     void teardown(bool blocking);
     void postState(int state);
@@ -171,6 +174,7 @@ private:
     bool m_lastCaptureChoice = true;
     double m_captureFps = 0.0;  // frame rate of the chosen mode, 0 if open
     QString m_captureSize;      // size of the chosen mode, "1920x1080"
+    int m_networkRetries = 0;   // IP cameras, NDI: tries since the last picture (or Reconnect)
     int m_errorRetries = 0;     // cameras, audio devices: tries after an error, until a picture
     bool m_modeProven = false;  // the camera ran at its mode's rate for a whole check window
     bool m_slowWarned = false;  // logged that a proven mode slowed down
