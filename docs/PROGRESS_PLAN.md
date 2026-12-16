@@ -219,6 +219,9 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Website workflow fixed (user approval 2026-12-16): after the icon merge the deploy step
+  found no artifact twice although the upload had succeeded (known race in
+  actions/deploy-pages); build and deploy are now separate jobs. Checked when it runs on `main`.
 - Platform test status (user request 2026-12-15): `docs/PLATFORM_TEST_STATUS.md`, one table
   per area with 🟢 tried / 🟡 not tried yet / 🔴 problem / ⚪ not available for Mac,
   Windows and Linux; updated after each check on a real computer.
