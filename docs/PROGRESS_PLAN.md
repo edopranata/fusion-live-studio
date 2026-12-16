@@ -279,6 +279,11 @@ merged after release 0.2.0.
   Disconnected or in Error, with the first line of their status; `MonitorView` shows them
   as a blinking bar over the picture (operator only). Checked offscreen with a camera whose
   device is missing (screenshot); no automated test (QML).
+- Page transitions of documents (user request 2026-12-16, "follow the Preview to Program
+  transition for now"): `DocumentRendererFactory::setPageFade` (set from the project's
+  transition in main: Fade and its duration, Cut 0); the documents' worker blends the old
+  page over the new one at the input's frame rate (`DocumentInputTest.PagesFadeIntoEachOtherWhenThePageFadeIsSet`).
+  Other kinds (slide, wipe) would need new transition types first.
 
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media
