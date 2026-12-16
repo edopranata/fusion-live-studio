@@ -139,6 +139,7 @@ async function copyCommands() {
       </div>
       <ul class="hints">
         <li v-reveal="100">{{ t.download.firstOpen }}</li>
+        <li v-reveal="150">{{ t.download.windows }}</li>
         <li v-reveal="200">{{ t.download.ndi }}</li>
       </ul>
     </section>
