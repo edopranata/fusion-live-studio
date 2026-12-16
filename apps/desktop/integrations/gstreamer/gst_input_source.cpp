@@ -1078,10 +1078,12 @@ void GstInputSource::start()
         setStatus(inputs::InputStatus::Error, initialized.error().userMessage());
         return;
     }
-    if (followSharedCamera()) {
     if (application::isTextFromNewerVersion(m_definition)) {
         setStatus(inputs::InputStatus::Error,
                   tr("This text input was made with a newer version of Fusion Live Studio. Update the application to show it."));
+        return;
+    }
+    if (followSharedCamera()) {
         return;
     }
 

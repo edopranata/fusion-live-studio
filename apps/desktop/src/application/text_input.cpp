@@ -284,6 +284,8 @@ bool isCredits(const InputDefinition& input)
 {
     return input.type == InputType::Text &&
            input.settings.value(key(t::kKind)).toString() == QStringLiteral("credits");
+}
+
 bool hasKnownTextKind(const InputDefinition& input)
 {
     return input.type == InputType::Text && textKinds().contains(input.settings.value(key(t::kKind)).toString());
