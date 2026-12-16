@@ -266,6 +266,13 @@ merged after release 0.2.0.
   again and the first opens the camera. The capture mode is the leader's.
   `SharedCameraTest.*` with a device provider made for the tests (test pattern as a camera).
   Needs a check on Windows.
+- Monitor after a device change (user's Windows logs 2026-12-16, 16:31 and 19:18 WIB): a
+  USB device plugged in or out changed the default output; the monitor sink failed with
+  AUDCLNT_E_DEVICE_INVALIDATED and the engine ran without monitor until a restart.
+  `GstAudioEngine` now tries the monitor again (1, 3, 10, 30 s, then every minute; at once
+  when the output devices change) and logs when it is back
+  (`AudioEngineTest.MonitorComesBackAfterItsDeviceFailed`). Each try rebuilds the mix (a
+  short gap). Needs a check on Windows.
 
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media
