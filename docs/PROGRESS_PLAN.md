@@ -219,6 +219,17 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
+  three times in *Add Input* and one choice selected all of its rows. GStreamer's Media
+  Foundation provider (also enumerating through DirectShow) and the Kernel Streaming
+  provider report the same camera; the camera id on Windows is its name. The device
+  monitor now keeps one entry per id, preferring Media Foundation, and logs the element a
+  device is opened with (to see why the Cam Link gave about 10.6 fps). Saved projects keep
+  their camera ids. Two cameras with the very same name still cannot be told apart.
+  Checked by the user on Windows (2026-12-16): each camera listed once, the USB-C camera
+  and the Cam Link opened with `mfvideosrc`; the Cam Link went from 10.6 to 14 fps, which
+  is about what a USB 2 port carries for uncompressed 1080p.
+
 - IP camera after a network drop (user's Windows log of 2026-12-15, 8 hours, steady at
   30 fps and ~1.5 GB): a camera that ended its stream (EOS) stopped for good ("Playback
   finished"). Fixed: live network inputs connect again
