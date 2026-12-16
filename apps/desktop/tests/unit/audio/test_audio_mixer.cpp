@@ -336,6 +336,40 @@ TEST(MixState, BusFactorsFollowRoutingAndMonitorBus)
         << "monitor hears Bus A with its fader";
 }
 
+// A camera whose picture is held back (picture delay) holds its own sound back as long, on
+// top of the sound's own delay; inputs that cannot be delayed keep only their sound delay.
+TEST_F(AudioMixerTest, PictureDelayHoldsTheSoundOfItsInputBackToo)
+{
+    auto camera = *m_projects.findInput(m_camera);
+    camera.settings.insert(QLatin1String(keys::kPictureDelay), 230);
+    camera.settings.insert(QLatin1String(keys::kAudioDeviceId), QStringLiteral("mic")); // its microphone
+    ASSERT_TRUE(m_projects.updateInput(camera));
+    auto audio = camera.audio;
+    audio.delayMs = 20;
+    ASSERT_TRUE(m_projects.updateInputAudio(m_camera, audio));
+    ASSERT_NE(find(m_camera), nullptr);
+    EXPECT_EQ(find(m_camera)->delayMs, 250);
+
+    auto clip = *m_projects.findInput(m_clip);
+    clip.settings.insert(QLatin1String(keys::kPictureDelay), 230);
+    ASSERT_TRUE(m_projects.updateInput(clip));
+    EXPECT_EQ(find(m_clip)->delayMs, 0) << "a clip is not a live source";
+}
+
+TEST(PictureDelay, LiveSourcesOnlyAndWithinItsLimit)
+{
+    const auto input = [](InputType type, int ms) {
+        return application::makeInputDefinition(type, QStringLiteral("Input"),
+                                                QJsonObject{{QLatin1String(keys::kPictureDelay), ms}});
+    };
+    EXPECT_EQ(application::pictureDelayMs(input(InputType::Camera, 230)), 230);
+    EXPECT_EQ(application::pictureDelayMs(input(InputType::IpCamera, 9000)), application::kMaxPictureDelayMs);
+    EXPECT_EQ(application::pictureDelayMs(input(InputType::Ndi, -5)), 0);
+    EXPECT_EQ(application::pictureDelayMs(input(InputType::VideoFile, 230)), 0);
+    EXPECT_EQ(application::pictureDelayMs(input(InputType::Image, 230)), 0);
+    EXPECT_TRUE(application::canDelayPicture(input(InputType::Window, 0)));
+}
+
 TEST_F(AudioMixerTest, RoutingProcessingAndBusesReachEngine)
 {
     using application::AudioBus;

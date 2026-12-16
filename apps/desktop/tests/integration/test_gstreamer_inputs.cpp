@@ -196,6 +196,46 @@ TEST_F(GstInputsTest, TestPatternProducesFramesAtProjectFormat)
     m_factory.waitIdle();
 }
 
+// A live source with a picture delay shows each picture that much later, at its own rate.
+TEST_F(GstInputsTest, PictureDelayHoldsThePicturesBack)
+{
+    const auto pattern = [](int delayMs) {
+        return application::makeInputDefinition(
+            InputType::TestPattern, QStringLiteral("Bars"),
+            QJsonObject{{QLatin1String(keys::kPattern), QStringLiteral("ball")},
+                        {QLatin1String(keys::kPictureDelay), delayMs}});
+    };
+    auto direct = create(pattern(0));
+    auto delayed = create(pattern(400));
+    QElapsedTimer clock;
+    clock.start();
+    direct->start();
+    delayed->start();
+    qint64 firstDirect = -1;
+    qint64 firstDelayed = -1;
+    ASSERT_TRUE(QTest::qWaitFor([&]() {
+        if (firstDirect < 0 && direct->frameCount() > 0) {
+            firstDirect = clock.elapsed();
+        }
+        if (firstDelayed < 0 && delayed->frameCount() > 0) {
+            firstDelayed = clock.elapsed();
+        }
+        return firstDirect >= 0 && firstDelayed >= 0;
+    }, kTimeoutMs));
+    EXPECT_GE(firstDelayed - firstDirect, 300) << "about 400 ms later";
+    EXPECT_LT(firstDelayed - firstDirect, 1000);
+
+    const quint64 directBefore = direct->frameCount();
+    const quint64 delayedBefore = delayed->frameCount();
+    QTest::qWait(1000);
+    const auto gained = [](quint64 now, quint64 before) { return static_cast<long long>(now - before); };
+    EXPECT_NEAR(gained(delayed->frameCount(), delayedBefore), gained(direct->frameCount(), directBefore), 6)
+        << "the same rate";
+    direct->stop();
+    delayed->stop();
+    m_factory.waitIdle();
+}
+
 TEST_F(GstInputsTest, FrozenInputKeepsItsPictureGoingAndHoldsItsSound)
 {
     // Frozen on air: Program holds the picture (GstProgramOutput); the input itself goes
