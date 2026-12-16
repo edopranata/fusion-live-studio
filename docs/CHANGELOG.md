@@ -49,6 +49,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   project's transition set to Fade, the new page fades in over the old one for the
   transition's duration (also on a Program layer or in a scene); with Cut it replaces the
   old page at once, as before. A page chosen during a fade fades in from what is shown.
+- A project made with a newer version no longer fails to open as "damaged": a text input of
+  a kind this version does not know (e.g. Credits in an older version) is opened and saved
+  as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
+  An input type this version does not know now asks to update the application instead of
+  calling the file damaged.
 
 ## [0.2.0] - 2026-12-16
 
