@@ -60,6 +60,12 @@ inline constexpr int kMaxCountdownSeconds = 99 * 3600 + 59 * 60 + 59;
 // defaults; numbers are clamped to their limits.
 [[nodiscard]] QJsonObject textSettings(const InputDefinition& input);
 
+// Whether the input is a text input of a kind this version knows. A kind it does not know
+// comes from a newer version: such an input is kept as it is (opened, saved, not shown).
+[[nodiscard]] bool hasKnownTextKind(const InputDefinition& input);
+// A text input of a kind from a newer version (a non-empty kind this version does not know).
+[[nodiscard]] bool isTextFromNewerVersion(const InputDefinition& input);
+
 // Checks what cannot be repaired silently: the kind and the text lengths.
 [[nodiscard]] core::Result<void> validateTextSettings(const InputDefinition& input);
 
