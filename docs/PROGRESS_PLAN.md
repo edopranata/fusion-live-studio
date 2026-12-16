@@ -292,6 +292,14 @@ merged after release 0.2.0.
   Text Editor does not save them. Unknown input types get an "update the application"
   message (`InputsPersistence.TextKindOfANewerVersionIsKeptAndTheProjectOpens`,
   `InputTypeOfANewerVersionSaysSo`).
+- Delay per input (user's recording 2026-12-16: USB-C ~230 ms ahead of RTSP and HDMI→Cam
+  Link): setting `picture_delay_ms` (`application::pictureDelayMs`, live video sources,
+  0–500 ms); `GstInputSource` puts a queue with that `min-threshold-time` before the
+  appsink; the input's channel delay in the mix is its sound delay plus the picture delay.
+  Panel Picture › Timing. Tests: `GstInputsTest.PictureDelayHoldsThePicturesBack`,
+  `AudioMixerTest.PictureDelayHoldsTheSoundOfItsInputBackToo`,
+  `PictureDelay.LiveSourcesOnlyAndWithinItsLimit`. With shared cameras (PR #17) the
+  followers get the leader's delayed pictures.
 
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media

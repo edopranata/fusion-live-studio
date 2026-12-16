@@ -398,6 +398,21 @@ bool autoPauses(const InputDefinition& input)
            input.settings.value(QLatin1String(input_settings::kAutoPause)).toBool(true);
 }
 
+bool canDelayPicture(const InputDefinition& input)
+{
+    return input.type == InputType::Camera || input.type == InputType::IpCamera || input.type == InputType::Ndi ||
+           input.type == InputType::Window || input.type == InputType::TestPattern;
+}
+
+int pictureDelayMs(const InputDefinition& input)
+{
+    if (!canDelayPicture(input)) {
+        return 0;
+    }
+    return std::clamp(input.settings.value(QLatin1String(input_settings::kPictureDelay)).toInt(0), 0,
+                      kMaxPictureDelayMs);
+}
+
 bool canRecordIso(const InputDefinition& input)
 {
     return input.type == InputType::Camera || input.type == InputType::VideoFile ||

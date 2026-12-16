@@ -93,6 +93,36 @@ std::vector<GstInputSource::Bridge::Follower> followersOf(GstInputSource::Bridge
     return bridge.followers;
 }
 
+// Holds a live source's pictures back by ms before its appsink: a queue that lets them
+// through only once it holds that long (the source keeps its rate, each picture comes ms
+// later). Returns false if the appsink is not linked.
+bool insertPictureDelay(GstElement* pipeline, GstElement* appSink, int ms)
+{
+    GstPad* sinkPad = gst_element_get_static_pad(appSink, "sink");
+    GstPad* upstream = sinkPad ? gst_pad_get_peer(sinkPad) : nullptr;
+    if (!upstream) {
+        if (sinkPad) {
+            gst_object_unref(sinkPad);
+        }
+        return false;
+    }
+    GstElement* queue = gst_element_factory_make("queue", "picture-delay");
+    const guint64 delay = static_cast<guint64>(ms) * GST_MSECOND;
+    g_object_set(queue, "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time", delay + GST_SECOND,
+                 "min-threshold-time", delay, nullptr);
+    gst_bin_add(GST_BIN(pipeline), queue);
+    gst_pad_unlink(upstream, sinkPad);
+    GstPad* queueSink = gst_element_get_static_pad(queue, "sink");
+    GstPad* queueSrc = gst_element_get_static_pad(queue, "src");
+    const bool linked = gst_pad_link(upstream, queueSink) == GST_PAD_LINK_OK &&
+                        gst_pad_link(queueSrc, sinkPad) == GST_PAD_LINK_OK;
+    gst_object_unref(queueSink);
+    gst_object_unref(queueSrc);
+    gst_object_unref(upstream);
+    gst_object_unref(sinkPad);
+    return linked;
+}
+
 void configureTail(GstElement* filter, GstElement* sink, bool sync)
 {
     GstCaps* caps = appSinkCaps();
@@ -1102,6 +1132,13 @@ void GstInputSource::start()
 
     // Builders return a floating pipeline; take ownership of it here.
     m_pipeline = GST_ELEMENT(gst_object_ref_sink(built.value().pipeline));
+    if (const int delay = application::pictureDelayMs(m_definition); delay > 0 && built.value().appSink) {
+        if (insertPictureDelay(m_pipeline, built.value().appSink, delay)) {
+            qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms";
+        } else {
+            qCWarning(lcMedia) << "Input" << m_definition.name << ": the picture delay could not be added";
+        }
+    }
     m_bridge = std::make_shared<Bridge>();
     m_bridge->owner = this;
     m_bridge->pipeline = m_pipeline;

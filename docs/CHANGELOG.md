@@ -54,6 +54,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
   An input type this version does not know now asks to update the application instead of
   calling the file damaged.
+### Added
+- Delay per input (*Picture › Timing › Delay*, 0–500 ms) for cameras, IP cameras, NDI,
+  captured windows and test patterns: the source's pictures and its own sound are held back
+  together, so sources that arrive at different times line up (a USB camera was about
+  230 ms ahead of an IP camera and an HDMI capture of the same camera). Changing it starts
+  the source again for a moment.
 
 ## [0.2.0] - 2026-12-16
 
