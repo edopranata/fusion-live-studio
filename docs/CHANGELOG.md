@@ -4,6 +4,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+- A camera used by several inputs is opened once: the first input that opens it shares
+  each picture (and its sound, when the inputs take the same sound) with the other inputs
+  of that camera, which keep their own crop, position and layers. When that input stops,
+  another one takes the camera over. On Windows, where a camera can be opened only once,
+  two inputs of one camera took it from each other every 3 seconds.
+
 ## [0.2.0] - 2026-12-16
 
 Second pre-release: the first Windows installer, the application icon, and fixes from the
