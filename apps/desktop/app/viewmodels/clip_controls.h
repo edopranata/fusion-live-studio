@@ -29,6 +29,11 @@ namespace fusion::ui::clip {
 [[nodiscard]] QString setFollowsVideo(application::ProjectManager& projectManager,
                                       const QUuid& inputId, bool followsVideo);
 
+// Credits roll: faster (positive steps) or slower, kCreditsSpeedStep pixels a second each,
+// within the limits; applies while it rolls. Returns an error message, or an empty string.
+inline constexpr int kCreditsSpeedStep = 10;
+[[nodiscard]] QString changeCreditsSpeed(application::ProjectManager& projectManager, const QUuid& inputId, int steps);
+
 // Play/pause; Play after the end starts again from the beginning.
 void togglePlay(inputs::InputSource* source);
 // Back to the first frame: a playing clip plays on from there, a stopped one stays stopped.
