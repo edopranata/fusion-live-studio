@@ -16,6 +16,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   Windows.
 
 ### Fixed
+- A chosen monitor device (and master output device) played on the default output after a
+  start, until it was chosen again: the device list comes after the outputs were opened.
+  They now move to the chosen device as soon as it is listed.
 - The monitor (speakers or headphones) stayed silent until a restart after its device
   failed: on Windows the default output changes when a USB device is plugged in or out,
   which ends the monitor's sound. The mix goes on without the monitor as before, and the
