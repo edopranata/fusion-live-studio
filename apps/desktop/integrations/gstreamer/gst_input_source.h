@@ -99,6 +99,8 @@ public:
     struct Bridge;
     // Told by the page while starting; stays when the input runs.
     [[nodiscard]] QString pageProblem() const;
+    // Cameras: the running mode sends JPEG pictures (MJPEG), decoded here.
+    [[nodiscard]] bool decodesJpeg() const { return m_decodesJpeg; }
     void handleFrame(const QVideoFrame& frame);
     void handleBusMessage(GstMessage* message);
 
@@ -173,7 +175,8 @@ private:
     int m_captureChoice = 0;    // cameras: which of the capture modes (0 = best; see cameraCapsChoices)
     bool m_lastCaptureChoice = true;
     double m_captureFps = 0.0;  // frame rate of the chosen mode, 0 if open
-    QString m_captureSize;      // size of the chosen mode, "1920x1080"
+    QString m_captureSize;      // size of the chosen mode, "1920x1080" ("1920x1080 MJPEG")
+    bool m_decodesJpeg = false; // cameras: the chosen mode sends JPEG pictures (MJPEG)
     int m_networkRetries = 0;   // IP cameras, NDI: tries since the last picture (or Reconnect)
     int m_errorRetries = 0;     // cameras, audio devices: tries after an error, until a picture
     bool m_modeProven = false;  // the camera ran at its mode's rate for a whole check window

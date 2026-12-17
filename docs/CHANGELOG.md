@@ -4,6 +4,14 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+- USB cameras that offer MJPEG (most webcams on Windows and Linux) are now opened in that
+  mode and decoded by the application. Uncompressed 1080p takes 1–2 Gbit/s of USB; two
+  such cameras on one USB controller starved one another (a Cam Link stopped sending
+  pictures as soon as a USB camera was added). MJPEG takes about a tenth of that. A camera
+  that does not deliver its MJPEG mode is moved to the uncompressed one; HDMI capture
+  devices (uncompressed only) and cameras on macOS are opened as before.
+
 ## [0.2.0] - 2026-12-16
 
 Second pre-release: the first Windows installer, the application icon, and fixes from the
