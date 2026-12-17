@@ -182,6 +182,25 @@ ScrollView {
             checked: root.picture.mirror
             onToggled: root.picture.setStyle("mirror", checked)
         }
+
+        // Live sources arrive at different times (a USB camera ahead of an IP camera): the
+        // faster ones wait, picture and sound together.
+        PanelDivider { visible: root.picture.delayAvailable }
+        SectionLabel { text: qsTr("TIMING"); visible: root.picture.delayAvailable }
+        RowLayout {
+            visible: root.picture.delayAvailable
+            Layout.fillWidth: true
+            spacing: Theme.spacing
+            StyleLabel { text: qsTr("Delay") }
+            Stepper {
+                from: 0; to: 500; stepSize: 10; suffix: " ms"
+                value: root.picture.delayMs
+                onEdited: v => root.picture.setDelayMs(v)
+                ToolTip.visible: delayHover.hovered
+                ToolTip.text: qsTr("Holds this source's picture and its sound back, to line up with slower sources.")
+                HoverHandler { id: delayHover }
+            }
+        }
         Item { Layout.preferredHeight: 4 }
     }
 
