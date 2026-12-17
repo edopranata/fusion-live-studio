@@ -1,6 +1,6 @@
 # Platform Test Status
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 What has been tried by a person on a real computer with real devices, per platform, and
 what is only covered by automated tests so far. Automated tests (`ctest`) run on every
@@ -38,6 +38,7 @@ started by a person, and there is no Linux package yet.
 | IP camera back after a network drop (3 quick tries, then every 30 s; Reconnect) | 🟡 | 🟢 | 🟡 | Windows (2026-12-16, a PTZ camera): stream ended, 3 tries, offline every 30 s, Reconnect brought picture and PTZ back at once (log) |
 | PTZ control (ONVIF) | 🟢 | 🟢 | 🟡 | Windows: the 3 cameras connect; moving them not reported yet |
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
+| Several USB cameras at once (MJPEG, less USB bandwidth) | ⚪ | 🔴 | 🟡 | Windows (2026-12-17): the Cam Link stopped when a USB camera was added (both uncompressed); MJPEG waits for a check. macOS cameras are not opened as MJPEG |
 | Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
 | Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
