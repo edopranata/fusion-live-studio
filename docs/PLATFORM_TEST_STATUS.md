@@ -1,6 +1,6 @@
 # Platform Test Status
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 What has been tried by a person on a real computer with real devices, per platform, and
 what is only covered by automated tests so far. Automated tests (`ctest`) run on every
@@ -75,6 +75,7 @@ started by a person, and there is no Linux package yet.
 |---|---|---|---|---|
 | Mixer, meters, monitoring on speakers / headphones | 🟢 | 🟡 | 🟡 | Windows: the log shows monitoring on the default output; not reported by the user yet |
 | LUFS meter (master) | 🟢 | 🟡 | 🟡 | |
+| Master output on its own device, next to the monitor | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): master out on the MacBook speakers and the monitor on Bluetooth headphones at the same time (user); "Default output" following the system still to try |
 | Channel filters: gate, EQ, compressor | 🟡 | 🟡 | 🟡 | Needs a check by ear |
 | Buses A/B and routing to a stream or recording | 🟡 | 🟡 | 🟡 | |
 | Audio follows video (AFV), backsound files | 🟢 | 🟡 | 🟡 | |
