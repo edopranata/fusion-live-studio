@@ -142,15 +142,28 @@ void configureTail(GstElement* filter, GstElement* sink, bool sync)
                  "enable-last-sample", FALSE, nullptr);
 }
 
-GstCaps* rawCaps(int width, int height, const application::FrameRate& rate)
+GstCaps* videoCaps(const char* mediaType, int width, int height, const application::FrameRate& rate)
 {
-    GstCaps* caps = gst_caps_new_simple("video/x-raw", "width", G_TYPE_INT, width, "height",
-                                        G_TYPE_INT, height, nullptr);
+    GstCaps* caps = gst_caps_new_simple(mediaType, "width", G_TYPE_INT, width, "height", G_TYPE_INT, height, nullptr);
     if (rate.numerator > 0 && rate.denominator > 0) {
         gst_caps_set_simple(caps, "framerate", GST_TYPE_FRACTION, rate.numerator, rate.denominator,
                             nullptr);
     }
     return caps;
+}
+
+GstCaps* rawCaps(int width, int height, const application::FrameRate& rate)
+{
+    return videoCaps("video/x-raw", width, height, rate);
+}
+
+constexpr auto kJpegMediaType = "image/jpeg";
+
+// A capture mode in which the camera sends JPEG pictures (MJPEG), decoded here.
+bool isJpegMode(GstCaps* caps)
+{
+    return gst_caps_get_size(caps) > 0 &&
+           gst_structure_has_name(gst_caps_get_structure(caps, 0), kJpegMediaType);
 }
 
 // Audio leaves every input as interleaved 32-bit float stereo at the source's own rate; the
@@ -269,7 +282,8 @@ double modeFps(GstCaps* caps)
     return 0.0;
 }
 
-// "1920x1080": the size of a capture mode.
+// "1920x1080" (or "1920x1080 MJPEG"): the size of a capture mode, and its picture format when
+// the camera sends JPEG pictures.
 QString modeSize(GstCaps* caps)
 {
     const GstStructure* structure = gst_caps_get_size(caps) > 0 ? gst_caps_get_structure(caps, 0) : nullptr;
@@ -279,7 +293,11 @@ QString modeSize(GstCaps* caps)
         !gst_structure_get_int(structure, "height", &height)) {
         return {};
     }
-    return QStringLiteral("%1x%2").arg(width).arg(height);
+    QString size = QStringLiteral("%1x%2").arg(width).arg(height);
+    if (isJpegMode(caps)) {
+        size += QStringLiteral(" MJPEG");
+    }
+    return size;
 }
 
 std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::VideoFormat& format)
@@ -296,24 +314,45 @@ std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::
             rates.push_back({fps, 1});
         }
     }
+    // A mode the camera also offers as MJPEG is asked for that way first: uncompressed
+    // 1080p takes 1-2 Gbit/s of USB, so two such cameras on one USB controller starve one
+    // another (a Cam Link stopped when a USB camera was added, Windows 2026-12-17); JPEG
+    // pictures take a tenth of that. Uncompressed stays the next choice. Cameras that only
+    // send uncompressed pictures (HDMI capture) and macOS (AVFoundation lists no MJPEG)
+    // keep their modes.
+    static const bool canDecodeJpeg = [] {
+        GstElementFactory* decoder = gst_element_factory_find("jpegdec");
+        if (decoder) {
+            gst_object_unref(decoder);
+        }
+        return decoder != nullptr;
+    }();
+    const auto offered = [&](GstCaps* candidate) {
+        return !deviceCaps ? !isJpegMode(candidate) : gst_caps_can_intersect(candidate, deviceCaps);
+    };
     std::vector<GstCaps*> choices;
+    const auto offer = [&](GstCaps* candidate) {
+        if (offered(candidate)) {
+            choices.push_back(candidate);
+            return true;
+        }
+        gst_caps_unref(candidate);
+        return false;
+    };
     for (const auto& [width, height] : sizes) {
         bool sized = false;
         for (const application::FrameRate& rate : rates) {
-            GstCaps* candidate = rawCaps(width, height, rate);
-            if (!deviceCaps || gst_caps_can_intersect(candidate, deviceCaps)) {
-                choices.push_back(candidate);
-                sized = true;
-            } else {
-                gst_caps_unref(candidate);
+            if (canDecodeJpeg && deviceCaps) {
+                sized = offer(videoCaps(kJpegMediaType, width, height, rate)) || sized;
             }
+            sized = offer(rawCaps(width, height, rate)) || sized;
         }
         // Any frame rate of this size (29.97 and the like).
-        GstCaps* anyRate = rawCaps(width, height, {0, 0});
-        if (!sized && deviceCaps && gst_caps_can_intersect(anyRate, deviceCaps)) {
-            choices.push_back(anyRate);
-        } else {
-            gst_caps_unref(anyRate);
+        if (!sized && deviceCaps) {
+            if (canDecodeJpeg) {
+                offer(videoCaps(kJpegMediaType, width, height, {0, 0}));
+            }
+            offer(rawCaps(width, height, {0, 0}));
         }
     }
     if (choices.empty()) {
@@ -2237,13 +2276,6 @@ Result<GstInputSource::Pipeline> GstInputSource::buildCamera()
         g_object_set_data_full(G_OBJECT(source), kCameraIdData, g_strdup(device->id.toUtf8().constData()),
                                g_free);
     }
-    auto made = makeElements({"capsfilter", "videoconvert", "capsfilter", "appsink"}, kModule);
-    if (!made) {
-        gst_object_unref(gst_object_ref_sink(source));
-        return made.error();
-    }
-    auto& e = made.value();
-
     GstCaps* deviceCaps = m_deviceMonitor->capabilities(*device);
     std::vector<GstCaps*> choices = cameraCapsChoices(deviceCaps, m_format);
     // Sizes this camera did not deliver before are left out (unless nothing else is left).
@@ -2282,18 +2314,36 @@ Result<GstInputSource::Pipeline> GstInputSource::buildCamera()
     gchar* capsText = gst_caps_to_string(captureCaps);
     qCInfo(lcMedia) << "Camera" << device->displayName << "capture caps:" << capsText;
     g_free(capsText);
+    const bool jpeg = isJpegMode(captureCaps);
+    auto made = jpeg ? makeElements({"capsfilter", "jpegdec", "videoconvert", "capsfilter", "appsink"}, kModule)
+                     : makeElements({"capsfilter", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        gst_caps_unref(captureCaps);
+        gst_object_unref(gst_object_ref_sink(source));
+        return made.error();
+    }
+    std::vector<GstElement*> e = made.value();
     g_object_set(e[0], "caps", captureCaps, nullptr);
     gst_caps_unref(captureCaps);
-    configureConverter(e[1]);
-    configureTail(e[2], e[3], false);
+    m_decodesJpeg = jpeg;
+    const std::size_t convert = jpeg ? 2 : 1;
+    configureConverter(e[convert]);
+    configureTail(e[convert + 1], e[convert + 2], false);
 
     GstElement* pipeline = gst_pipeline_new(nullptr);
-    gst_bin_add_many(GST_BIN(pipeline), source, e[0], e[1], e[2], e[3], nullptr);
-    if (!gst_element_link_many(source, e[0], e[1], e[2], e[3], nullptr)) {
+    gst_bin_add(GST_BIN(pipeline), source);
+    GstElement* previous = source;
+    bool linked = true;
+    for (GstElement* element : e) {
+        gst_bin_add(GST_BIN(pipeline), element);
+        linked = linked && gst_element_link(previous, element);
+        previous = element;
+    }
+    if (!linked) {
         gst_object_unref(gst_object_ref_sink(pipeline));
         return linkFailure(m_definition.name);
     }
-    return Pipeline{pipeline, e[3], addCameraSound(GST_BIN(pipeline))};
+    return Pipeline{pipeline, e.back(), addCameraSound(GST_BIN(pipeline))};
 }
 
 GstElement* GstInputSource::addCameraSound(GstBin* bin)
