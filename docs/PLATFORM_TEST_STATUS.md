@@ -42,7 +42,7 @@ started by a person, and there is no Linux package yet.
 | Audio device (USB microphone) plugged in again while the app runs | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): came back only after a restart; fix waiting for a check |
 | One camera in two inputs (shared, opened once) | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the two inputs took the camera from each other; sharing waits for a check |
 | Monitor sound after a USB device is plugged in or out | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the monitor stopped until a restart; fix waiting for a check |
-| Delay per input (picture and its sound) | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the built-in camera at 500 ms showed movements about half a second late, at 30 fps (user, log); lining up a USB-C camera with an IP camera at 230 ms still to try |
+| Delay per input (picture and its sound) | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the built-in camera at 500 ms showed movements about half a second late, at 30 fps (user, log); lining up a USB-C camera with an IP camera at 230 ms still to try; holding the delay buttons down opened the camera again at each step (sound broke for seconds): now changed live, waiting for a check |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
 | Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |
@@ -69,7 +69,7 @@ started by a person, and there is no Linux package yet.
 | Preview / Program, CUT, AUTO, transitions | 🟢 | 🟢 | 🟡 | Windows: auto fade in the log |
 | T-bar | 🟢 | 🟡 | 🟡 | |
 | Scenes and Program layers, Restore Layers | 🟢 | 🟡 | 🟡 | |
-| Replay: IN / OUT, REPLAY LAST, speeds, Take | 🟡 | 🟡 | 🟡 | |
+| Replay: IN / OUT, REPLAY LAST, speeds, Take | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): a replay cut, loaded, played on air and paused off air (user, log) |
 | Pre-flight check, countdown, interface size | 🟢 | 🟡 | 🟡 | |
 | Keyboard shortcuts | 🟢 | 🟡 | 🟡 | |
 
@@ -82,7 +82,7 @@ started by a person, and there is no Linux package yet.
 | Master output on its own device, next to the monitor | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): master out on the MacBook speakers and the monitor on Bluetooth headphones at the same time (user); the chosen devices were on the default output after a start until chosen again: fixed, waiting for a check |
 | "Default output" follows the system's choice while running | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): the master output on "Default output" moved between Bluetooth headphones and the MacBook speakers with the system's sound settings (log) |
 | Channel filters: gate, EQ, compressor | 🟡 | 🟡 | 🟡 | Needs a check by ear |
-| Buses A/B and routing to a stream or recording | 🟡 | 🟡 | 🟡 | |
+| Buses A/B and routing to a stream or recording | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): tried by the user |
 | Audio follows video (AFV), backsound files | 🟢 | 🟡 | 🟡 | |
 | Picture and sound in sync in a recording (clap test) | 🟡 | 🟡 | 🟡 | |
 

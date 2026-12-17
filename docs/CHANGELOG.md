@@ -72,8 +72,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Delay per input (*Picture › Timing › Delay*, 0–500 ms) for cameras, IP cameras, NDI,
   captured windows and test patterns: the source's pictures and its own sound are held back
   together, so sources that arrive at different times line up (a USB camera was about
-  230 ms ahead of an IP camera and an HDMI capture of the same camera). Changing it starts
-  the source again for a moment.
+  230 ms ahead of an IP camera and an HDMI capture of the same camera). It changes while
+  the source runs: the picture holds still for the added time, the source is not opened
+  again.
 - macOS: the MacBook's microphone (and other mono devices, e.g. a USB camera's sound) was
   heard on the right side only. macOS also offers a mono microphone as stereo and then fills
   one side; audio inputs and camera sound now ask a device for the channel count it lists
