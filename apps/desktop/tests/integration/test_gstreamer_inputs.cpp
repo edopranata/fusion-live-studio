@@ -236,6 +236,32 @@ TEST_F(GstInputsTest, PictureDelayHoldsThePicturesBack)
     m_factory.waitIdle();
 }
 
+TEST_F(GstInputsTest, PictureDelayChangesWhileRunning)
+{
+    auto definition = application::makeInputDefinition(
+        InputType::TestPattern, QStringLiteral("Bars"),
+        QJsonObject{{QLatin1String(keys::kPattern), QStringLiteral("ball")}, {QLatin1String(keys::kPictureDelay), 0}});
+    auto source = create(definition);
+    source->start();
+    ASSERT_TRUE(waitForFrames(*source, 5)) << source->statusMessage().toStdString();
+
+    // 400 ms more: the source is not opened again; its picture holds still for that time.
+    definition.settings.insert(QLatin1String(keys::kPictureDelay), 400);
+    ASSERT_TRUE(source->updateDefinition(definition)) << "applied while running";
+    QTest::qWait(50); // a picture already on its way
+    const quint64 held = source->frameCount();
+    QTest::qWait(250);
+    EXPECT_LE(source->frameCount() - held, 1U) << "the pictures wait in the delay";
+    EXPECT_TRUE(waitForFrames(*source, held + 10)) << "and come again, later";
+    EXPECT_EQ(source->status(), inputs::InputStatus::Running);
+
+    definition.settings.insert(QLatin1String(keys::kPictureDelay), 0);
+    ASSERT_TRUE(source->updateDefinition(definition));
+    EXPECT_TRUE(waitForFrames(*source, source->frameCount() + 10));
+    source->stop();
+    m_factory.waitIdle();
+}
+
 TEST_F(GstInputsTest, FrozenInputKeepsItsPictureGoingAndHoldsItsSound)
 {
     // Frozen on air: Program holds the picture (GstProgramOutput); the input itself goes

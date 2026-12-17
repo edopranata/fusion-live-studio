@@ -197,7 +197,7 @@ ScrollView {
                 value: root.picture.delayMs
                 onEdited: v => root.picture.setDelayMs(v)
                 ToolTip.visible: delayHover.hovered
-                ToolTip.text: qsTr("Holds this source's picture and its sound back, to line up with slower sources. Changing it restarts the source for a moment.")
+                ToolTip.text: qsTr("Holds this source's picture and its sound back, to line up with slower sources.")
                 HoverHandler { id: delayHover }
             }
         }
