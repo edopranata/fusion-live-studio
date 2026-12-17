@@ -99,6 +99,7 @@ private:
     [[nodiscard]] GstElement* makeOutputSink(const QString& deviceId, const char* name, const char* what) const;
     void masterOutputFailed(const QString& message);
     void retryMasterOutput();
+    [[nodiscard]] bool deviceMissing(const QString& deviceId) const;
 
     SampleHub& m_audioHub;
     QPointer<DeviceMonitor> m_outputMonitor;
@@ -115,6 +116,10 @@ private:
     bool m_masterOutFailed = false; // its device failed: run without it until tried again
     int m_masterOutRetries = 0;
     QTimer m_masterOutRetry;
+    // A chosen output device that was not listed when the outputs were opened (the list
+    // is not ready yet at the start): the default output plays until it is listed.
+    bool m_monitorWaiting = false;
+    bool m_masterOutWaiting = false;
     GstElement* m_pipeline = nullptr;
 
     // Read by the SampleHub consumer on input streaming threads.

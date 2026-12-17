@@ -993,6 +993,14 @@ GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor
                 m_masterOutRetries = 0;
                 m_masterOutRetry.start(500);
             }
+            // A chosen device listed now (at the start the list comes after the outputs
+            // were opened on the default): open it.
+            const bool monitorListed = m_monitorWaiting && !deviceMissing(m_monitor.deviceId);
+            const bool masterListed = m_masterOutWaiting && !deviceMissing(m_masterOut.deviceId);
+            if ((monitorListed || masterListed) && m_sampleRate > 0) {
+                qCInfo(lcAudio) << "A chosen output device is listed now; opening it";
+                rebuild();
+            }
         });
         // "Default output" follows the system's choice, also while running (a sound card
         // chosen in the system's sound settings).
@@ -1196,6 +1204,11 @@ void GstAudioEngine::resetLoudness()
     qCInfo(lcAudio) << "Integrated loudness started again";
 }
 
+bool GstAudioEngine::deviceMissing(const QString& deviceId) const
+{
+    return !deviceId.isEmpty() && m_outputMonitor && !m_outputMonitor->find(deviceId, deviceId);
+}
+
 GstElement* GstAudioEngine::makeMonitorSink() const
 {
     return makeOutputSink(m_monitor.deviceId, "monitor-sink", "Monitor");
@@ -1296,6 +1309,8 @@ void GstAudioEngine::rebuild()
             m_monitorFailed = true;
         }
     }
+    m_monitorWaiting = m_monitor.enabled && !m_monitorFailed && deviceMissing(m_monitor.deviceId);
+    m_masterOutWaiting = m_masterOut.enabled && !m_masterOutFailed && deviceMissing(m_masterOut.deviceId);
     GstElement* masterOutSink = nullptr;
     if (m_masterOut.enabled && !m_masterOutFailed) {
         masterOutSink = makeOutputSink(m_masterOut.deviceId, "master-out-sink", "Master output");
