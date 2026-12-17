@@ -4,6 +4,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- macOS: the MacBook's microphone (and other mono devices, e.g. a USB camera's sound) was
+  heard on the right side only. macOS also offers a mono microphone as stereo and then fills
+  one side; audio inputs and camera sound now ask a device for the channel count it lists
+  first, its own, and a mono sound is heard on both sides.
+
 ## [0.2.0] - 2026-12-16
 
 Second pre-release: the first Windows installer, the application icon, and fixes from the
