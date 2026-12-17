@@ -266,6 +266,18 @@ merged after release 0.2.0.
   again and the first opens the camera. The capture mode is the leader's.
   `SharedCameraTest.*` with a device provider made for the tests (test pattern as a camera).
   Needs a check on Windows.
+- Master output and monitor separate (user request 2026-12-17: the master to a sound card
+  or a mixing desk over USB, the monitor to the operator): `audio::OutputSettings`,
+  `AudioEngine::setMasterOutput`; in `GstAudioEngine` the master level feeds a tee: one
+  branch to its appsink (encoders) as before, one through a leaky queue (200 ms) and its
+  own volume to the output device ("master-out-" elements; failures retried like the
+  monitor's). Machine setting `master_output` (off by default). Default output follows the
+  system: `DeviceMonitor::defaultDeviceChanged` from the polled providers' `is-default`
+  (macOS) / `device.default` (Windows); outputs on the default rebuild. Tests:
+  `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
+  `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
+  `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
+
 - Monitor after a device change (user's Windows logs 2026-12-16, 16:31 and 19:18 WIB): a
   USB device plugged in or out changed the default output; the monitor sink failed with
   AUDCLNT_E_DEVICE_INVALIDATED and the engine ran without monitor until a restart.

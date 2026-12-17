@@ -63,12 +63,17 @@ public:
     void stopBlocking() override;
     void setState(const audio::MixState& state) override;
     void setMonitor(const audio::MonitorSettings& monitor) override;
+    void setMasterOutput(const audio::OutputSettings& output) override;
     [[nodiscard]] audio::AudioLevels levels() const override;
     [[nodiscard]] audio::Loudness masterLoudness() const override;
     void resetLoudness() override;
 
     // True while the monitor branch is part of the pipeline.
     [[nodiscard]] bool monitorActive() const;
+    // True while the master output branch is part of the pipeline.
+    [[nodiscard]] bool masterOutputActive() const;
+    // Tests: the master output's sink element (a new reference), or null.
+    [[nodiscard]] GstElement* masterOutputSinkForTests() const;
     // Tests: the monitor's sink element (a new reference), or null; to make it fail.
     [[nodiscard]] GstElement* monitorSinkForTests() const;
 
@@ -90,6 +95,10 @@ private:
     void monitorFailed(const QString& message);
     void retryMonitor();
     [[nodiscard]] GstElement* makeMonitorSink() const;
+    // An output element for a device (empty: the default output), named name.
+    [[nodiscard]] GstElement* makeOutputSink(const QString& deviceId, const char* name, const char* what) const;
+    void masterOutputFailed(const QString& message);
+    void retryMasterOutput();
 
     SampleHub& m_audioHub;
     QPointer<DeviceMonitor> m_outputMonitor;
@@ -102,6 +111,10 @@ private:
     bool m_monitorFailed = false; // monitor device failed: run without it until tried again
     int m_monitorRetries = 0;     // tries since it last worked
     QTimer m_monitorRetry;
+    audio::OutputSettings m_masterOut;
+    bool m_masterOutFailed = false; // its device failed: run without it until tried again
+    int m_masterOutRetries = 0;
+    QTimer m_masterOutRetry;
     GstElement* m_pipeline = nullptr;
 
     // Read by the SampleHub consumer on input streaming threads.

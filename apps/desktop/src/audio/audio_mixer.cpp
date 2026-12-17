@@ -55,6 +55,20 @@ void AudioMixer::setMonitor(const MonitorSettings& monitor)
     emit monitorChanged();
 }
 
+void AudioMixer::setMasterOutput(const OutputSettings& output)
+{
+    if (output == m_masterOutput) {
+        return;
+    }
+    m_masterOutput = output;
+    qCInfo(lcAudio) << "Master output" << (output.enabled ? "on" : "off")
+                    << (output.deviceId.isEmpty() ? QStringLiteral("(default output)") : output.deviceId);
+    if (!m_shutDown) {
+        m_engine.setMasterOutput(m_masterOutput);
+    }
+    emit masterOutputChanged();
+}
+
 void AudioMixer::shutdown()
 {
     m_shutDown = true;
@@ -77,6 +91,7 @@ void AudioMixer::onProjectChanged()
     if (project->settings.audioSampleRate != m_sampleRate) {
         m_sampleRate = project->settings.audioSampleRate;
         m_engine.setMonitor(m_monitor);
+        m_engine.setMasterOutput(m_masterOutput);
         m_engine.start(m_sampleRate);
     }
     publish();
