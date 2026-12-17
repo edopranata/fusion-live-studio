@@ -42,6 +42,7 @@ started by a person, and there is no Linux package yet.
 | Audio device (USB microphone) plugged in again while the app runs | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): came back only after a restart; fix waiting for a check |
 | One camera in two inputs (shared, opened once) | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the two inputs took the camera from each other; sharing waits for a check |
 | Monitor sound after a USB device is plugged in or out | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the monitor stopped until a restart; fix waiting for a check |
+| Delay per input (picture and its sound) | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the built-in camera at 500 ms showed movements about half a second late, at 30 fps (user, log); lining up a USB-C camera with an IP camera at 230 ms still to try |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
 | Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |

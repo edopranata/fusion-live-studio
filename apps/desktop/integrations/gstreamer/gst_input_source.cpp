@@ -93,9 +93,21 @@ std::vector<GstInputSource::Bridge::Follower> followersOf(GstInputSource::Bridge
     return bridge.followers;
 }
 
+constexpr auto kPictureDelayName = "picture-delay";
+
+// The delay of a picture-delay queue; changed while running, the picture holds still for
+// the added time (or catches up), without opening the source again.
+void setPictureDelay(GstElement* queue, int ms)
+{
+    const guint64 delay = static_cast<guint64>(ms) * GST_MSECOND;
+    g_object_set(queue, "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time", delay + GST_SECOND,
+                 "min-threshold-time", delay, nullptr);
+}
+
 // Holds a live source's pictures back by ms before its appsink: a queue that lets them
 // through only once it holds that long (the source keeps its rate, each picture comes ms
-// later). Returns false if the appsink is not linked.
+// later). Added also at 0 ms, so the delay can change while the source runs. Returns false
+// if the appsink is not linked.
 bool insertPictureDelay(GstElement* pipeline, GstElement* appSink, int ms)
 {
     GstPad* sinkPad = gst_element_get_static_pad(appSink, "sink");
@@ -106,10 +118,8 @@ bool insertPictureDelay(GstElement* pipeline, GstElement* appSink, int ms)
         }
         return false;
     }
-    GstElement* queue = gst_element_factory_make("queue", "picture-delay");
-    const guint64 delay = static_cast<guint64>(ms) * GST_MSECOND;
-    g_object_set(queue, "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time", delay + GST_SECOND,
-                 "min-threshold-time", delay, nullptr);
+    GstElement* queue = gst_element_factory_make("queue", kPictureDelayName);
+    setPictureDelay(queue, ms);
     gst_bin_add(GST_BIN(pipeline), queue);
     gst_pad_unlink(upstream, sinkPad);
     GstPad* queueSink = gst_element_get_static_pad(queue, "sink");
@@ -1155,9 +1165,12 @@ void GstInputSource::start()
 
     // Builders return a floating pipeline; take ownership of it here.
     m_pipeline = GST_ELEMENT(gst_object_ref_sink(built.value().pipeline));
-    if (const int delay = application::pictureDelayMs(m_definition); delay > 0 && built.value().appSink) {
+    if (application::canDelayPicture(m_definition) && built.value().appSink) {
+        const int delay = application::pictureDelayMs(m_definition);
         if (insertPictureDelay(m_pipeline, built.value().appSink, delay)) {
-            qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms";
+            if (delay > 0) {
+                qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms";
+            }
         } else {
             qCWarning(lcMedia) << "Input" << m_definition.name << ": the picture delay could not be added";
         }
@@ -1568,16 +1581,31 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     // Options that do not change what the pipeline produces apply live (a clip's loop and
     // auto-play, ISO recording, replay lengths); any other setting (the file, the device)
     // needs a new pipeline.
-    const auto withoutOptions = [](QJsonObject settings) {
+    // The picture delay changes live in its queue (held down, the delay buttons step every
+    // 0.2 s: opening the camera again each time broke its sound for seconds).
+    const int delay = application::pictureDelayMs(definition);
+    const bool delayChanged = delay != application::pictureDelayMs(m_definition);
+    std::unique_ptr<GstElement, decltype(&gst_object_unref)> delayQueue(
+        delayChanged && m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), kPictureDelayName) : nullptr,
+        gst_object_unref);
+    const bool delayLive = !delayChanged || delayQueue;
+    const auto withoutOptions = [delayLive](QJsonObject settings) {
         for (const char* key : {keys::kLoop, keys::kAutoPlay, keys::kAutoPause, keys::kIsoRecord,
                                 keys::kBufferSeconds, keys::kReplaySeconds, keys::kLayerPosition, keys::kPicture,
                                 keys::kPage, keys::kMini}) {
             settings.remove(QLatin1String(key));
         }
+        if (delayLive) {
+            settings.remove(QLatin1String(keys::kPictureDelay));
+        }
         return settings;
     };
     if (withoutOptions(definition.settings) == withoutOptions(m_definition.settings)) {
         const bool pageChanged = application::documentPage(definition) != application::documentPage(m_definition);
+        if (delayQueue) {
+            setPictureDelay(delayQueue.get(), delay);
+            qCInfo(lcMedia) << "Input" << definition.name << "picture delay now" << delay << "ms";
+        }
         m_definition = definition;
         if (pageChanged && m_pageRenderer) {
             m_pageRenderer->updateInput(definition);
