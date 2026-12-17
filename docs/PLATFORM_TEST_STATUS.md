@@ -45,6 +45,7 @@ started by a person, and there is no Linux package yet.
 | Picture input, files dropped on the Inputs panel | 🟡 | 🟡 | 🟡 | |
 | PDF input and page bar | 🟢 | 🟡 | 🟡 | |
 | PowerPoint (.pptx), built-in converter | 🟢 | 🟡 | 🟡 | Checked with the user's own files (2026-12-12) |
+| Page change of PDF / PowerPoint with the project's fade | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): checked by the user in the dev build |
 | PowerPoint converter through Microsoft PowerPoint | 🟡 | ⚪ | ⚪ | macOS only (AppleScript); needs a licensed PowerPoint |
 | Browser input (web page) | 🟢 | 🟡 | 🟡 | Windows CI has no GPU: 11 page tests left out there |
 | Web presentation and clicker (Google Slides, Canva) | 🟡 | 🟡 | 🟡 | |
