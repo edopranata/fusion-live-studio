@@ -16,6 +16,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   Windows.
 
 ### Fixed
+- A chosen monitor device (and master output device) played on the default output after a
+  start, until it was chosen again: the device list comes after the outputs were opened.
+  They now move to the chosen device as soon as it is listed.
 - Windows: a USB microphone or camera sound plugged in again did not come back until the
   application was restarted (neither in *Add Input* nor as a running input): GStreamer's
   WASAPI device provider did not report it, and *Refresh* still showed its old list. Audio
