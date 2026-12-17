@@ -21,6 +21,11 @@ struct AppSettingsData {
     double monitorVolume = 1.0;
     // Bus heard on the monitor: "master", "bus_a" or "bus_b" (Milestone 7c).
     QString monitorSource = QStringLiteral("master");
+    // The master played on an output of this machine (the venue's sound system, separate
+    // from the monitor); off until switched on (2026-12-17).
+    bool masterOutEnabled = false;
+    QString masterOutDeviceId; // empty: system default output
+    double masterOutVolume = 1.0;
     // Display output (Milestone 7b): the screen chosen last (QScreen name), what it shows
     // ("program" or "multiview") and the multiview layout ("standard" or "grid"). The
     // output is never opened automatically at start.
@@ -108,6 +113,7 @@ public:
     void setDefaultVideoFormat(int width, int height, int frameRate);
     // Volume is clamped to 0–1.
     void setMonitor(bool enabled, const QString& deviceId, double volume);
+    void setMasterOutput(bool enabled, const QString& deviceId, double volume);
     // Unknown names fall back to "master".
     void setMonitorSource(const QString& source);
     // Unknown content or layout names fall back to the defaults.

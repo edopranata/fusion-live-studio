@@ -1,4 +1,5 @@
 #include "audio/mix_state.h"
+#include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_input_source_factory.h"
 #include "gstreamer/gst_runtime.h"
@@ -349,6 +350,79 @@ TEST_F(AudioEngineTest, MonitorComesBackAfterItsDeviceFailed)
     EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, 4000)) << "tried again by itself";
     EXPECT_TRUE(waitForMaster(kAudible));
     EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+}
+
+// The master played on an output device (the venue's sound system), next to the monitor
+// (the operator's headphones); the master to the encoders keeps going.
+TEST_F(AudioEngineTest, MasterOutputRunsNextToTheMonitorAndKeepsTheMaster)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->setMasterOutput({true, {}, 0.8});
+    EXPECT_TRUE(m_engine->masterOutputActive());
+    EXPECT_TRUE(m_engine->monitorActive());
+    ASSERT_TRUE(waitForMaster(kAudible));
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+
+    m_engine->setMasterOutput({true, {}, 0.3}); // volume only: no rebuild
+    EXPECT_TRUE(m_engine->masterOutputActive());
+    m_engine->setMasterOutput({false, {}, 0.3});
+    EXPECT_FALSE(m_engine->masterOutputActive());
+    EXPECT_TRUE(m_engine->monitorActive());
+    EXPECT_TRUE(waitForMaster(kAudible));
+}
+
+TEST_F(AudioEngineTest, MasterOutputComesBackAfterItsDeviceFailed)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMasterOutput({true, {}, 1.0});
+    ASSERT_TRUE(waitForMaster(kAudible));
+    GstElement* sink = m_engine->masterOutputSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
+                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
+                                                                             "Failed to write to device"),
+                                                         "test: device invalidated"));
+    gst_object_unref(sink);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->masterOutputActive(); }, 2000)) << "goes on without it";
+    EXPECT_TRUE(waitForMaster(kAudible)) << "the stream's master keeps going";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, 4000)) << "tried again by itself";
+}
+
+// "Default output" follows the system's choice while running (a sound card chosen in the
+// system's sound settings); an output set to a device stays there.
+TEST_F(AudioEngineTest, OutputsOnTheDefaultFollowANewSystemDefault)
+{
+    media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput); // not started: no devices
+    media::GstAudioEngine engine(m_factory.audioHub(), &outputs, QStringLiteral("fakesink"));
+    const QUuid tone = addTone();
+    engine.start(kSampleRate);
+    engine.setState(stateFor(tone));
+    engine.setMonitor({true, {}, 1.0});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.status() == AudioStatus::Running; }, 5000));
+    GstElement* before = engine.monitorSinkForTests();
+    ASSERT_NE(before, nullptr);
+
+    emit outputs.defaultDeviceChanged();
+    GstElement* after = engine.monitorSinkForTests();
+    EXPECT_NE(after, before) << "the monitor on the default output was opened again";
+    gst_object_unref(before);
+
+    engine.setMonitor({true, QStringLiteral("some-device"), 1.0}); // a chosen device
+    GstElement* chosen = engine.monitorSinkForTests();
+    emit outputs.defaultDeviceChanged();
+    GstElement* still = engine.monitorSinkForTests();
+    EXPECT_EQ(still, chosen) << "a chosen device does not follow the default";
+    for (GstElement* e : {after, chosen, still}) {
+        if (e) {
+            gst_object_unref(e);
+        }
+    }
+    engine.stopBlocking();
 }
 
 TEST_F(AudioEngineTest, MasterKeepsRunningWhileUiThreadIsBlocked)

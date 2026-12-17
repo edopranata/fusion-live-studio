@@ -70,6 +70,13 @@ class AudioMixerModel : public QAbstractListModel {
     // "Default output" followed by the output devices; index of the chosen one.
     Q_PROPERTY(QStringList monitorDevices READ monitorDevices NOTIFY monitorChanged)
     Q_PROPERTY(int monitorDeviceIndex READ monitorDeviceIndex NOTIFY monitorChanged)
+    // The master on an output device (the venue's sound system); the devices are
+    // monitorDevices (0: the system's default output).
+    Q_PROPERTY(bool masterOutEnabled READ masterOutEnabled NOTIFY masterOutputChanged)
+    Q_PROPERTY(double masterOutVolume READ masterOutVolume NOTIFY masterOutputChanged)
+    Q_PROPERTY(int masterOutDeviceIndex READ masterOutDeviceIndex NOTIFY masterOutputChanged)
+    // Master output and monitor on the same device: both are heard there.
+    Q_PROPERTY(bool outputsShareDevice READ outputsShareDevice NOTIFY masterOutputChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(bool hasError READ hasError NOTIFY statusChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
@@ -128,6 +135,10 @@ public:
     [[nodiscard]] double monitorVolume() const;
     [[nodiscard]] QStringList monitorDevices() const;
     [[nodiscard]] int monitorDeviceIndex() const;
+    [[nodiscard]] bool masterOutEnabled() const;
+    [[nodiscard]] double masterOutVolume() const;
+    [[nodiscard]] int masterOutDeviceIndex() const;
+    [[nodiscard]] bool outputsShareDevice() const;
     [[nodiscard]] QString statusText() const;
     [[nodiscard]] bool hasError() const;
     [[nodiscard]] const QString& lastError() const { return m_lastError; }
@@ -157,6 +168,9 @@ public:
     Q_INVOKABLE void setMonitorEnabled(bool enabled);
     Q_INVOKABLE void setMonitorDeviceIndex(int index);
     Q_INVOKABLE void setMonitorVolume(double volume);
+    Q_INVOKABLE void setMasterOutEnabled(bool enabled);
+    Q_INVOKABLE void setMasterOutDeviceIndex(int index);
+    Q_INVOKABLE void setMasterOutVolume(double volume);
     Q_INVOKABLE void clearError();
     // Starts the integrated loudness again.
     Q_INVOKABLE void resetLoudness();
@@ -173,6 +187,7 @@ signals:
     void levelsChanged();
     void loudnessChanged();
     void monitorChanged();
+    void masterOutputChanged();
     void statusChanged();
     void lastErrorChanged();
 
@@ -181,6 +196,9 @@ private:
     void onMixChanged();
     void pollLevels();
     void applyMonitor(bool enabled, const QString& deviceId, double volume);
+    void applyMasterOutput(bool enabled, const QString& deviceId, double volume);
+    [[nodiscard]] int deviceIndex(const QString& id) const;
+    [[nodiscard]] QString deviceIdAt(int index) const;
     bool updateChannel(const QString& inputId,
                        const std::function<void(application::ChannelAudio&)>& edit);
     bool updateBus(const QString& busName, const std::function<void(application::BusAudio&)>& edit);
