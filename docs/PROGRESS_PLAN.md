@@ -219,6 +219,12 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Page transitions of documents (user request 2026-12-16, "follow the Preview to Program
+  transition for now"): `DocumentRendererFactory::setPageFade` (set from the project's
+  transition in main: Fade and its duration, Cut 0); the documents' worker blends the old
+  page over the new one at the input's frame rate (`DocumentInputTest.PagesFadeIntoEachOtherWhenThePageFadeIsSet`).
+  Other kinds (slide, wipe) would need new transition types first.
+
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media
   Foundation provider (also enumerating through DirectShow) and the Kernel Streaming

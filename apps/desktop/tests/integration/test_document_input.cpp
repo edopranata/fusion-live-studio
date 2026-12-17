@@ -113,6 +113,36 @@ protected:
 
 } // namespace
 
+// Pages follow the project's transition (user request 2026-12-16): with a fade, the old page
+// fades out over the new one; without, the new page replaces it at once.
+TEST_F(DocumentInputTest, PagesFadeIntoEachOtherWhenThePageFadeIsSet)
+{
+    writePdf(m_path);
+    m_documents.setPageFade(800);
+    start(1);
+    ASSERT_TRUE(shows(kPages.at(0)));
+    showPage(2); // red to green
+    bool between = false;
+    QElapsedTimer clock;
+    clock.start();
+    while (clock.elapsed() < 2000 && !between) {
+        QTest::qWait(20);
+        const QVideoFrame& frame = m_source->lastFrame();
+        if (frame.isValid()) {
+            const QColor c = frame.toImage().pixelColor(320, 180);
+            between = c.red() > 70 && c.red() < 180 && c.green() > 60 && c.green() < 160;
+        }
+    }
+    EXPECT_TRUE(between) << "a mix of both pages during the fade";
+    EXPECT_TRUE(shows(kPages.at(1))) << "the new page at the end";
+
+    m_documents.setPageFade(0);
+    showPage(3);
+    clock.restart();
+    ASSERT_TRUE(shows(kPages.at(2)));
+    EXPECT_LT(clock.elapsed(), 400) << "at once without a fade";
+}
+
 TEST_F(DocumentInputTest, ShowsTheChosenPageWithoutRestart)
 {
     writePdf(m_path);

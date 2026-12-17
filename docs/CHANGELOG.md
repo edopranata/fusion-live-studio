@@ -4,6 +4,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- PDF and PowerPoint inputs change their page like Preview goes to Program: with the
+  project's transition set to Fade, the new page fades in over the old one for the
+  transition's duration (also on a Program layer or in a scene); with Cut it replaces the
+  old page at once, as before. A page chosen during a fade fades in from what is shown.
+
 ## [0.2.0] - 2026-12-16
 
 Second pre-release: the first Windows installer, the application icon, and fixes from the
