@@ -1,4 +1,5 @@
 #include "audio/mix_state.h"
+#include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_input_source_factory.h"
 #include "gstreamer/gst_runtime.h"
@@ -54,6 +55,62 @@ float samplePeak(GstSample* sample)
     }
     gst_buffer_unmap(buffer, &map);
     return peak;
+}
+
+// An output device made for the tests: a device provider that lists nothing until the test
+// adds its device (as the device list comes after the outputs were opened at the start).
+constexpr auto kFakeOutputName = "Fusion Fake Output";
+
+GType fakeOutputDeviceType()
+{
+    static GType type = 0;
+    if (!type) {
+        type = g_type_register_static_simple(
+            GST_TYPE_DEVICE, "FusionFakeOutputDevice", sizeof(GstDeviceClass),
+            [](gpointer klass, gpointer) {
+                GST_DEVICE_CLASS(klass)->create_element = [](GstDevice*, const gchar* name) {
+                    return gst_element_factory_make("fakesink", name);
+                };
+            },
+            sizeof(GstDevice), nullptr, GTypeFlags(0));
+    }
+    return type;
+}
+
+GType fakeOutputProviderType()
+{
+    static GType type = 0;
+    if (!type) {
+        type = g_type_register_static_simple(
+            GST_TYPE_DEVICE_PROVIDER, "FusionFakeOutputProvider", sizeof(GstDeviceProviderClass),
+            [](gpointer klass, gpointer) {
+                auto* provider = GST_DEVICE_PROVIDER_CLASS(klass);
+                provider->probe = [](GstDeviceProvider*) -> GList* { return nullptr; };
+                gst_device_provider_class_set_static_metadata(provider, "Fake output", "Sink/Audio",
+                                                              "An output device for the tests", "Fusion Live Studio");
+            },
+            sizeof(GstDeviceProvider), nullptr, GTypeFlags(0));
+    }
+    return type;
+}
+
+gboolean registerFakeOutput(GstPlugin* plugin)
+{
+    return gst_device_provider_register(plugin, "fusionfakeoutputprovider", GST_RANK_PRIMARY,
+                                        fakeOutputProviderType());
+}
+
+GstDevice* makeFakeOutput()
+{
+    GstCaps* caps = gst_caps_from_string("audio/x-raw");
+    GstStructure* properties =
+        gst_structure_new("fake-proplist", "device.path", G_TYPE_STRING, "fusion-fake-output-1", nullptr);
+    auto* device = GST_DEVICE(g_object_new(fakeOutputDeviceType(), "display-name", kFakeOutputName,
+                                           "device-class", "Audio/Sink", "caps", caps, "properties",
+                                           properties, nullptr));
+    gst_caps_unref(caps);
+    gst_structure_free(properties);
+    return device;
 }
 
 // 10 ms of F32 stereo at a constant value. Caller unrefs.
@@ -323,6 +380,161 @@ TEST_F(AudioEngineTest, MonitorBranchRunsWithFakeSinkAndKeepsMaster)
     m_engine->setMonitor({false, {}, 0.5});
     EXPECT_FALSE(m_engine->monitorActive());
     EXPECT_TRUE(waitForMaster(kAudible));
+}
+
+// Windows ends the monitor's sink when the default output changes (a USB device plugged in
+// or out: AUDCLNT_E_DEVICE_INVALIDATED); the monitor stayed off until a restart (user's log,
+// 2026-12-16). It is tried again, and the mix goes on meanwhile.
+TEST_F(AudioEngineTest, MonitorComesBackAfterItsDeviceFailed)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMonitor({true, {}, 0.5});
+    ASSERT_TRUE(waitForMaster(kAudible));
+    ASSERT_TRUE(m_engine->monitorActive());
+
+    GstElement* sink = m_engine->monitorSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
+                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
+                                                                             "Failed to write to device"),
+                                                         "test: device invalidated"));
+    gst_object_unref(sink);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->monitorActive(); }, 2000)) << "goes on without it";
+    EXPECT_TRUE(waitForMaster(kAudible)) << "the mix keeps going";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, 4000)) << "tried again by itself";
+    EXPECT_TRUE(waitForMaster(kAudible));
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+}
+
+// The master played on an output device (the venue's sound system), next to the monitor
+// (the operator's headphones); the master to the encoders keeps going.
+TEST_F(AudioEngineTest, MasterOutputRunsNextToTheMonitorAndKeepsTheMaster)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->setMasterOutput({true, {}, 0.8});
+    EXPECT_TRUE(m_engine->masterOutputActive());
+    EXPECT_TRUE(m_engine->monitorActive());
+    ASSERT_TRUE(waitForMaster(kAudible));
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+
+    m_engine->setMasterOutput({true, {}, 0.3}); // volume only: no rebuild
+    EXPECT_TRUE(m_engine->masterOutputActive());
+    m_engine->setMasterOutput({false, {}, 0.3});
+    EXPECT_FALSE(m_engine->masterOutputActive());
+    EXPECT_TRUE(m_engine->monitorActive());
+    EXPECT_TRUE(waitForMaster(kAudible));
+}
+
+TEST_F(AudioEngineTest, MasterOutputComesBackAfterItsDeviceFailed)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMasterOutput({true, {}, 1.0});
+    ASSERT_TRUE(waitForMaster(kAudible));
+    GstElement* sink = m_engine->masterOutputSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
+                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
+                                                                             "Failed to write to device"),
+                                                         "test: device invalidated"));
+    gst_object_unref(sink);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->masterOutputActive(); }, 2000)) << "goes on without it";
+    EXPECT_TRUE(waitForMaster(kAudible)) << "the stream's master keeps going";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, 4000)) << "tried again by itself";
+}
+
+// "Default output" follows the system's choice while running (a sound card chosen in the
+// system's sound settings); an output set to a device stays there.
+TEST_F(AudioEngineTest, OutputsOnTheDefaultFollowANewSystemDefault)
+{
+    media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput); // not started: no devices
+    media::GstAudioEngine engine(m_factory.audioHub(), &outputs, QStringLiteral("fakesink"));
+    const QUuid tone = addTone();
+    engine.start(kSampleRate);
+    engine.setState(stateFor(tone));
+    engine.setMonitor({true, {}, 1.0});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.status() == AudioStatus::Running; }, 5000));
+    GstElement* before = engine.monitorSinkForTests();
+    ASSERT_NE(before, nullptr);
+
+    emit outputs.defaultDeviceChanged();
+    GstElement* after = engine.monitorSinkForTests();
+    EXPECT_NE(after, before) << "the monitor on the default output was opened again";
+    gst_object_unref(before);
+
+    engine.setMonitor({true, QStringLiteral("some-device"), 1.0}); // a chosen device
+    GstElement* chosen = engine.monitorSinkForTests();
+    emit outputs.defaultDeviceChanged();
+    GstElement* still = engine.monitorSinkForTests();
+    EXPECT_EQ(still, chosen) << "a chosen device does not follow the default";
+    for (GstElement* e : {after, chosen, still}) {
+        if (e) {
+            gst_object_unref(e);
+        }
+    }
+    engine.stopBlocking();
+}
+
+TEST_F(AudioEngineTest, ChosenOutputListedAfterTheStartIsOpened)
+{
+    static const bool registered = gst_plugin_register_static(
+        GST_VERSION_MAJOR, GST_VERSION_MINOR, "fusionfakeoutput", "An output device for the tests",
+        registerFakeOutput, "1.0", "LGPL", "fusion", "fusion", "https://example.invalid");
+    ASSERT_TRUE(registered);
+    media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput);
+    ASSERT_TRUE(outputs.start());
+    const QString chosen = QString::fromLatin1(kFakeOutputName);
+
+    // The saved monitor and master output devices are not listed yet: both play on the default.
+    media::GstAudioEngine engine(m_factory.audioHub(), &outputs, QStringLiteral("fakesink"));
+    const QUuid tone = addTone();
+    engine.setMonitor({true, chosen, 1.0});
+    engine.setMasterOutput({true, chosen, 1.0});
+    engine.start(kSampleRate);
+    engine.setState(stateFor(tone));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.status() == AudioStatus::Running; }, kTimeoutMs));
+    GstElement* before = engine.monitorSinkForTests();
+    ASSERT_NE(before, nullptr);
+
+    GstDeviceProvider* provider = gst_device_provider_factory_get_by_name("fusionfakeoutputprovider");
+    ASSERT_NE(provider, nullptr);
+    GstDevice* device = makeFakeOutput();
+    gst_device_provider_device_add(provider, device);
+
+    GstElement* after = nullptr;
+    const bool reopened = QTest::qWaitFor(
+        [&]() {
+            if (after) {
+                gst_object_unref(after);
+            }
+            after = engine.monitorSinkForTests();
+            return after && after != before;
+        },
+        kTimeoutMs);
+    EXPECT_TRUE(reopened) << "the outputs were opened again once the chosen device was listed";
+    GstElement* master = engine.masterOutputSinkForTests();
+    EXPECT_NE(master, nullptr) << "the master output runs";
+
+    // Listed changes after that open nothing again.
+    emit outputs.devicesChanged();
+    GstElement* still = engine.monitorSinkForTests();
+    EXPECT_EQ(still, after);
+
+    for (GstElement* e : {before, after, master, still}) {
+        if (e) {
+            gst_object_unref(e);
+        }
+    }
+    engine.stopBlocking();
+    gst_device_provider_device_remove(provider, device);
+    gst_object_unref(device);
+    gst_object_unref(provider);
 }
 
 TEST_F(AudioEngineTest, MasterKeepsRunningWhileUiThreadIsBlocked)

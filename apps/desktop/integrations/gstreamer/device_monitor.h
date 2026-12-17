@@ -65,8 +65,14 @@ public:
     // asked only every few seconds. devicesChanged() follows on a change.
     void rescan();
 
+    // The device the system uses by default (its id), as the providers that are asked every
+    // few seconds report it (macOS, Windows audio); empty while unknown.
+    [[nodiscard]] QString defaultDeviceId() const { return m_defaultId; }
+
 signals:
     void devicesChanged();
+    // The system's default device changed (not when it first becomes known).
+    void defaultDeviceChanged();
     void deviceAdded(const fusion::media::MediaDevice& device);
     void deviceRemoved(const fusion::media::MediaDevice& device);
 
@@ -93,6 +99,7 @@ private:
     GstDeviceProvider* m_provider = nullptr; // NdiSource: used directly (see start())
     std::shared_ptr<Bridge> m_bridge;
     std::vector<Entry> m_entries;
+    QString m_defaultId;
 };
 
 } // namespace fusion::media

@@ -1,6 +1,6 @@
 # Platform Test Status
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 What has been tried by a person on a real computer with real devices, per platform, and
 what is only covered by automated tests so far. Automated tests (`ctest`) run on every
@@ -39,6 +39,7 @@ started by a person, and there is no Linux package yet.
 | PTZ control (ONVIF) | 🟢 | 🟢 | 🟡 | Windows: the 3 cameras connect; moving them not reported yet |
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
 | Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |
+| Monitor sound after a USB device is plugged in or out | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the monitor stopped until a restart; fix waiting for a check |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
 | Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |
@@ -74,6 +75,8 @@ started by a person, and there is no Linux package yet.
 |---|---|---|---|---|
 | Mixer, meters, monitoring on speakers / headphones | 🟢 | 🟡 | 🟡 | Windows: the log shows monitoring on the default output; not reported by the user yet |
 | LUFS meter (master) | 🟢 | 🟡 | 🟡 | |
+| Master output on its own device, next to the monitor | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): master out on the MacBook speakers and the monitor on Bluetooth headphones at the same time (user); the chosen devices were on the default output after a start until chosen again: fixed, waiting for a check |
+| "Default output" follows the system's choice while running | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): the master output on "Default output" moved between Bluetooth headphones and the MacBook speakers with the system's sound settings (log) |
 | Channel filters: gate, EQ, compressor | 🟡 | 🟡 | 🟡 | Needs a check by ear |
 | Buses A/B and routing to a stream or recording | 🟡 | 🟡 | 🟡 | |
 | Audio follows video (AFV), backsound files | 🟢 | 🟡 | 🟡 | |
@@ -95,7 +98,7 @@ started by a person, and there is no Linux package yet.
 | Display unplugged while the output is open | 🟡 | 🟡 | 🟡 | |
 | NDI output (NDI Virtual Camera in Teams) | 🟢 | 🟡 | 🟡 | Windows needs NDI Tools |
 | FRAMES LOST warning under heavy load | 🟡 | 🟡 | 🟡 | |
-| Closing while streaming and recording | 🟡 | 🟡 | 🟡 | |
+| Closing while streaming and recording | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): closed while recording; the file was finished and plays (13 s, log); streaming at the same time not tried yet |
 
 ## System
 

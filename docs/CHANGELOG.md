@@ -4,6 +4,27 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Master output, separate from the monitor (*Audio Mixer › Master out*): the master as
+  streamed (after its fader and limiter; solo does not change it) on an output of this
+  computer, e.g. a sound card or a mixing desk over USB for the venue's sound system, with
+  its own volume. Off until switched on; kept per computer. A warning shows when it and the
+  monitor use the same device. A device that fails is tried again, and it never holds up
+  the stream or the recording.
+- "Default output" of the monitor and the master output follows the system's choice while
+  the application runs (a sound card chosen in the system's sound settings), on macOS and
+  Windows.
+
+### Fixed
+- A chosen monitor device (and master output device) played on the default output after a
+  start, until it was chosen again: the device list comes after the outputs were opened.
+  They now move to the chosen device as soon as it is listed.
+- The monitor (speakers or headphones) stayed silent until a restart after its device
+  failed: on Windows the default output changes when a USB device is plugged in or out,
+  which ends the monitor's sound. The mix goes on without the monitor as before, and the
+  monitor is now tried again after 1, 3, 10 and 30 s, then every minute, and at once when
+  an output device comes or goes.
+
 ## [0.2.0] - 2026-12-16
 
 Second pre-release: the first Windows installer, the application icon, and fixes from the

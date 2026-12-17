@@ -55,6 +55,17 @@ struct MonitorSettings {
     bool operator==(const MonitorSettings&) const = default;
 };
 
+// The master mix played on an output device of this computer (a sound card, a mixing desk
+// over USB, the headphone jack): the sound system of the venue. The master as streamed, after
+// its fader and limiter; solo does not change it.
+struct OutputSettings {
+    bool enabled = false;
+    QString deviceId; // empty: the system's default output
+    double volume = 1.0;
+
+    bool operator==(const OutputSettings&) const = default;
+};
+
 // Mixes input audio into the master bus (and the monitor). Implemented by the media
 // integration; tests use fakes. Use from the UI thread; implementations do their real-time
 // work on their own threads and must never block it on the UI thread.
@@ -71,6 +82,7 @@ public:
     // Channels, gains and AFV. Gain changes apply at once; a changed channel set may rebuild.
     virtual void setState(const MixState& state) = 0;
     virtual void setMonitor(const MonitorSettings& monitor) = 0;
+    virtual void setMasterOutput(const OutputSettings& output) { Q_UNUSED(output) }
     // Newest measured levels. Safe to call often (meters poll it).
     [[nodiscard]] virtual AudioLevels levels() const = 0;
     // Loudness of the master (EBU R128), measured on what the encoders get. Engines that
