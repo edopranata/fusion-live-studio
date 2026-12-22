@@ -46,7 +46,7 @@ started by a person, and there is no Linux package yet.
 | PDF input and page bar | 🟢 | 🟡 | 🟡 | |
 | PowerPoint (.pptx), built-in converter | 🟢 | 🟡 | 🟡 | Checked with the user's own files (2026-12-12) |
 | PowerPoint converter through Microsoft PowerPoint | 🟡 | ⚪ | ⚪ | macOS only (AppleScript); needs a licensed PowerPoint |
-| Browser input (web page) | 🟢 | 🟡 | 🟡 | Windows CI has no GPU: 11 page tests left out there |
+| Browser input (web page) | 🟢 | 🟡 | 🟡 | Windows CI has no GPU: 14 page tests left out there |
 | Web presentation and clicker (Google Slides, Canva) | 🟡 | 🟡 | 🟡 | |
 | Text input: lower third, ticker on air | 🟢 | 🟡 | 🟡 | Windows: the ticker runs (log), on air not reported yet |
 | Ticker / text background transparency | 🟢 | 🟡 | 🟡 | Windows CI draws pages without transparency (no GPU); needs a check on the PC |
