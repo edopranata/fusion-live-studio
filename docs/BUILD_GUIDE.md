@@ -66,8 +66,8 @@ $env:PATH = "C:\gstreamer\1.0\msvc_x86_64\bin;C:\Qt\6.8.3\msvc2022_64\bin;$env:P
 build\debug\apps\desktop\FusionLiveStudio.exe
 ```
 
-Not yet on Windows (macOS only for now): window capture input, output window above other
-applications, "camera in use" detection, PowerPoint converter. See `docs/WINDOWS_PORT.md`.
+Not yet on Windows (macOS only for now): "camera in use" detection, PowerPoint converter.
+See `docs/WINDOWS_PORT.md`.
 
 ## Build and test
 

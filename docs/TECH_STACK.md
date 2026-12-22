@@ -37,6 +37,7 @@ before it is linked.
 | SQLite (inside Qt) | Public domain | No obligations. |
 | IOKit, CoreFoundation (macOS), kernel32 (Windows) | System frameworks | Part of the operating system; no obligations. Purpose: keep the display awake during a production. |
 | ScreenCaptureKit, AppKit, CoreMedia, CoreVideo, CoreGraphics (macOS 13 and later) | System frameworks | Part of the operating system; no obligations. Purpose: window capture input with sound, and the output window above other applications (M7j). Users must allow screen recording. |
+| Windows Graphics Capture and WASAPI process loopback (Windows 10 1903 / 2004 and later), through GStreamer's `d3d11` and `wasapi2` plugins; dwmapi, version (Win32) | System APIs; the plugins are part of GStreamer (LGPL-2.1-or-later), already shipped | No new obligations. Purpose: window capture input with the application's sound on Windows (M7j). No permission is asked. |
 | AVFoundation, Foundation (macOS) | System frameworks | Part of the operating system; no obligations. Purpose: whether a camera is open in another application, and a camera's place in the list GStreamer 1.28 opens cameras from (`device_in_use.mm`). Reads device state only; no camera is opened. |
 | Qt D-Bus (Linux, optional) | LGPL-3.0 (part of Qt) | Same terms as the other Qt modules. Purpose: ask the desktop's screensaver service not to blank the display. Without it the app builds and warns that the display may sleep. |
 | GoogleTest | BSD-3-Clause | Test-only; not distributed. |

@@ -169,7 +169,8 @@ the picture of an input by dragging, as in vMix.
 
 Asked by the user (2026-12-12): Microsoft Teams "Optimize for room" opens its gallery
 full-size on the second display, over the Program output. Chosen: capture that window while
-it is covered, and keep the output above it (decision D16). macOS only so far.
+it is covered, and keep the output above it (decision D16). macOS, and Windows since
+2026-12-22.
 
 | Acceptance criterion | Status | Verified by |
 |---|---|---|
@@ -181,7 +182,9 @@ it is covered, and keep the output above it (decision D16). macOS only so far.
 | ScreenCaptureKit: sound of the application | Needs a check in the native app | |
 | Mouse pointer not in the picture | Implemented (`showsCursor` off) | A pointer seen with a Teams screen share is probably drawn by Teams itself; to be confirmed by the user |
 | The output stays above the Teams room window on an external display; Esc closes it | Needs hardware validation | |
-| Windows and Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
+| Windows: list, picture, size, closed window | Done (needs a check in the native app with Teams) | `WindowsCaptureTest.*` (a window of the test process, behind the others): listed (not in the picker), red then blue in NV12, fitted, closing reported |
+| Windows: sound of the application | Needs a check in the native app | |
+| Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
 
 ## M7i: Program layers: Implemented (needs a check in the native app)
 
