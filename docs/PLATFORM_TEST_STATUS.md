@@ -50,7 +50,7 @@ started by a person, and there is no Linux package yet.
 | Web presentation and clicker (Google Slides, Canva) | 🟡 | 🟡 | 🟡 | |
 | Text input: lower third, ticker on air | 🟢 | 🟡 | 🟡 | Windows: the ticker runs (log), on air not reported yet |
 | Ticker / text background transparency | 🟢 | 🟡 | 🟡 | Windows CI draws pages without transparency (no GPU); needs a check on the PC |
-| Window capture (an application's window) | 🟢 | 🟡 | ⚪ | Teams window as an input; Windows (2026-12-22): Windows Graphics Capture, tested with a window of the test process |
+| Window capture (an application's window) | 🟢 | 🟡 | ⚪ | Teams window as an input; Windows (2026-12-22): Windows Graphics Capture, tested with a window of the test process; picture checked by the user with Teams |
 | Sound of a captured window | 🟡 | 🟡 | ⚪ | Windows: WASAPI process loopback |
 | Chroma key (green screen) | 🟡 | 🟡 | 🟡 | |
 | Picture of an input: fit, fill, position, crop | 🟢 | 🟡 | 🟡 | |

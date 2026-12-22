@@ -180,9 +180,9 @@ it is covered, and keep the output above it (decision D16). macOS, and Windows s
 | Choosing the window; the output covers the external display, never the main one; switching on and off | Done offscreen | App runs with two simulated displays and a made-up window list |
 | ScreenCaptureKit: permission, list, picture of the window | Done | The user's app, 2026-12-12: Teams meeting window on Preview, Program and tile; Program 60 fps, CPU 66 % |
 | ScreenCaptureKit: sound of the application | Needs a check in the native app | |
-| Mouse pointer not in the picture | Implemented (`showsCursor` off) | A pointer seen with a Teams screen share is probably drawn by Teams itself; to be confirmed by the user |
+| Mouse pointer not in the picture unless chosen (option *Show the mouse pointer*, `window_cursor`, asked by the user 2026-12-22) | Done (macOS `showsCursor`, Windows `show-cursor`) | `WindowInputTest.MousePointerOnlyIfWanted`; a pointer in a Teams screen share is part of the shared picture (drawn by Teams) and stays |
 | The output stays above the Teams room window on an external display; Esc closes it | Needs hardware validation | |
-| Windows: list, picture, size, closed window | Done (needs a check in the native app with Teams) | `WindowsCaptureTest.*` (a window of the test process, behind the others): listed (not in the picker), red then blue in NV12, fitted, closing reported |
+| Windows: list, picture, size, closed window | Done; picture checked by the user with Teams (2026-12-22) | `WindowsCaptureTest.*` (a window of the test process, behind the others): listed (not in the picker), red then blue in NV12, fitted, closing reported |
 | Windows: sound of the application | Needs a check in the native app | |
 | Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
 

@@ -27,6 +27,7 @@ ColumnLayout {
         app = s.app
         windowTitle = s.title
         soundCheck.checked = s.sound
+        cursorCheck.checked = s.cursor
         errorText.text = ""
         inputModel.refreshWindows()
     }
@@ -40,7 +41,8 @@ ColumnLayout {
             return false
         }
         if (inputModel.saveWindow(inputId, { name: nameField.text, app: app,
-                                             title: windowTitle, sound: soundCheck.checked }))
+                                             title: windowTitle, sound: soundCheck.checked,
+                                             cursor: cursorCheck.checked }))
             return true
         errorText.text = inputModel.lastError
         inputModel.clearError()
@@ -165,6 +167,10 @@ ColumnLayout {
     SmallCheck {
         id: soundCheck
         text: qsTr("With the sound of the application (a channel in the mixer)")
+    }
+    SmallCheck {
+        id: cursorCheck
+        text: qsTr("Show the mouse pointer when it is over the window")
     }
     Text {
         id: errorText

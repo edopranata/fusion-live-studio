@@ -8,6 +8,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Window capture input on Windows (*Add Input › Window of Another App…*): a window of another
   application, also while other windows cover it, with Windows Graphics Capture; optionally
   with the application's sound (WASAPI process loopback). The window must not be minimized.
+- Window input option *Show the mouse pointer when it is over the window* (macOS and Windows;
+  off by default, setting `window_cursor`). A pointer that is part of the window's own picture,
+  such as the presenter's pointer in a screen shared in a meeting, stays visible.
 
 ## [0.2.0] - 2026-12-16
 
