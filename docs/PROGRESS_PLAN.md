@@ -183,7 +183,7 @@ it is covered, and keep the output above it (decision D16). macOS, and Windows s
 | Mouse pointer not in the picture unless chosen (option *Show the mouse pointer*, `window_cursor`, asked by the user 2026-12-22) | Done (macOS `showsCursor`, Windows `show-cursor`) | `WindowInputTest.MousePointerOnlyIfWanted`; a pointer in a Teams screen share is part of the shared picture (drawn by Teams) and stays |
 | The output stays above the Teams room window on an external display; Esc closes it | Needs hardware validation | |
 | Windows: list, picture, size, closed window | Done; picture checked by the user with Teams (2026-12-22) | `WindowsCaptureTest.*` (a window of the test process, behind the others): listed (not in the picker), red then blue in NV12, fitted, closing reported |
-| Windows: sound of the application | Needs a check in the native app | |
+| Windows: sound of the application | Done for applications that share their sound; not possible for the new Teams app (hint in the form) | Process loopback of a test process on two output devices (2026-12-23); with Teams: silence, while its output device carried the call (known Windows/Teams limitation) |
 | Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
 
 ## M7i: Program layers: Implemented (needs a check in the native app)

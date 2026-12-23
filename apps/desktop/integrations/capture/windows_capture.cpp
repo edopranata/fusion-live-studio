@@ -304,7 +304,8 @@ public:
         stop();
         const TopLevelWindow window = findWindow(topLevelWindows(true), m_request.app, m_request.title);
         if (!window.handle) {
-            fail(translated("The window \"%1\" is not open; waiting for it.").arg(m_request.title));
+            // No title: the status is logged, and titles hold names and e-mail addresses.
+            fail(translated("The window is not open; waiting for it."));
             return;
         }
         if (auto ready = media::initializeGStreamer(); !ready) {

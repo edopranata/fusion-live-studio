@@ -206,5 +206,8 @@ TEST(WindowsCaptureTest, AWindowThatIsNotOpenIsReported)
     QSignalSpy failed(capturer.get(), &media::WindowCapturer::failed);
     capturer->start([](const media::WindowCapturer::Picture&) {}, {});
     ASSERT_TRUE(QTest::qWaitFor([&]() { return !failed.isEmpty(); }, kTimeoutMs));
-    EXPECT_TRUE(failed.constFirst().constFirst().toString().contains(request.title));
+    const QString message = failed.constFirst().constFirst().toString();
+    EXPECT_FALSE(message.isEmpty());
+    // The message is logged with the input's status: never the title (names, e-mail addresses).
+    EXPECT_FALSE(message.contains(request.title));
 }
