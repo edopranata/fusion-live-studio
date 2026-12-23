@@ -222,6 +222,15 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Projects from newer versions (2026-12-16: the user's project with a Credits input did not
+  open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):
+  text inputs of an unknown kind are loaded and saved unchanged
+  (`application::isTextFromNewerVersion`; the repository accepts them, `updateInput`
+  allows renaming and moving), the input source reports "made with a newer version", the
+  Text Editor does not save them. Unknown input types get an "update the application"
+  message (`InputsPersistence.TextKindOfANewerVersionIsKeptAndTheProjectOpens`,
+  `InputTypeOfANewerVersionSaysSo`).
+
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media
   Foundation provider (also enumerating through DirectShow) and the Kernel Streaming

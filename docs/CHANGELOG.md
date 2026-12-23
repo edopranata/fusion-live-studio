@@ -17,6 +17,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ### Fixed
 - The status of a window input whose window is not open no longer names the window: it is
   logged, and meeting titles hold names and e-mail addresses (macOS and Windows).
+- A project made with a newer version no longer fails to open as "damaged": a text input of
+  a kind this version does not know (e.g. Credits in an older version) is opened and saved
+  as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
+  An input type this version does not know now asks to update the application instead of
+  calling the file damaged.
 
 ## [0.2.0] - 2026-12-16
 

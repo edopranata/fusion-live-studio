@@ -568,6 +568,10 @@ bool InputListModel::saveText(const QString& inputId, const QVariantMap& values)
     if (!input || input->type != InputType::Text) {
         return report(false, tr("The input no longer exists."));
     }
+    if (application::isTextFromNewerVersion(*input)) {
+        // Saving would turn it into another kind: it stays as the newer version made it.
+        return report(false, tr("This text input was made with a newer version of Fusion Live Studio. Update the application to edit it."));
+    }
     InputDefinition changed = *input;
     for (auto it = values.begin(); it != values.end(); ++it) {
         changed.settings.insert(it.key(), QJsonValue::fromVariant(it.value()));

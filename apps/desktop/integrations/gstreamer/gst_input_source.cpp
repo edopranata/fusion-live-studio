@@ -1,5 +1,6 @@
 #include "gstreamer/gst_input_source.h"
 
+#include "application/text_input.h"
 #include "audio/aac_rtp_timestamps.h"
 #include "audio/drift_compensator.h"
 #include "core/logging.h"
@@ -1034,6 +1035,11 @@ void GstInputSource::start()
     }
     if (auto initialized = initializeGStreamer(); !initialized) {
         setStatus(inputs::InputStatus::Error, initialized.error().userMessage());
+        return;
+    }
+    if (application::isTextFromNewerVersion(m_definition)) {
+        setStatus(inputs::InputStatus::Error,
+                  tr("This text input was made with a newer version of Fusion Live Studio. Update the application to show it."));
         return;
     }
 
