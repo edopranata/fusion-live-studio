@@ -275,13 +275,23 @@ void pushSample(const SharedPtr& shared, GstSample* sample, bool video)
         }
     }
     output::TimestampMapper& mapper = video ? shared->videoMap : shared->audioMap;
-    const int moves = mapper.reanchorCount() + mapper.resyncCount();
+    const int reanchors = mapper.reanchorCount();
+    const int moves = reanchors + mapper.resyncCount();
     const gint64 before = mapper.offset();
     const auto mapped = mapper.map(static_cast<gint64>(GST_BUFFER_PTS(input)), now, duration);
-    // Logged: the first moves of the timing (a restarted source, or back after an overload).
+    // Logged: the first moves of the timing. A restarted source (the audio engine rebuilt
+    // for another output device) begins its timestamps again: the change of the offset is
+    // then the time since its last start, not a move of the output, which goes on from the
+    // buffer's arrival.
     if (mapper.reanchorCount() + mapper.resyncCount() != moves && moves < 50) {
-        qCInfo(lcOutput).noquote() << "Output" << shared->name << (video ? "video" : "audio") << "timing moved by"
-                                   << (mapper.offset() - before) / 1000000 << "ms";
+        const char* stream = video ? "video" : "audio";
+        if (mapper.reanchorCount() != reanchors) {
+            qCInfo(lcOutput).noquote() << "Output" << shared->name << stream
+                                       << "source started again; timing goes on from its arrival";
+        } else {
+            qCInfo(lcOutput).noquote() << "Output" << shared->name << stream << "timing moved by"
+                                       << (mapper.offset() - before) / 1000000 << "ms";
+        }
     }
     if (!mapped) {
         return;

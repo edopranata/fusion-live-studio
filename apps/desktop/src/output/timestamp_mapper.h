@@ -26,10 +26,15 @@ namespace fusion::output {
 // the difference. So the mapping follows the shortest delay (arrival minus source time)
 // seen within the last window: when the mapping lies more than resync behind it, it moves
 // back there. The buffers that then overlap are dropped once.
+//
+// After the source restarted (the audio engine was rebuilt for another output device), its
+// first buffers arrive later than the ones after them (the new pipeline is starting). The
+// mapping, anchored at the first one, would stay that late for a whole window: the first
+// move to the shortest delay is made after settleNs instead.
 class TimestampMapper {
 public:
     explicit TimestampMapper(std::int64_t maxDriftNs = 100'000'000, std::int64_t resyncNs = 20'000'000,
-                             std::int64_t windowNs = 2'000'000'000);
+                             std::int64_t windowNs = 2'000'000'000, std::int64_t settleNs = 500'000'000);
 
     // Output timestamp in nanoseconds, or nullopt to drop the buffer.
     [[nodiscard]] std::optional<std::int64_t> map(std::int64_t sourcePts,
@@ -53,6 +58,8 @@ private:
     std::int64_t m_maxDrift;
     std::int64_t m_resync;
     std::int64_t m_window;
+    std::int64_t m_settle;
+    bool m_settling = false; // anchored again after a restart, not yet moved to the shortest delay
     std::deque<Delay> m_shortest; // increasing delays within the window (front: shortest)
     std::int64_t m_firstArrival = 0;
     int m_resyncs = 0;

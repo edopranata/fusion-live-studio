@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-14
+Last updated: 2026-12-23
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
@@ -218,6 +218,17 @@ live updates). Drawn by one page template on the renderer of M7g.
 | Scoreboard, own templates, entry animations per letter | Later | Scoreboard needs its own control panel |
 
 ## M9: Optimization and release: Started (2026-12-13)
+
+- Sound timing after an audio engine restart (user's Mac log, 2026-12-23: "replay buffer
+  audio timing moved by 116699 ms" after choosing another master output). The engine's
+  timestamps begin again at each rebuild; the encoders' `output::TimestampMapper` anchors
+  the sound again at its arrival, so the large number was the time since the previous
+  start, not a jump of the sound. What did move: the first buffers of the new engine
+  arrive about 60 ms late, and the mapping stayed that late for its 2 s window. After a
+  restart it now moves to the shortest delay after 0.5 s (`settleNs`,
+  `TimestampMapper.SettlesSoonAfterTheSourceRestarts`), and the log says "source started
+  again". Needs a check in the user's app (replay of a moment right after changing the
+  master output).
 
 - Projects from newer versions (2026-12-16: the user's project with a Credits input did not
   open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):
