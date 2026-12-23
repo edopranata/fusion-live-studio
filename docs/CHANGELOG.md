@@ -11,6 +11,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   230 ms ahead of an IP camera and an HDMI capture of the same camera). It changes while
   the source runs: the picture holds still for the added time, the source is not opened
   again.
+- *Picture › Timing › Sound late* (0–500 ms) for cameras, IP cameras and NDI: when a
+  source's sound arrives later than its picture, its picture alone is held back by that
+  much, so they meet again. On a Mac, a USB camera's microphone was about 170 ms behind
+  its picture in recordings, while the timestamps of both looked in time.
 
 ## [0.2.0] - 2026-12-16
 

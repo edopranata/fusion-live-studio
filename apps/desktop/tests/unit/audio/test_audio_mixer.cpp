@@ -370,6 +370,35 @@ TEST(PictureDelay, LiveSourcesOnlyAndWithinItsLimit)
     EXPECT_TRUE(application::canDelayPicture(input(InputType::Window, 0)));
 }
 
+// Late sound holds the picture back alone: the sound keeps its own delay (and the picture
+// delay's), the picture waits for both.
+TEST_F(AudioMixerTest, SoundLateHoldsOnlyThePictureBack)
+{
+    auto camera = *m_projects.findInput(m_camera);
+    camera.settings.insert(QLatin1String(keys::kPictureDelay), 100);
+    camera.settings.insert(QLatin1String(keys::kSoundLate), 170);
+    camera.settings.insert(QLatin1String(keys::kAudioDeviceId), QStringLiteral("mic"));
+    ASSERT_TRUE(m_projects.updateInput(camera));
+    ASSERT_NE(find(m_camera), nullptr);
+    EXPECT_EQ(find(m_camera)->delayMs, 100) << "not later by the late sound";
+    EXPECT_EQ(application::pictureHoldMs(*m_projects.findInput(m_camera)), 270);
+}
+
+TEST(SoundLate, LiveSourcesWithSoundOnlyAndWithinItsLimit)
+{
+    const auto input = [](InputType type, int ms) {
+        return application::makeInputDefinition(type, QStringLiteral("Input"),
+                                                QJsonObject{{QLatin1String(keys::kSoundLate), ms}});
+    };
+    EXPECT_EQ(application::soundLateMs(input(InputType::Camera, 170)), 170);
+    EXPECT_EQ(application::soundLateMs(input(InputType::IpCamera, 9000)), application::kMaxSoundLateMs);
+    EXPECT_EQ(application::soundLateMs(input(InputType::Ndi, -5)), 0);
+    EXPECT_EQ(application::soundLateMs(input(InputType::TestPattern, 170)), 0) << "no sound";
+    EXPECT_EQ(application::soundLateMs(input(InputType::Window, 170)), 0);
+    EXPECT_EQ(application::soundLateMs(input(InputType::VideoFile, 170)), 0);
+    EXPECT_EQ(application::pictureHoldMs(input(InputType::Camera, 170)), 170);
+}
+
 TEST_F(AudioMixerTest, RoutingProcessingAndBusesReachEngine)
 {
     using application::AudioBus;

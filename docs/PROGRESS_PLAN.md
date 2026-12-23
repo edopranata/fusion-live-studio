@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-14
+Last updated: 2026-12-23
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
@@ -229,6 +229,15 @@ live updates). Drawn by one page template on the renderer of M7g.
   `AudioMixerTest.PictureDelayHoldsTheSoundOfItsInputBackToo`,
   `PictureDelay.LiveSourcesOnlyAndWithinItsLimit`. With shared cameras (PR #17) the
   followers get the leader's delayed pictures.
+- Sound late per input (user's recordings 2026-12-23, OBSBOT on a Mac: sound ~160–180 ms
+  behind its picture in Fusion, in time in QuickTime; the timing log and
+  a recording test show the timestamps and the recorder in time, so the offset comes
+  from the capture itself): setting `sound_late_ms` (`application::soundLateMs`, cameras,
+  IP cameras, NDI, 0–500 ms) adds to the "picture-delay" queue
+  (`application::pictureHoldMs`), not to the mix channel delay. Panel Picture › Timing ›
+  Sound late. Tests: `AudioMixerTest.SoundLateHoldsOnlyThePictureBack`,
+  `SoundLate.LiveSourcesWithSoundOnlyAndWithinItsLimit`. Needs hardware validation (the
+  user's snap recording with about 170 ms).
 
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media

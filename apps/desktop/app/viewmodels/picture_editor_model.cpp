@@ -94,6 +94,32 @@ void PictureEditorModel::setDelayMs(int ms)
     }
 }
 
+bool PictureEditorModel::soundLateAvailable() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input && application::canSetSoundLate(*input);
+}
+
+int PictureEditorModel::soundLateMs() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input ? application::soundLateMs(*input) : 0;
+}
+
+void PictureEditorModel::setSoundLateMs(int ms)
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    ms = std::clamp(ms, 0, application::kMaxSoundLateMs);
+    if (!input || !application::canSetSoundLate(*input) || application::soundLateMs(*input) == ms) {
+        return;
+    }
+    application::InputDefinition changedInput = *input;
+    changedInput.settings.insert(QLatin1String(application::input_settings::kSoundLate), ms);
+    if (const auto result = m_projectManager.updateInput(changedInput); !result) {
+        qCWarning(lcUi).noquote() << "Cannot change how late the sound is:" << result.error().description;
+    }
+}
+
 void PictureEditorModel::useOnLayer()
 {
     const auto* input = m_projectManager.findInput(m_inputId);

@@ -49,6 +49,7 @@ inline constexpr auto kUrl = "url";                // IpCamera: rtsp:// or rtsps
                                                    // Browser: http://, https:// or file:// URL
 inline constexpr auto kPicture = "picture"; // inputs with video: object, see picture_placement.h
 inline constexpr auto kPictureDelay = "picture_delay_ms"; // live video sources: ms, see pictureDelayMs()
+inline constexpr auto kSoundLate = "sound_late_ms"; // live sources with sound: ms, see soundLateMs()
 inline constexpr auto kLayerPosition = "layer_position"; // inputs with video: see LayerPosition
 inline constexpr auto kPageWidth = "page_width";   // Browser: page width in pixels, 0 = project width
 inline constexpr auto kPageHeight = "page_height"; // Browser: page height in pixels, 0 = project height
@@ -102,6 +103,15 @@ inline constexpr int kMaxPictureDelayMs = 500;
 [[nodiscard]] bool canDelayPicture(const InputDefinition& input);
 // The setting, within 0..kMaxPictureDelayMs; 0 where it does not apply.
 [[nodiscard]] int pictureDelayMs(const InputDefinition& input);
+// How much later than its picture a source's sound arrives (a camera whose microphone is
+// slower than its picture): its picture alone is held back by that much, so they meet
+// again. Live sources with sound (cameras, IP cameras, NDI); 0 for the others.
+inline constexpr int kMaxSoundLateMs = 500;
+[[nodiscard]] bool canSetSoundLate(const InputDefinition& input);
+// The setting, within 0..kMaxSoundLateMs; 0 where it does not apply.
+[[nodiscard]] int soundLateMs(const InputDefinition& input);
+// The whole hold of the picture: pictureDelayMs() + soundLateMs().
+[[nodiscard]] int pictureHoldMs(const InputDefinition& input);
 
 // Whether the input can be recorded to its own file (ISO recording): live video sources
 // and clips, not images or the replay input.
