@@ -3,6 +3,7 @@
 #include "application/text_input.h"
 #include "audio/aac_rtp_timestamps.h"
 #include "audio/drift_compensator.h"
+#include "core/lag_stats.h"
 #include "core/logging.h"
 #include "core/secret_store.h"
 #include "core/serial_executor.h"
@@ -55,6 +56,12 @@ struct GstInputSource::Bridge {
     std::atomic<bool> muteAudio{false}; // replay in slow motion: audio is not published
     std::atomic<bool> frozen{false};    // InputSource::setFrozen: no sound is published
     std::atomic<quint64> videoSamples{0}; // frames from the pipeline (cameras: rate check)
+    // Live sources (cameras, IP cameras, NDI, audio devices): how long after their capture
+    // pictures and sound reach the application, in the log every 10 s.
+    bool timed = false;
+    QString name; // for the log
+    core::LagStats pictureLag;
+    core::LagStats soundLag;
 };
 
 namespace {
@@ -237,10 +244,32 @@ std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::
 
 GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample);
 
+// Timing of a live source's pictures or sound (see Bridge::timed). Pictures are counted from
+// their start, sound from its end (the last sample of a block was captured then).
+void reportTiming(const BridgePtr& bridge, GstAppSink* sink, GstSample* sample, bool sound)
+{
+    if (!bridge->timed || !sample) {
+        return;
+    }
+    const auto lag = sampleLag(GST_ELEMENT(sink), sample, sound);
+    if (!lag) {
+        return;
+    }
+    core::LagStats& stats = sound ? bridge->soundLag : bridge->pictureLag;
+    if (const auto report = stats.add(lag->lagNs, lag->nowNs)) {
+        qCInfo(lcMedia).noquote() << "Timing of input" << bridge->name << ":" << (sound ? "sound" : "pictures")
+                                  << "reach the application" << report->averageMs << "ms after capture (min"
+                                  << report->minMs << ", max" << report->maxMs << "," << report->count
+                                  << (sound ? "blocks)" : "pictures)");
+    }
+}
+
 GstFlowReturn onNewSample(GstAppSink* sink, gpointer data)
 {
     const BridgePtr bridge = *static_cast<BridgePtr*>(data);
-    return handleVideoSample(bridge, gst_app_sink_pull_sample(sink));
+    GstSample* sample = gst_app_sink_pull_sample(sink);
+    reportTiming(bridge, sink, sample, false);
+    return handleVideoSample(bridge, sample);
 }
 
 // A paused clip shows its preroll frame (first frame, or the frame after a seek).
@@ -693,6 +722,7 @@ GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
     if (!sample) {
         return GST_FLOW_OK;
     }
+    reportTiming(bridge, sink, sample, true);
     bool active = false;
     {
         std::lock_guard lock(bridge->mutex);
@@ -1064,6 +1094,9 @@ void GstInputSource::start()
     m_bridge->sampleHub = m_sampleHub;
     m_bridge->audioHub = m_audioHub;
     m_bridge->inputId = inputId();
+    m_bridge->name = m_definition.name;
+    m_bridge->timed = m_definition.type == InputType::Camera || m_definition.type == InputType::IpCamera ||
+                      m_definition.type == InputType::Ndi || m_definition.type == InputType::AudioDevice;
     m_bridge->muteAudio = m_replay && m_replay->rate != 1.0;
     m_bridge->frozen = frozen();
 

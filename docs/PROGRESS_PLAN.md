@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-14
+Last updated: 2026-12-23
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
@@ -218,6 +218,14 @@ live updates). Drawn by one page template on the renderer of M7g.
 | Scoreboard, own templates, entry animations per letter | Later | Scoreboard needs its own control panel |
 
 ## M9: Optimization and release: Started (2026-12-13)
+
+- Lip sync of a USB camera's own microphone (user's Mac recordings, 2026-12-23): in the
+  application's recordings the OBSBOT's sound came about 170 ms after its picture (finger
+  snaps, three in a row, steady), in a QuickTime recording of the same camera less than one
+  frame. The per-input delay cannot help (it holds picture and sound back together). First
+  step: timing lines in the log (`core::LagStats`, `media::sampleLag`; `SampleLag.*`,
+  `LagStats.*`): capture to arrival of pictures and of sound per live input, Program's
+  making of pictures, the audio engine's master. The fix follows from what they show.
 
 - Projects from newer versions (2026-12-16: the user's project with a Credits input did not
   open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):

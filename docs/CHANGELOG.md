@@ -10,6 +10,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
   An input type this version does not know now asks to update the application instead of
   calling the file damaged.
+### Added
+- Timing in the log, every 10 s, to find where picture and sound part ways: how long after
+  their capture a camera's (IP camera's, NDI source's, audio device's) pictures and sound
+  reach the application, how long after the inputs arrived Program's pictures are made, and
+  how long the master mix takes in the audio engine ("Timing of …" lines).
 
 ## [0.2.0] - 2026-12-16
 

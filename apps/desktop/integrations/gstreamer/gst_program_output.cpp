@@ -1,5 +1,6 @@
 #include "gstreamer/gst_program_output.h"
 
+#include "core/lag_stats.h"
 #include "core/logging.h"
 #include "gstreamer/gst_frame_converter.h"
 #include "gstreamer/gst_runtime.h"
@@ -35,6 +36,8 @@ constexpr std::size_t kSlotCount = 2;
 } // namespace
 
 struct GstProgramOutput::Shared {
+    // How long after the inputs' pictures arrived Program's pictures are made (the log).
+    core::LagStats lag;
     struct Slot {
         QUuid input;                  // null: unused
         std::uint64_t generation = 0; // bumped on every assignment; stamped into buffer offsets
@@ -258,6 +261,13 @@ GstFlowReturn onNewSample(GstAppSink* sink, gpointer data)
         return GST_FLOW_OK;
     }
     shared->frames.fetch_add(1, std::memory_order_relaxed);
+    if (const auto lag = sampleLag(GST_ELEMENT(sink), sample, false)) {
+        if (const auto report = shared->lag.add(lag->lagNs, lag->nowNs)) {
+            qCInfo(lcMedia).noquote() << "Timing of Program: pictures are made" << report->averageMs
+                                      << "ms after their inputs' pictures arrived (min" << report->minMs << ", max"
+                                      << report->maxMs << ")";
+        }
+    }
     // The encoders (stream, recording) take the program from the hub; the monitor copy is
     // made here, on the streaming thread, so the UI thread only hands frames on.
     bool active = false;
