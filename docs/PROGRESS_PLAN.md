@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-14
+Last updated: 2026-12-23
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
@@ -218,6 +218,13 @@ live updates). Drawn by one page template on the renderer of M7g.
 | Scoreboard, own templates, entry animations per letter | Later | Scoreboard needs its own control panel |
 
 ## M9: Optimization and release: Started (2026-12-13)
+
+- Camera sound at the start (user's Mac log, 2026-12-23: after reopening the app the
+  OBSBOT camera had no sound; its microphone was listed 1 ms after the camera opened):
+  `GstInputSource` remembers that the camera's sound device was missing and opens the
+  camera again when the audio device monitor lists it
+  (`CameraSoundTest.SoundListedAfterTheCameraOpenedJoinsIt`, fake camera and microphone
+  providers). Needs a check in the user's app.
 
 - Projects from newer versions (2026-12-16: the user's project with a Credits input did not
   open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):
