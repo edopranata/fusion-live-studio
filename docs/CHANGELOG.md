@@ -11,6 +11,21 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   another one takes the camera over. On Windows, where a camera can be opened only once,
   two inputs of one camera took it from each other every 3 seconds.
 ### Added
+- Master output, separate from the monitor (*Audio Mixer › Master out*): the master as
+  streamed (after its fader and limiter; solo does not change it) on an output of this
+  computer, e.g. a sound card or a mixing desk over USB for the venue's sound system, with
+  its own volume. Off until switched on; kept per computer. A warning shows when it and the
+  monitor use the same device. A device that fails is tried again, and it never holds up
+  the stream or the recording. The log notes when it is switched or moved to another
+  device, not each step of its volume.
+- "Default output" of the monitor and the master output follows the system's choice while
+  the application runs (a sound card chosen in the system's sound settings), on macOS and
+  Windows.
+
+### Fixed
+- A chosen monitor device (and master output device) played on the default output after a
+  start, until it was chosen again: the device list comes after the outputs were opened.
+  They now move to the chosen device as soon as it is listed.
 - Window capture input on Windows (*Add Input › Window of Another App…*): a window of another
   application, also while other windows cover it, with Windows Graphics Capture; optionally
   with the application's sound (WASAPI process loopback). The window must not be minimized.
