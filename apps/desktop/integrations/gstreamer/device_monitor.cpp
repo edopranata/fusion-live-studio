@@ -55,6 +55,21 @@ QString deviceId(GstDevice* device)
     return id;
 }
 
+// Whether the system uses the device by default: macOS (osxaudio) "is-default", Windows
+// (wasapi2) "device.default".
+bool isSystemDefault(GstDevice* device)
+{
+    GstStructure* properties = gst_device_get_properties(device);
+    if (!properties) {
+        return false;
+    }
+    gboolean isDefault = FALSE;
+    const bool found = gst_structure_get_boolean(properties, "is-default", &isDefault) ||
+                       gst_structure_get_boolean(properties, "device.default", &isDefault);
+    gst_structure_free(properties);
+    return found && isDefault;
+}
+
 MediaDevice describe(GstDevice* device)
 {
     gchar* name = gst_device_get_display_name(device);
@@ -205,6 +220,7 @@ struct DeviceMonitor::Bridge {
             gst_object_unref(device);
         }
     }
+    QString defaultId; // as the polled providers report it (under mutex)
 
     void notifyOwner()
     {
@@ -317,6 +333,7 @@ void DeviceMonitor::poll(bool force)
         // The devices of the polled providers now, and as the monitor lists them.
         QStringList present;
         std::vector<GstDevice*> freshNow;
+        QString defaultNow;
         gchar** providers = gst_device_monitor_get_providers(monitor);
         for (gchar** name = providers; name && *name; ++name) {
             if (std::none_of(std::begin(kPolledProviders), std::end(kPolledProviders),
@@ -329,6 +346,9 @@ void DeviceMonitor::poll(bool force)
                 if (gst_device_has_classes(device, deviceClass)) {
                     present.append(deviceId(device));
                     freshNow.push_back(GST_DEVICE(gst_object_ref(device)));
+                    if (isSystemDefault(device)) {
+                        defaultNow = deviceId(device);
+                    }
                 }
             }
             g_list_free_full(list, gst_object_unref);
@@ -365,7 +385,12 @@ void DeviceMonitor::poll(bool force)
             }
             // Only after a change of the providers' own list: a device the monitor filters
             // out would otherwise restart it on every poll.
-            news = !bridge->polledOnce || present != bridge->lastPresent;
+            bool newDefault = false;
+            {
+                std::lock_guard lock(bridge->mutex);
+                newDefault = defaultNow != std::exchange(bridge->defaultId, defaultNow);
+            }
+            news = !bridge->polledOnce || present != bridge->lastPresent || newDefault;
             bridge->lastPresent = present;
             bridge->polledOnce = true;
             changed = alive && (force || (news && present != listed));
@@ -587,6 +612,19 @@ void DeviceMonitor::refresh()
     for (const MediaDevice& device : std::as_const(added)) {
         qCInfo(lcMedia) << kindLabel(m_kind) << "available:" << device.displayName << device.id;
         emit deviceAdded(device);
+    }
+    QString defaultId;
+    {
+        std::lock_guard lock(m_bridge->mutex);
+        defaultId = m_bridge->defaultId;
+    }
+    if (defaultId != m_defaultId) {
+        const bool known = !m_defaultId.isEmpty();
+        m_defaultId = defaultId;
+        if (known && !defaultId.isEmpty()) {
+            qCInfo(lcMedia) << kindLabel(m_kind) << "default of the system is now" << defaultId;
+            emit defaultDeviceChanged();
+        }
     }
     if (!added.isEmpty() || !removed.isEmpty()) {
         emit devicesChanged();

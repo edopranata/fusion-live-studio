@@ -140,6 +140,13 @@ private:
     void retryNetworkSource(const QString& reason);
 
     void teardown(bool blocking);
+    // Camera opened once for several inputs: its key (device id, else name), following an
+    // input that has it open, leaving it, handing it on when this input lets it go.
+    [[nodiscard]] QString cameraKey() const;
+    bool followSharedCamera();
+    void unfollowSharedCamera();
+    void releaseSharedCamera();
+    void restartAfterSharedCamera();
     void postState(int state);
     void updatePosition();
     void checkCameraPicture();
@@ -165,6 +172,8 @@ private:
     SampleHub* m_audioHub = nullptr;
     GstElement* m_pipeline = nullptr;
     std::shared_ptr<Bridge> m_bridge;
+    // Camera shared with another input that opened it (see Bridge::followers): its bridge.
+    std::shared_ptr<Bridge> m_following;
     std::optional<MediaDevice> m_device;
     bool m_wantRunning = false;
     QTimer m_positionTimer; // while a clip plays

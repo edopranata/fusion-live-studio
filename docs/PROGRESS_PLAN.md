@@ -222,6 +222,42 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Delay per input (user's recording 2026-12-16: USB-C ~230 ms ahead of RTSP and HDMI→Cam
+  Link): setting `picture_delay_ms` (`application::pictureDelayMs`, live video sources,
+  0–500 ms); `GstInputSource` puts a queue ("picture-delay", also at 0 ms) with that
+  `min-threshold-time` before the appsink and changes it live (`updateDefinition`; held
+  down, the stepper opened the camera again every 0.2 s, user's log 2026-12-17); the input's channel delay in the mix is its sound delay plus the picture delay.
+  Panel Picture › Timing. Tests: `GstInputsTest.PictureDelayHoldsThePicturesBack`,
+  `GstInputsTest.PictureDelayChangesWhileRunning`,
+  `AudioMixerTest.PictureDelayHoldsTheSoundOfItsInputBackToo`,
+  `PictureDelay.LiveSourcesOnlyAndWithinItsLimit`. With shared cameras (PR #17) the
+  followers get the leader's delayed pictures; a delay set on a follower alone delayed its
+  sound but not its picture, and opened it again (Windows check 2026-12-23). Now the delay
+  is the camera's: `PictureEditorModel::setDelayMs` sets it on every input of the camera
+  (`application::sameCamera`), and a follower takes a delay change without a restart.
+  Tests: `PictureDelay.InputsOfOneCameraAreKnownByItsDeviceOrName`,
+  `SharedCameraTest.DelayOfTheCameraHoldsTheFollowersPicturesTooWithoutOpeningIt`.
+- Master output and monitor separate (user request 2026-12-17: the master to a sound card
+  or a mixing desk over USB, the monitor to the operator): `audio::OutputSettings`,
+  `AudioEngine::setMasterOutput`; in `GstAudioEngine` the master level feeds a tee: one
+  branch to its appsink (encoders) as before, one through a leaky queue (200 ms) and its
+  own volume to the output device ("master-out-" elements; failures retried like the
+  monitor's). Machine setting `master_output` (off by default). Default output follows the
+  system: `DeviceMonitor::defaultDeviceChanged` from the polled providers' `is-default`
+  (macOS) / `device.default` (Windows); outputs on the default rebuild. Tests:
+  `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
+  `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
+  `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
+
+- Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
+  inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
+  camera once. `GstInputSource` keeps the inputs that opened a camera by camera key
+  (`cameraShare()`, UI thread); a later input of that camera follows it (no pipeline of its
+  own: the leader's streaming thread hands each sample on under the follower's id, and the
+  sound when both take the same sound device); when the leader stops, its followers start
+  again and the first opens the camera. The capture mode is the leader's.
+  `SharedCameraTest.*` with a device provider made for the tests (test pattern as a camera).
+  Needs a check on Windows.
 - Page transitions of documents (user request 2026-12-16, "follow the Preview to Program
   transition for now"): `DocumentRendererFactory::setPageFade` (set from the project's
   transition in main: Fade and its duration, Cut 0); the documents' worker blends the old

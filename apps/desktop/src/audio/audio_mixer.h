@@ -37,6 +37,8 @@ public:
 
     void setMonitor(const MonitorSettings& monitor);
     [[nodiscard]] const MonitorSettings& monitor() const { return m_monitor; }
+    void setMasterOutput(const OutputSettings& output);
+    [[nodiscard]] const OutputSettings& masterOutput() const { return m_masterOutput; }
 
     // Stops the engine synchronously (application shutdown).
     void shutdown();
@@ -45,6 +47,7 @@ signals:
     // The channel list, a channel setting, solo, or master settings changed.
     void stateChanged();
     void monitorChanged();
+    void masterOutputChanged();
 
 private:
     void onProjectChanged();
@@ -55,6 +58,7 @@ private:
     AudioEngine& m_engine;
     QSet<QUuid> m_solo;
     MonitorSettings m_monitor;
+    OutputSettings m_masterOutput;
     MixState m_state;
     int m_sampleRate = 0;
     bool m_shutDown = false;

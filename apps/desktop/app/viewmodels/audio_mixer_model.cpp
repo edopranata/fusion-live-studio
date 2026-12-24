@@ -62,6 +62,9 @@ AudioMixerModel::AudioMixerModel(application::ProjectManager& projectManager,
 {
     connect(&m_mixer, &audio::AudioMixer::stateChanged, this, &AudioMixerModel::onMixChanged);
     connect(&m_mixer, &audio::AudioMixer::monitorChanged, this, &AudioMixerModel::monitorChanged);
+    connect(&m_mixer, &audio::AudioMixer::masterOutputChanged, this, &AudioMixerModel::masterOutputChanged);
+    // The warning about one device for both depends on the monitor too.
+    connect(&m_mixer, &audio::AudioMixer::monitorChanged, this, &AudioMixerModel::masterOutputChanged);
     connect(&m_projectManager, &application::ProjectManager::inputsChanged, this,
             &AudioMixerModel::onMixChanged);
     connect(&m_projectManager, &application::ProjectManager::projectChanged, this,
@@ -70,6 +73,8 @@ AudioMixerModel::AudioMixerModel(application::ProjectManager& projectManager,
     if (m_outputMonitor) {
         connect(m_outputMonitor, &media::DeviceMonitor::devicesChanged, this,
                 &AudioMixerModel::monitorChanged);
+        connect(m_outputMonitor, &media::DeviceMonitor::devicesChanged, this,
+                &AudioMixerModel::masterOutputChanged);
     }
     m_levelTimer.setInterval(kLevelPollMs);
     connect(&m_levelTimer, &QTimer::timeout, this, &AudioMixerModel::pollLevels);
@@ -78,6 +83,7 @@ AudioMixerModel::AudioMixerModel(application::ProjectManager& projectManager,
     m_mixer.setMonitor({data.monitorEnabled, data.monitorDeviceId, data.monitorVolume,
                         application::audioBusFromName(data.monitorSource)
                             .value_or(application::AudioBus::Master)});
+    m_mixer.setMasterOutput({data.masterOutEnabled, data.masterOutDeviceId, data.masterOutVolume});
     rebuildRows();
 }
 
@@ -272,7 +278,32 @@ QStringList AudioMixerModel::monitorDevices() const
 
 int AudioMixerModel::monitorDeviceIndex() const
 {
-    const QString& id = m_mixer.monitor().deviceId;
+    return deviceIndex(m_mixer.monitor().deviceId);
+}
+
+bool AudioMixerModel::masterOutEnabled() const
+{
+    return m_mixer.masterOutput().enabled;
+}
+
+double AudioMixerModel::masterOutVolume() const
+{
+    return m_mixer.masterOutput().volume;
+}
+
+int AudioMixerModel::masterOutDeviceIndex() const
+{
+    return deviceIndex(m_mixer.masterOutput().deviceId);
+}
+
+bool AudioMixerModel::outputsShareDevice() const
+{
+    return m_mixer.masterOutput().enabled && m_mixer.monitor().enabled &&
+           masterOutDeviceIndex() == monitorDeviceIndex();
+}
+
+int AudioMixerModel::deviceIndex(const QString& id) const
+{
     if (id.isEmpty() || !m_outputMonitor) {
         return 0;
     }
@@ -283,6 +314,17 @@ int AudioMixerModel::monitorDeviceIndex() const
         }
     }
     return 0; // saved device not connected: the default output is used
+}
+
+QString AudioMixerModel::deviceIdAt(int index) const
+{
+    if (index > 0 && m_outputMonitor) {
+        const auto devices = m_outputMonitor->devices();
+        if (index - 1 < devices.size()) {
+            return devices.at(index - 1).id;
+        }
+    }
+    return {};
 }
 
 QString AudioMixerModel::statusText() const
@@ -541,6 +583,33 @@ void AudioMixerModel::applyMonitor(bool enabled, const QString& deviceId, double
 {
     m_mixer.setMonitor({enabled, deviceId, volume, m_mixer.monitor().source});
     m_settings.setMonitor(enabled, deviceId, volume);
+    if (auto saved = m_settings.save(); !saved) {
+        qCWarning(lcUi).noquote() << saved.error().toString();
+    }
+}
+
+void AudioMixerModel::setMasterOutEnabled(bool enabled)
+{
+    const audio::OutputSettings& current = m_mixer.masterOutput();
+    applyMasterOutput(enabled, current.deviceId, current.volume);
+}
+
+void AudioMixerModel::setMasterOutDeviceIndex(int index)
+{
+    const audio::OutputSettings& current = m_mixer.masterOutput();
+    applyMasterOutput(current.enabled, deviceIdAt(index), current.volume);
+}
+
+void AudioMixerModel::setMasterOutVolume(double volume)
+{
+    const audio::OutputSettings& current = m_mixer.masterOutput();
+    applyMasterOutput(current.enabled, current.deviceId, std::clamp(volume, 0.0, 1.0));
+}
+
+void AudioMixerModel::applyMasterOutput(bool enabled, const QString& deviceId, double volume)
+{
+    m_mixer.setMasterOutput({enabled, deviceId, volume});
+    m_settings.setMasterOutput(enabled, deviceId, volume);
     if (auto saved = m_settings.save(); !saved) {
         qCWarning(lcUi).noquote() << saved.error().toString();
     }

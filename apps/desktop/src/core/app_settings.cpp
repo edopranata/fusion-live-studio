@@ -110,6 +110,10 @@ Result<void> AppSettings::load()
     m_data.monitorVolume =
         std::clamp(monitor.value(QStringLiteral("volume")).toDouble(1.0), 0.0, 1.0);
     setMonitorSource(monitor.value(QStringLiteral("source")).toString());
+    const QJsonObject masterOut = root.value(QStringLiteral("master_output")).toObject();
+    setMasterOutput(masterOut.value(QStringLiteral("enabled")).toBool(false),
+                    masterOut.value(QStringLiteral("device_id")).toString(),
+                    masterOut.value(QStringLiteral("volume")).toDouble(1.0));
 
     const QJsonObject display = root.value(QStringLiteral("display_output")).toObject();
     setDisplayOutput(display.value(QStringLiteral("screen")).toString(),
@@ -164,6 +168,10 @@ Result<void> AppSettings::save() const
     root.insert(QStringLiteral("last_project_directory"), m_data.lastProjectDirectory);
     root.insert(QStringLiteral("default_video"), video);
     root.insert(QStringLiteral("audio_monitor"), monitor);
+    root.insert(QStringLiteral("master_output"),
+                QJsonObject{{QStringLiteral("enabled"), m_data.masterOutEnabled},
+                            {QStringLiteral("device_id"), m_data.masterOutDeviceId},
+                            {QStringLiteral("volume"), m_data.masterOutVolume}});
     root.insert(QStringLiteral("display_output"),
                 QJsonObject{{QStringLiteral("screen"), m_data.displayScreen},
                             {QStringLiteral("content"), m_data.displayContent},
@@ -292,6 +300,13 @@ void AppSettings::setMonitor(bool enabled, const QString& deviceId, double volum
     m_data.monitorEnabled = enabled;
     m_data.monitorDeviceId = deviceId;
     m_data.monitorVolume = std::clamp(volume, 0.0, 1.0);
+}
+
+void AppSettings::setMasterOutput(bool enabled, const QString& deviceId, double volume)
+{
+    m_data.masterOutEnabled = enabled;
+    m_data.masterOutDeviceId = deviceId;
+    m_data.masterOutVolume = std::clamp(volume, 0.0, 1.0);
 }
 
 void AppSettings::setWindowMode(const QString& mode)
