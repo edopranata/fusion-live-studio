@@ -3,6 +3,7 @@
 #include "document/presentation_converter.h"
 
 #include <QCache>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QPainter>
 #include <QPdfDocument>
@@ -33,6 +34,8 @@ struct DocumentRenderer::Shared {
     std::mutex mutex;                  // held while the worker emits a signal of the owner
     DocumentRenderer* owner = nullptr; // null once stopped
     std::atomic<int> page{1};
+    std::shared_ptr<const std::atomic<int>> fadeMs; // may be null: no fade
+    int fps = 30;
 };
 
 class DocumentRenderer::Worker : public QObject {
@@ -127,9 +130,15 @@ public:
         const QString problem = image ? m_notice : tr("Page %1 cannot be shown.").arg(page);
         notify([&](DocumentRenderer& owner) { emit owner.problem(problem); });
         if (image) {
-            m_current = *image;
-            send();
-            m_repeat->start(kRepeatMs);
+            const int fade = m_shared->fadeMs ? m_shared->fadeMs->load() : 0;
+            if (fade > 0 && !m_current.isNull()) {
+                fadeTo(*image, fade);
+            } else {
+                m_fade.reset();
+                m_current = *image;
+                send();
+                m_repeat->start(kRepeatMs);
+            }
         }
         for (const int near : {page + 1, page - 1}) {
             // One by one, so a newly chosen page does not wait for both.
@@ -142,6 +151,46 @@ public:
     }
 
 private:
+    // From what is shown now to the page: a frame for each step until it is over.
+    void fadeTo(const QImage& page, int ms)
+    {
+        m_from = m_current;
+        m_to = page;
+        m_fadeMs = ms;
+        m_fadeClock.start();
+        if (!m_fade) {
+            m_fade = std::make_unique<QTimer>();
+            connect(m_fade.get(), &QTimer::timeout, this, [this]() { fadeStep(); });
+        }
+        m_repeat->stop();
+        m_fade->start(std::max(10, 1000 / std::max(1, m_shared->fps)));
+        fadeStep();
+    }
+
+    void fadeStep()
+    {
+        const double t = std::min(1.0, m_fadeClock.elapsed() / double(m_fadeMs));
+        if (t >= 1.0) {
+            m_fade->stop();
+            m_current = m_to;
+            m_from = m_to = QImage();
+            send();
+            m_repeat->start(kRepeatMs);
+            return;
+        }
+        // The new page at its size, the old one over it, fitted, fading out.
+        QImage frame = m_to.copy();
+        QPainter painter(&frame);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setOpacity(1.0 - t);
+        const QSize fitted = m_from.size().scaled(frame.size(), Qt::KeepAspectRatio);
+        painter.drawImage(QRect(QPoint((frame.width() - fitted.width()) / 2, (frame.height() - fitted.height()) / 2), fitted),
+                          m_from);
+        painter.end();
+        m_current = frame;
+        send();
+    }
+
     // The pages shown before stay, with the message.
     void notConverted(const QString& message)
     {
@@ -221,18 +270,26 @@ private:
     std::unique_ptr<QPdfDocument> m_document;
     std::unique_ptr<QTimer> m_repeat;
     std::unique_ptr<QTimer> m_retry;
+    std::unique_ptr<QTimer> m_fade;
+    QElapsedTimer m_fadeClock;
+    int m_fadeMs = 0;
+    QImage m_from;
+    QImage m_to;
     QCache<int, QImage> m_pages;
     QImage m_current;
     int m_shown = 0;
 };
 
 DocumentRenderer::DocumentRenderer(QThread& thread, PresentationConverter* converter,
-                                   const application::InputDefinition& input, QSize box, QObject* parent)
+                                   const application::InputDefinition& input, QSize box,
+                                   std::shared_ptr<const std::atomic<int>> pageFadeMs, int fps, QObject* parent)
     : media::PageRenderer(parent), m_thread(thread), m_converter(converter),
       m_path(input.settings.value(QLatin1String(application::input_settings::kFilePath)).toString()),
       m_box(box), m_shared(std::make_shared<Shared>())
 {
     m_shared->page = wantedPage(input);
+    m_shared->fadeMs = std::move(pageFadeMs);
+    m_shared->fps = std::clamp(fps, 1, 120);
 }
 
 DocumentRenderer::~DocumentRenderer()
@@ -296,8 +353,8 @@ DocumentRendererFactory::~DocumentRendererFactory()
 
 media::PageRendererFactory DocumentRendererFactory::function()
 {
-    return [this](const application::InputDefinition& input, QSize box, int /*fps*/) {
-        return std::make_unique<DocumentRenderer>(m_thread, m_converter, input, box);
+    return [this](const application::InputDefinition& input, QSize box, int fps) {
+        return std::make_unique<DocumentRenderer>(m_thread, m_converter, input, box, m_pageFadeMs, fps);
     };
 }
 

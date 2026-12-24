@@ -1,5 +1,7 @@
 #include "application/project_manager.h"
 
+#include "application/text_input.h"
+
 #include "application/project_repository.h"
 #include "application/project_serializer.h"
 #include "core/logging.h"
@@ -419,7 +421,13 @@ Result<void> ProjectManager::updateInput(const InputDefinition& input)
     InputDefinition normalized = input;
     normalized.name = input.name.trimmed();
     if (auto valid = validateInputDefinition(normalized); !valid) {
-        return logged(valid);
+        // A text kind of a newer version may be renamed, enabled or moved; its settings stay.
+        const InputDefinition* stored = findInput(normalized.id);
+        const bool keptAsItWas = stored && isTextFromNewerVersion(*stored) && stored->settings == normalized.settings &&
+                                 !normalized.name.isEmpty();
+        if (!keptAsItWas) {
+            return logged(valid);
+        }
     }
     for (InputDefinition& existing : m_project->inputs) {
         if (existing.id == normalized.id) {

@@ -2,8 +2,9 @@
 
 namespace fusion::output {
 
-TimestampMapper::TimestampMapper(std::int64_t maxDriftNs, std::int64_t resyncNs, std::int64_t windowNs)
-    : m_maxDrift(maxDriftNs), m_resync(resyncNs), m_window(windowNs)
+TimestampMapper::TimestampMapper(std::int64_t maxDriftNs, std::int64_t resyncNs, std::int64_t windowNs,
+                                 std::int64_t settleNs)
+    : m_maxDrift(maxDriftNs), m_resync(resyncNs), m_window(windowNs), m_settle(settleNs)
 {
 }
 
@@ -25,6 +26,7 @@ std::optional<std::int64_t> TimestampMapper::map(std::int64_t sourcePts, std::in
         m_firstArrival = arrivalNs;
         m_shortest.clear();
         mapped = arrivalNs;
+        m_settling = true;
         ++m_reanchors;
     }
 
@@ -39,9 +41,15 @@ std::optional<std::int64_t> TimestampMapper::map(std::int64_t sourcePts, std::in
     }
     const std::int64_t shortest = m_shortest.front().delay;
     const std::int64_t offset = m_anchorOutput - m_anchorSource;
-    if (arrivalNs - m_firstArrival >= m_window && (offset - shortest > m_resync || shortest - offset > m_maxDrift)) {
+    const std::int64_t since = arrivalNs - m_firstArrival;
+    if (since >= m_window) {
+        m_settling = false;
+    }
+    if ((since >= m_window || (m_settling && since >= m_settle))
+        && (offset - shortest > m_resync || shortest - offset > m_maxDrift)) {
         m_anchorOutput = m_anchorSource + shortest;
         mapped = m_anchorOutput + (sourcePts - m_anchorSource);
+        m_settling = false;
         ++m_resyncs;
     }
     if (mapped < 0) {
@@ -63,6 +71,7 @@ std::optional<std::int64_t> TimestampMapper::map(std::int64_t sourcePts, std::in
 void TimestampMapper::reset()
 {
     m_anchored = false;
+    m_settling = false;
     m_lastEnd.reset();
     m_lastSource.reset();
     m_reanchors = 0;

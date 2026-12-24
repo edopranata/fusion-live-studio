@@ -60,6 +60,7 @@ inline constexpr auto kUsername = "username";      // IpCamera: user name (passw
 inline constexpr auto kWindowApp = "window_app";     // Window: bundle id of the application
 inline constexpr auto kWindowTitle = "window_title"; // Window: title when it was chosen
 inline constexpr auto kWindowAudio = "window_audio"; // Window: bool, the application's sound, default true
+inline constexpr auto kWindowCursor = "window_cursor"; // Window: bool, the mouse pointer in the picture, default false
 inline constexpr auto kPage = "page";              // Document: page shown, from 1
 inline constexpr auto kTone = "tone";              // TestPattern: bool, 1 kHz test tone, default false
 inline constexpr auto kIsoRecord = "iso_record";   // Camera, VideoFile, TestPattern: bool, default false

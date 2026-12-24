@@ -941,6 +941,17 @@ GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor
     : AudioEngine(parent), m_audioHub(audioHub), m_outputMonitor(outputMonitor),
       m_monitorSinkFactory(std::move(monitorSinkFactory))
 {
+    m_monitorRetry.setSingleShot(true);
+    connect(&m_monitorRetry, &QTimer::timeout, this, &GstAudioEngine::retryMonitor);
+    if (m_outputMonitor) {
+        // A device plugged in or out: a failed monitor may work again (the new default).
+        connect(m_outputMonitor, &DeviceMonitor::devicesChanged, this, [this]() {
+            if (m_monitorFailed && m_monitor.enabled) {
+                m_monitorRetries = 0;
+                m_monitorRetry.start(500);
+            }
+        });
+    }
     m_consumerId = m_audioHub.addConsumer([this](const QUuid& inputId, GstSample* sample) {
         SharedPtr shared;
         {
@@ -1031,6 +1042,8 @@ void GstAudioEngine::setMonitor(const audio::MonitorSettings& monitor)
     const audio::MonitorSettings previous = std::exchange(m_monitor, monitor);
     if (previous.enabled != monitor.enabled || previous.deviceId != monitor.deviceId) {
         m_monitorFailed = false;
+        m_monitorRetries = 0;
+        m_monitorRetry.stop();
         if (m_sampleRate > 0) {
             rebuild();
         }
@@ -1119,6 +1132,37 @@ GstElement* GstAudioEngine::makeMonitorSink() const
         }
     }
     return sink;
+}
+
+void GstAudioEngine::monitorFailed(const QString& message)
+{
+    m_monitorFailed = true;
+    rebuild();
+    setStatus(audio::AudioStatus::Starting, message);
+    // 1, 3, 10, 30 s, then every minute; sooner when an output device comes or goes. Each
+    // try rebuilds the mix (a short gap in the sound), so they become rare.
+    constexpr int kDelaysMs[] = {1000, 3000, 10000, 30000, 60000};
+    const int delay = kDelaysMs[std::min<std::size_t>(m_monitorRetries, std::size(kDelaysMs) - 1)];
+    if (m_monitor.enabled) {
+        qCInfo(lcAudio) << "Monitor output tried again in" << delay / 1000 << "s";
+        m_monitorRetry.start(delay);
+    }
+}
+
+void GstAudioEngine::retryMonitor()
+{
+    if (!m_monitorFailed || !m_monitor.enabled || m_sampleRate <= 0) {
+        return;
+    }
+    ++m_monitorRetries;
+    qCInfo(lcAudio) << "Trying the monitor output again (" << m_monitorRetries << ")";
+    m_monitorFailed = false;
+    rebuild();
+}
+
+GstElement* GstAudioEngine::monitorSinkForTests() const
+{
+    return m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), "monitor-sink") : nullptr;
 }
 
 void GstAudioEngine::rebuild()
@@ -1234,9 +1278,7 @@ void GstAudioEngine::handleBusMessage(GstMessage* message)
         g_free(debug);
         if (source.startsWith(QLatin1String(kMonitorPrefix)) && !m_monitorFailed) {
             // A broken monitor device must not silence the master mix: continue without it.
-            m_monitorFailed = true;
-            rebuild();
-            setStatus(audio::AudioStatus::Starting, tr("Monitor output unavailable: %1").arg(text));
+            monitorFailed(tr("Monitor output unavailable: %1").arg(text));
             return;
         }
         teardown(false);
@@ -1247,7 +1289,11 @@ void GstAudioEngine::handleBusMessage(GstMessage* message)
         GstState newState = GST_STATE_NULL;
         gst_message_parse_state_changed(message, nullptr, &newState, nullptr);
         if (newState == GST_STATE_PLAYING && status() == audio::AudioStatus::Starting) {
-            setStatus(audio::AudioStatus::Running, statusMessage());
+            setStatus(audio::AudioStatus::Running, m_monitorFailed ? statusMessage() : QString());
+        }
+        if (newState == GST_STATE_PLAYING && !m_monitorFailed && m_monitorRetries > 0 && monitorActive()) {
+            qCInfo(lcAudio) << "Monitor output back after" << m_monitorRetries << "tries";
+            m_monitorRetries = 0;
         }
         return;
     }
@@ -1262,9 +1308,7 @@ void GstAudioEngine::handleBusMessage(GstMessage* message)
         if (structure && gst_structure_has_name(structure, kStateChangeFailed)) {
             if (m_monitor.enabled && !m_monitorFailed) {
                 // Most likely the monitor device refused to open: retry without it.
-                m_monitorFailed = true;
-                rebuild();
-                setStatus(audio::AudioStatus::Starting, tr("Monitor output unavailable."));
+                monitorFailed(tr("Monitor output unavailable."));
                 return;
             }
             teardown(false);
