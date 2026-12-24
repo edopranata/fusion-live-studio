@@ -4,6 +4,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+- A camera used by several inputs is opened once: the first input that opens it shares
+  each picture (and its sound, when the inputs take the same sound) with the other inputs
+  of that camera, which keep their own crop, position and layers. When that input stops,
+  another one takes the camera over. On Windows, where a camera can be opened only once,
+  two inputs of one camera took it from each other every 3 seconds.
 ### Added
 - Window capture input on Windows (*Add Input › Window of Another App…*): a window of another
   application, also while other windows cover it, with Windows Graphics Capture; optionally
