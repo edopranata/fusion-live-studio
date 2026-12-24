@@ -219,6 +219,16 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Sound timing after an audio engine restart (user's Mac log, 2026-12-23: "replay buffer
+  audio timing moved by 116699 ms" after choosing another master output). The engine's
+  timestamps begin again at each rebuild; the encoders' `output::TimestampMapper` anchors
+  the sound again at its arrival, so the large number was the time since the previous
+  start, not a jump of the sound. What did move: the first buffers of the new engine
+  arrive about 60 ms late, and the mapping stayed that late for its 2 s window. After a
+  restart it now moves to the shortest delay after 0.5 s (`settleNs`,
+  `TimestampMapper.SettlesSoonAfterTheSourceRestarts`), and the log says "source started
+  again". Needs a check in the user's app (replay of a moment right after changing the
+  master output).
 - Camera sound at the start (user's Mac log, 2026-12-23: after reopening the app the
   OBSBOT camera had no sound; its microphone was listed 1 ms after the camera opened):
   `GstInputSource` remembers that the camera's sound device was missing and opens the

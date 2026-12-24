@@ -17,6 +17,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
   An input type this version does not know now asks to update the application instead of
   calling the file damaged.
+- Recordings, streams and the replay buffer: after the audio engine starts again (another
+  output device or the monitor switched on or off), the sound is back in step with the
+  picture after half a second instead of two seconds (it was up to about 60 ms late until
+  then). The log no longer reports such a restart as "audio timing moved by" many seconds:
+  that was the time since the engine's last start, not a move of the sound; it now says
+  "audio source started again". Dragging the monitor volume no longer writes a "Monitor
+  on" line for each step.
 - A camera opened before its microphone was listed (at the start of the application on a
   Mac the cameras are listed a moment before the audio inputs) stayed without sound until
   it was started again by hand. The camera is now opened again, once, as soon as its
