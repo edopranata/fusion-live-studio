@@ -74,12 +74,16 @@ var
   NdiDownloadPage: TDownloadWizardPage;
 
 // An NDI 6 runtime registers its folder in NDI_RUNTIME_DIR_V6 (NDI Runtime and NDI Tools).
+// Removing NDI Tools deletes that variable even when the NDI Runtime stays, so the standard
+// folders are looked at too (the application does the same).
 function NdiRuntimeInstalled: Boolean;
 var
   Folder: String;
 begin
   Folder := GetEnv('NDI_RUNTIME_DIR_V6');
-  Result := (Folder <> '') and FileExists(AddBackslash(Folder) + 'Processing.NDI.Lib.x64.dll');
+  Result := ((Folder <> '') and FileExists(AddBackslash(Folder) + 'Processing.NDI.Lib.x64.dll'))
+    or FileExists(ExpandConstant('{commonpf64}\NDI\NDI 6 Runtime\v6\Processing.NDI.Lib.x64.dll'))
+    or FileExists(ExpandConstant('{commonpf64}\NDI\NDI 6 Tools\Runtime\Processing.NDI.Lib.x64.dll'));
 end;
 
 function NdiRuntimeDownloaded: Boolean;

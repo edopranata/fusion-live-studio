@@ -13,6 +13,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   - *Get NDI Runtime* in *Add Input › NDI Source* and in *Output Settings › NDI Output*
     when the runtime is missing: opens NDI's download in the browser (Windows: NDI 6
     Runtime; macOS: the runtime package; Linux: the NDI SDK page). Restart afterwards.
+  - Windows: the NDI Runtime is also found in its standard folders (`NDI 6 Runtime\v6`,
+    `NDI 6 Tools\Runtime`). Removing NDI Tools deletes `NDI_RUNTIME_DIR_V6` even when the
+    NDI Runtime stays installed, and NDI then said "not installed".
 
 ### Fixed
 - A project made with a newer version no longer fails to open as "damaged": a text input of

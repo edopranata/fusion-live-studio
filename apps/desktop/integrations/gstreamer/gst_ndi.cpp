@@ -32,13 +32,17 @@ QStringList libraryNames()
 
 // Standard install folders of the NDI runtime and SDK. On macOS a library is no longer
 // looked for in /usr/local/lib by its bare name, so that folder is named (the libndi
-// package of Homebrew and the NDI runtime installers put libndi.dylib there).
+// package of Homebrew and the NDI runtime installers put libndi.dylib there). On Windows the
+// runtime is found through NDI_RUNTIME_DIR_V6, but removing NDI Tools deletes that variable
+// even when the NDI Runtime stays installed: its folders are named too.
 QStringList sdkFolders()
 {
 #if defined(Q_OS_MACOS)
     return {QStringLiteral("/usr/local/lib"), QStringLiteral("/Library/NDI SDK for Apple/lib/macOS")};
 #elif defined(Q_OS_WIN)
-    return {};
+    const QDir programs(qEnvironmentVariable("ProgramFiles", QStringLiteral("C:/Program Files")));
+    return {programs.filePath(QStringLiteral("NDI/NDI 6 Runtime/v6")),
+            programs.filePath(QStringLiteral("NDI/NDI 6 Tools/Runtime"))};
 #else
     return {QStringLiteral("/usr/local/lib"), QStringLiteral("/usr/lib/x86_64-linux-gnu"),
             QStringLiteral("/usr/lib/aarch64-linux-gnu")};
