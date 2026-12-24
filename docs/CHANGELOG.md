@@ -17,6 +17,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
   An input type this version does not know now asks to update the application instead of
   calling the file damaged.
+- A camera opened before its microphone was listed (at the start of the application on a
+  Mac the cameras are listed a moment before the audio inputs) stayed without sound until
+  it was started again by hand. The camera is now opened again, once, as soon as its
+  sound device is listed.
 
 ## [0.2.0] - 2026-12-16
 
