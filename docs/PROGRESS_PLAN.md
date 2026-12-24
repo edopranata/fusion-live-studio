@@ -222,6 +222,21 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Delay per input (user's recording 2026-12-16: USB-C ~230 ms ahead of RTSP and HDMI→Cam
+  Link): setting `picture_delay_ms` (`application::pictureDelayMs`, live video sources,
+  0–500 ms); `GstInputSource` puts a queue ("picture-delay", also at 0 ms) with that
+  `min-threshold-time` before the appsink and changes it live (`updateDefinition`; held
+  down, the stepper opened the camera again every 0.2 s, user's log 2026-12-17); the input's channel delay in the mix is its sound delay plus the picture delay.
+  Panel Picture › Timing. Tests: `GstInputsTest.PictureDelayHoldsThePicturesBack`,
+  `GstInputsTest.PictureDelayChangesWhileRunning`,
+  `AudioMixerTest.PictureDelayHoldsTheSoundOfItsInputBackToo`,
+  `PictureDelay.LiveSourcesOnlyAndWithinItsLimit`. With shared cameras (PR #17) the
+  followers get the leader's delayed pictures; a delay set on a follower alone delayed its
+  sound but not its picture, and opened it again (Windows check 2026-12-23). Now the delay
+  is the camera's: `PictureEditorModel::setDelayMs` sets it on every input of the camera
+  (`application::sameCamera`), and a follower takes a delay change without a restart.
+  Tests: `PictureDelay.InputsOfOneCameraAreKnownByItsDeviceOrName`,
+  `SharedCameraTest.DelayOfTheCameraHoldsTheFollowersPicturesTooWithoutOpeningIt`.
 - Master output and monitor separate (user request 2026-12-17: the master to a sound card
   or a mixing desk over USB, the monitor to the operator): `audio::OutputSettings`,
   `AudioEngine::setMasterOutput`; in `GstAudioEngine` the master level feeds a tee: one

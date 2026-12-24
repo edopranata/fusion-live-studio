@@ -38,6 +38,7 @@ started by a person, and there is no Linux package yet.
 | IP camera back after a network drop (3 quick tries, then every 30 s; Reconnect) | 🟡 | 🟢 | 🟡 | Windows (2026-12-16, a PTZ camera): stream ended, 3 tries, offline every 30 s, Reconnect brought picture and PTZ back at once (log) |
 | PTZ control (ONVIF) | 🟢 | 🟢 | 🟡 | Windows: the 3 cameras connect; moving them not reported yet |
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
+| Delay per input (picture and its sound) | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the built-in camera at 500 ms showed movements about half a second late, at 30 fps (user, log); lining up a USB-C camera with an IP camera at 230 ms still to try; holding the delay buttons down opened the camera again at each step (sound broke for seconds): now changed live, waiting for a check |
 | One camera in two inputs (shared, opened once) | 🟢 | 🔴 | 🟡 | Mac (2026-12-16): the built-in camera in two inputs, the second shares the first (log); Windows: the two inputs took the camera from each other; sharing waits for a check |
 | Camera plugged in or out while the app runs | 🟢 | 🟢 | 🟡 | Mac (2026-12-16): a USB camera unplugged and plugged in came back by itself, its sound too (log); Windows: the camera came back at once (log) |
 | Audio device (USB microphone) plugged in again while the app runs | 🟢 | 🔴 | 🟡 | Mac (2026-12-16): the camera's microphone came back with it (log); Windows: came back only after a restart or Refresh; fix waiting for a check |
@@ -68,7 +69,7 @@ started by a person, and there is no Linux package yet.
 | Preview / Program, CUT, AUTO, transitions | 🟢 | 🟢 | 🟡 | Windows: auto fade in the log |
 | T-bar | 🟢 | 🟡 | 🟡 | |
 | Scenes and Program layers, Restore Layers | 🟢 | 🟡 | 🟡 | |
-| Replay: IN / OUT, REPLAY LAST, speeds, Take | 🟡 | 🟡 | 🟡 | |
+| Replay: IN / OUT, REPLAY LAST, speeds, Take | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): a replay cut, loaded, played on air and paused off air (user, log) |
 | Pre-flight check, countdown, interface size | 🟢 | 🟡 | 🟡 | |
 | Keyboard shortcuts | 🟢 | 🟡 | 🟡 | |
 
@@ -81,7 +82,7 @@ started by a person, and there is no Linux package yet.
 | Master output on its own device, next to the monitor | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): master out on the MacBook speakers and the monitor on Bluetooth headphones at the same time (user); the chosen devices were on the default output after a start until chosen again: fixed, waiting for a check |
 | "Default output" follows the system's choice while running | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): the master output on "Default output" moved between Bluetooth headphones and the MacBook speakers with the system's sound settings (log) |
 | Channel filters: gate, EQ, compressor | 🟡 | 🟡 | 🟡 | Needs a check by ear |
-| Buses A/B and routing to a stream or recording | 🟡 | 🟡 | 🟡 | |
+| Buses A/B and routing to a stream or recording | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): tried by the user |
 | Audio follows video (AFV), backsound files | 🟢 | 🟡 | 🟡 | |
 | Picture and sound in sync in a recording (clap test) | 🟡 | 🟡 | 🟡 | |
 

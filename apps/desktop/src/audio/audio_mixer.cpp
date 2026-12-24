@@ -125,7 +125,8 @@ void AudioMixer::publish()
             channel.followsVideo = input.audio.followsVideo;
             channel.solo = m_solo.contains(input.id);
             channel.routes = input.audio.routes;
-            channel.delayMs = input.audio.delayMs;
+            // Its own sound waits as long as its picture (e.g. a camera's microphone).
+            channel.delayMs = input.audio.delayMs + application::pictureDelayMs(input);
             channel.processing = input.audio;
             next.channels.push_back(std::move(channel));
         }
