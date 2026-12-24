@@ -1161,6 +1161,7 @@ void GstInputSource::startWindowCapture()
     request.maxSize = {m_format.width, m_format.height};
     request.fps = std::clamp(static_cast<int>(m_format.frameRate.toDouble() + 0.5), 1, 30);
     request.sound = m_soundSrc != nullptr;
+    request.cursor = m_definition.settings.value(QLatin1String(keys::kWindowCursor)).toBool(false);
     m_windowCapturer = m_windowSystem->create(request);
     connect(m_windowCapturer.get(), &WindowCapturer::failed, this, [this](const QString& message) {
         teardown(false);

@@ -522,6 +522,7 @@ QVariantMap InputListModel::windowSettings(const QString& inputId) const
         {QStringLiteral("app"), s.value(QLatin1String(keys::kWindowApp)).toString()},
         {QStringLiteral("title"), s.value(QLatin1String(keys::kWindowTitle)).toString()},
         {QStringLiteral("sound"), s.value(QLatin1String(keys::kWindowAudio)).toBool(true)},
+        {QStringLiteral("cursor"), s.value(QLatin1String(keys::kWindowCursor)).toBool(false)},
     };
 }
 
@@ -531,6 +532,7 @@ bool InputListModel::saveWindow(const QString& inputId, const QVariantMap& value
         {QLatin1String(keys::kWindowApp), values.value(QStringLiteral("app")).toString()},
         {QLatin1String(keys::kWindowTitle), values.value(QStringLiteral("title")).toString()},
         {QLatin1String(keys::kWindowAudio), values.value(QStringLiteral("sound"), true).toBool()},
+        {QLatin1String(keys::kWindowCursor), values.value(QStringLiteral("cursor"), false).toBool()},
     };
     const QString name = values.value(QStringLiteral("name")).toString().trimmed();
     if (inputId.isEmpty()) {

@@ -169,7 +169,8 @@ the picture of an input by dragging, as in vMix.
 
 Asked by the user (2026-12-12): Microsoft Teams "Optimize for room" opens its gallery
 full-size on the second display, over the Program output. Chosen: capture that window while
-it is covered, and keep the output above it (decision D16). macOS only so far.
+it is covered, and keep the output above it (decision D16). macOS, and Windows since
+2026-12-22.
 
 | Acceptance criterion | Status | Verified by |
 |---|---|---|
@@ -179,9 +180,11 @@ it is covered, and keep the output above it (decision D16). macOS only so far.
 | Choosing the window; the output covers the external display, never the main one; switching on and off | Done offscreen | App runs with two simulated displays and a made-up window list |
 | ScreenCaptureKit: permission, list, picture of the window | Done | The user's app, 2026-12-12: Teams meeting window on Preview, Program and tile; Program 60 fps, CPU 66 % |
 | ScreenCaptureKit: sound of the application | Needs a check in the native app | |
-| Mouse pointer not in the picture | Implemented (`showsCursor` off) | A pointer seen with a Teams screen share is probably drawn by Teams itself; to be confirmed by the user |
+| Mouse pointer not in the picture unless chosen (option *Show the mouse pointer*, `window_cursor`, asked by the user 2026-12-22) | Done (macOS `showsCursor`, Windows `show-cursor`) | `WindowInputTest.MousePointerOnlyIfWanted`; a pointer in a Teams screen share is part of the shared picture (drawn by Teams) and stays |
 | The output stays above the Teams room window on an external display; Esc closes it | Needs hardware validation | |
-| Windows and Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
+| Windows: list, picture, size, closed window | Done; picture checked by the user with Teams (2026-12-22) | `WindowsCaptureTest.*` (a window of the test process, behind the others): listed (not in the picker), red then blue in NV12, fitted, closing reported |
+| Windows: sound of the application | Done for applications that share their sound; not possible for the new Teams app (hint in the form) | Process loopback of a test process on two output devices (2026-12-23); with Teams: silence, while its output device carried the call (known Windows/Teams limitation) |
+| Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
 
 ## M7i: Program layers: Implemented (needs a check in the native app)
 
@@ -231,6 +234,17 @@ live updates). Drawn by one page template on the renderer of M7g.
   `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
   `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
 
+- Page transitions of documents (user request 2026-12-16, "follow the Preview to Program
+  transition for now"): `DocumentRendererFactory::setPageFade` (set from the project's
+  transition in main: Fade and its duration, Cut 0); the documents' worker blends the old
+  page over the new one at the input's frame rate (`DocumentInputTest.PagesFadeIntoEachOtherWhenThePageFadeIsSet`).
+  Other kinds (slide, wipe) would need new transition types first.
+- No live picture on the monitors (user's Windows screenshots 2026-12-16: Preview kept a
+  disconnected camera's last picture): `SwitcherViewModel::previewProblem` /
+  `programProblem` list inputs seen there (`onAirInputs`, plus Program layers) that are
+  Disconnected or in Error, with the first line of their status; `MonitorView` shows them
+  as a blinking bar over the picture (operator only). Checked offscreen with a camera whose
+  device is missing (screenshot); no automated test (QML).
 - Windows audio devices plugged in again (user report 2026-12-16): a USB audio device
   unplugged and plugged in came back only after a restart. The log showed the camera of a
   USB-C device reported at once, its microphone never. The WASAPI provider

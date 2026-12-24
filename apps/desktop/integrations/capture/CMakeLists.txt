@@ -1,6 +1,8 @@
-# Window capture input (Milestone 7j) and windows above other applications. Window capture
-# is macOS only so far (ScreenCaptureKit); elsewhere window inputs say that this build cannot
-# capture windows. Windows above other applications: AppKit on macOS, Win32 on Windows.
+# Window capture input (Milestone 7j) and windows above other applications. Window capture:
+# ScreenCaptureKit on macOS, Windows Graphics Capture and WASAPI process loopback (through
+# GStreamer's d3d11 and wasapi2 plugins) on Windows; elsewhere window inputs say that this
+# build cannot capture windows. Windows above other applications: AppKit on macOS, Win32 on
+# Windows.
 add_library(fusion_capture STATIC
     window_level.h
     screen_capture_kit.h)
@@ -15,7 +17,8 @@ if(APPLE)
     target_link_libraries(fusion_capture PRIVATE "-framework AppKit" "-framework ScreenCaptureKit"
         "-framework CoreMedia" "-framework CoreVideo" "-framework CoreGraphics")
 elseif(WIN32)
-    target_sources(fusion_capture PRIVATE window_level_win.cpp)
+    target_sources(fusion_capture PRIVATE window_level_win.cpp windows_capture.h windows_capture.cpp)
+    target_link_libraries(fusion_capture PRIVATE dwmapi version)
 else()
     target_sources(fusion_capture PRIVATE window_level.cpp)
 endif()
