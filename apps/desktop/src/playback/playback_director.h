@@ -26,6 +26,11 @@ namespace fusion::playback {
 //   it pauses and returns to its first frame, ready for the next time.
 // - A clip that is not on air stays where the operator left it: Preview and the tiles
 //   show its frame, and Play on the Preview controls rehearses it.
+// - A replay that has played to its end on Program returns Program to the source it came
+//   from (with the project's transition), unless the replay input's option is off. The
+//   replay buffer records Program: a finished replay held on Program would otherwise be
+//   the picture of the next replay. Nothing happens when the operator switched before the
+//   end, when the replay did not play (auto play off), or when that source is gone.
 //
 // Cameras and other live sources are not affected. Use from the UI thread.
 class PlaybackDirector : public QObject {
@@ -43,11 +48,17 @@ public:
 private:
     void update();
     void onSourceReplaced(const QUuid& inputId);
+    void onProgramChanged();
+    void onPlaybackChanged(const QUuid& inputId);
+    [[nodiscard]] bool isReplay(const QUuid& sourceId) const;
 
     application::ProjectManager& m_projectManager;
     switcher::Switcher& m_switcher;
     inputs::InputManager& m_inputManager;
     std::vector<QUuid> m_onAir;
+    QUuid m_program;        // Program as last seen
+    QUuid m_returnTo;       // source before the replay now on Program, or null
+    bool m_replayPlayed = false; // the replay on Program has played since it went there
 };
 
 } // namespace fusion::playback

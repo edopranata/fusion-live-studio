@@ -59,6 +59,14 @@ public:
         lastSeek = positionMs;
     }
     bool updateDefinition(const InputDefinition&) override { return m_clip; }
+    // Plays to the end: stops on the last frame.
+    void finish()
+    {
+        auto state = playback();
+        state.playing = false;
+        state.ended = true;
+        setPlayback(state);
+    }
 
     int plays = 0;
     int pauses = 0;
@@ -285,4 +293,113 @@ TEST_F(PlaybackDirectorTest, ClipOnALayerPlaysUntilTheLayerGoesOff)
     EXPECT_TRUE(source(m_clipA).playback().playing) << "a cut does not touch the layers";
     ASSERT_TRUE(m_switcher->toggleLayer(1, m_clipA));
     EXPECT_FALSE(source(m_clipA).playback().playing);
+}
+
+namespace {
+
+class ReplayReturnTest : public PlaybackDirectorTest {
+protected:
+    void SetUp() override
+    {
+        PlaybackDirectorTest::SetUp();
+        m_replay = addReplay({});
+        application::TransitionSettings cut;
+        cut.type = application::TransitionType::Cut;
+        ASSERT_TRUE(m_projects.updateTransition(cut));
+    }
+
+    QUuid addReplay(const QJsonObject& settings)
+    {
+        return m_projects
+            .addInput(application::makeInputDefinition(InputType::Replay, QStringLiteral("Replay"), settings))
+            .value()
+            .id;
+    }
+
+    QUuid m_replay;
+};
+
+} // namespace
+
+TEST_F(ReplayReturnTest, ProgramGoesBackToTheSourceBeforeTheReplayWhenItEnds)
+{
+    cutTo(m_camera);
+    cutTo(m_replay);
+    ASSERT_TRUE(source(m_replay).playback().playing);
+
+    source(m_replay).finish();
+    EXPECT_EQ(m_switcher->program(), m_camera) << "back to the camera, not held on the last frame";
+    EXPECT_EQ(m_switcher->preview(), m_replay);
+    EXPECT_EQ(source(m_replay).lastSeek, 0) << "the replay went off air: rewound";
+}
+
+TEST_F(ReplayReturnTest, GoingBackUsesTheProjectTransition)
+{
+    application::TransitionSettings fade;
+    fade.durationMs = 1000;
+    ASSERT_TRUE(m_projects.updateTransition(fade));
+    cutTo(m_camera);
+    ASSERT_TRUE(m_switcher->setPreview(m_replay));
+    m_switcher->autoTransition();
+    m_switcher->cut(); // the fade to the replay ends
+    ASSERT_EQ(m_switcher->program(), m_replay);
+    ASSERT_TRUE(source(m_replay).playback().playing) << "played during the fade";
+
+    source(m_replay).finish();
+    ASSERT_TRUE(m_switcher->isTransitioning());
+    EXPECT_EQ(m_switcher->transition()->to, m_camera);
+}
+
+TEST_F(ReplayReturnTest, NoReturnAfterTheOperatorSwitchedAway)
+{
+    cutTo(m_camera);
+    cutTo(m_replay);
+    cutTo(m_clipA); // the operator ends the replay early
+    source(m_replay).finish();
+    EXPECT_EQ(m_switcher->program(), m_clipA);
+}
+
+TEST_F(ReplayReturnTest, GoesBackToTheLatestSourceBeforeTheReplay)
+{
+    cutTo(m_camera);
+    cutTo(m_clipA);
+    cutTo(m_replay);
+    source(m_replay).finish();
+    EXPECT_EQ(m_switcher->program(), m_clipA);
+}
+
+TEST_F(ReplayReturnTest, OptionOffHoldsTheLastFrame)
+{
+    const QUuid held = addReplay({{QLatin1String(keys::kReturnAfterReplay), false}});
+    cutTo(m_camera);
+    cutTo(held);
+    source(held).finish();
+    EXPECT_EQ(m_switcher->program(), held);
+}
+
+TEST_F(ReplayReturnTest, ReplayThatDidNotPlayStaysOnProgram)
+{
+    const QUuid manual = addReplay({{QLatin1String(keys::kAutoPlay), false}});
+    cutTo(m_camera);
+    cutTo(manual);
+    ASSERT_FALSE(source(manual).playback().playing);
+    source(manual).finish(); // e.g. a seek to the end on the Program controls
+    EXPECT_EQ(m_switcher->program(), manual);
+}
+
+TEST_F(ReplayReturnTest, NoReturnWhenTheSourceBeforeIsGone)
+{
+    cutTo(m_clipA);
+    cutTo(m_replay);
+    ASSERT_TRUE(m_projects.removeInput(m_clipA));
+    source(m_replay).finish();
+    EXPECT_EQ(m_switcher->program(), m_replay);
+}
+
+TEST_F(ReplayReturnTest, ClipsThatEndAreNotSwitched)
+{
+    cutTo(m_camera);
+    cutTo(m_clipA);
+    source(m_clipA).finish();
+    EXPECT_EQ(m_switcher->program(), m_clipA) << "only the replay input returns";
 }

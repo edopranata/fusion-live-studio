@@ -49,7 +49,7 @@ Full requirement lists per module are in the master specification
 | Resource monitoring (CPU, memory of the app) | M6 | Done | Status bar, every 2 s |
 | ISO recording (cameras, clips, test patterns; own file per input) | M7a | Done | Chosen per input in Output Settings; same recording settings |
 | MP4 copy of MKV recordings (remux, no new encoding) | M7a | Done | Option in Output Settings; the MKV is kept |
-| Instant replay: rolling program buffer, IN/OUT, replay last n seconds, clip list | M7a | Done | Replay input (one per project); buffer 10–600 s on disk |
+| Instant replay: rolling program buffer, IN/OUT, replay last n seconds, clip list; back to the previous source when a replay ends | M7a | Done | Replay input (one per project); buffer 10–600 s on disk; the return can be turned off in the Replay panel |
 | Slow motion (75 %, 50 %, 25 %) | M7a | Done | Audio muted below 100 % |
 | Multiple stream destinations (main + up to 4; own encoder, key, reconnection and statistics each) | M7f | Implemented (user check with real services pending) | Output Settings › Additional Destinations; STREAM starts all enabled; stop or restart one in the Stop Streaming dialog |
 | NDI input (video and audio of a source on the network), discovery, reconnection | M7d | Implemented (needs NDI runtime for validation) | *Add Input › NDI Source*; discovery starts only when that menu opens; without NDI Tools the menu says what to install |

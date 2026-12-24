@@ -5,6 +5,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- A replay that has played to its end on Program now returns Program to the source it came
+  from, with the project's transition (Replay panel option *Back to the previous source when
+  a replay ends*, on by default). The replay buffer records Program: a finished replay held
+  on Program (its last frame) became the picture of the next replays (seen on Windows: the
+  second and third replay were a still picture). No return when the operator switched before
+  the end, when the replay did not play, or when that source has been removed.
 - Window capture input on Windows (*Add Input › Window of Another App…*): a window of another
   application, also while other windows cover it, with Windows Graphics Capture; optionally
   with the application's sound (WASAPI process loopback). The window must not be minimized.

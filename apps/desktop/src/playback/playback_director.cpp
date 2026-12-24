@@ -7,6 +7,7 @@
 #include "switcher/switcher.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace fusion::playback {
 
@@ -26,7 +27,11 @@ PlaybackDirector::PlaybackDirector(application::ProjectManager& projectManager,
       m_inputManager(inputManager)
 {
     using application::ProjectManager;
+    // Before update(): a replay that starts playing on Program knows where to return.
+    connect(&m_switcher, &switcher::Switcher::programChanged, this, &PlaybackDirector::onProgramChanged);
     connect(&m_switcher, &switcher::Switcher::programChanged, this, &PlaybackDirector::update);
+    connect(&m_inputManager, &inputs::InputManager::sourcePlaybackChanged, this,
+            &PlaybackDirector::onPlaybackChanged);
     connect(&m_switcher, &switcher::Switcher::transitionChanged, this, &PlaybackDirector::update);
     connect(&m_switcher, &switcher::Switcher::layersChanged, this, &PlaybackDirector::update);
     connect(&m_projectManager, &ProjectManager::scenesChanged, this, &PlaybackDirector::update);
@@ -43,6 +48,7 @@ PlaybackDirector::PlaybackDirector(application::ProjectManager& projectManager,
                 }
             });
     update();
+    m_program = m_switcher.program();
 }
 
 PlaybackDirector::~PlaybackDirector() = default;
@@ -108,6 +114,56 @@ void PlaybackDirector::onSourceReplaced(const QUuid& inputId)
     if (input && source && application::autoPlays(*input)) {
         source->play();
     }
+}
+
+bool PlaybackDirector::isReplay(const QUuid& sourceId) const
+{
+    const application::InputDefinition* input = m_projectManager.findInput(sourceId);
+    return input && input->type == application::InputType::Replay;
+}
+
+void PlaybackDirector::onProgramChanged()
+{
+    const QUuid program = m_switcher.program();
+    if (program == m_program) {
+        return;
+    }
+    const QUuid previous = std::exchange(m_program, program);
+    m_returnTo = isReplay(program) && !previous.isNull() && !isReplay(previous) ? previous : QUuid();
+    // With AUTO the replay already plays during the transition.
+    inputs::InputSource* source = m_returnTo.isNull() ? nullptr : m_inputManager.source(program);
+    m_replayPlayed = source && source->playback().playing;
+}
+
+void PlaybackDirector::onPlaybackChanged(const QUuid& inputId)
+{
+    if (m_returnTo.isNull() || inputId != m_switcher.program() || m_switcher.isTransitioning()) {
+        return;
+    }
+    const application::InputDefinition* input = m_projectManager.findInput(inputId);
+    inputs::InputSource* source = m_inputManager.source(inputId);
+    if (!input || !source || input->type != application::InputType::Replay) {
+        return;
+    }
+    const inputs::PlaybackState& playback = source->playback();
+    if (playback.playing) {
+        m_replayPlayed = true;
+        return;
+    }
+    if (!playback.ended || !m_replayPlayed) {
+        return;
+    }
+    const QUuid target = std::exchange(m_returnTo, QUuid());
+    m_replayPlayed = false;
+    if (!application::returnsAfterReplay(*input)) {
+        return;
+    }
+    if (!m_switcher.setPreview(target)) {
+        qCInfo(lcInputs) << "Replay ended; the source before it is gone, Program stays";
+        return;
+    }
+    qCInfo(lcInputs) << "Replay ended; Program goes back to the source before it";
+    m_switcher.autoTransition();
 }
 
 } // namespace fusion::playback
