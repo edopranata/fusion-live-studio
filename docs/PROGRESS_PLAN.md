@@ -259,7 +259,16 @@ live updates). Drawn by one page template on the renderer of M7g.
   `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
   `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
   `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
-
+- Sound late per input (user's recordings 2026-12-23, OBSBOT on a Mac: sound ~160–180 ms
+  behind its picture in Fusion, in time in QuickTime; the timing log and
+  a recording test show the timestamps and the recorder in time, so the offset comes
+  from the capture itself): setting `sound_late_ms` (`application::soundLateMs`, cameras,
+  IP cameras, NDI, 0–500 ms) adds to the "picture-delay" queue
+  (`application::pictureHoldMs`), not to the mix channel delay; set on every input of the
+  camera, like the delay (`PictureEditorModel::setSoundLateMs`). Panel Picture › Timing ›
+  Sound late. Tests: `AudioMixerTest.SoundLateHoldsOnlyThePictureBack`,
+  `SoundLate.LiveSourcesWithSoundOnlyAndWithinItsLimit`. Needs hardware validation (the
+  user's snap recording with about 170 ms).
 - Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
   inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
   camera once. `GstInputSource` keeps the inputs that opened a camera by camera key

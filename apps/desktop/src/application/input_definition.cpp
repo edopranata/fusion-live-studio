@@ -408,6 +408,24 @@ int pictureDelayMs(const InputDefinition& input)
                       kMaxPictureDelayMs);
 }
 
+bool canSetSoundLate(const InputDefinition& input)
+{
+    return input.type == InputType::Camera || input.type == InputType::IpCamera || input.type == InputType::Ndi;
+}
+
+int soundLateMs(const InputDefinition& input)
+{
+    if (!canSetSoundLate(input)) {
+        return 0;
+    }
+    return std::clamp(input.settings.value(QLatin1String(input_settings::kSoundLate)).toInt(0), 0, kMaxSoundLateMs);
+}
+
+int pictureHoldMs(const InputDefinition& input)
+{
+    return pictureDelayMs(input) + soundLateMs(input);
+}
+
 bool sameCamera(const InputDefinition& a, const InputDefinition& b)
 {
     if (a.type != InputType::Camera || b.type != InputType::Camera) {
