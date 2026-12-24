@@ -993,8 +993,20 @@ GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor
                 m_masterOutRetries = 0;
                 m_masterOutRetry.start(500);
             }
+            // A chosen device that is no longer listed (unplugged while open): its output was
+            // opened again before the list showed the device gone, and Windows plays such a
+            // stream on the default device. Wait for the device, to open it when it returns.
+            if (m_monitor.enabled && !m_monitorFailed && !m_monitorWaiting && deviceMissing(m_monitor.deviceId)) {
+                qCInfo(lcAudio) << "Monitor device no longer listed; opened again when it returns";
+                m_monitorWaiting = true;
+            }
+            if (m_masterOut.enabled && !m_masterOutFailed && !m_masterOutWaiting &&
+                deviceMissing(m_masterOut.deviceId)) {
+                qCInfo(lcAudio) << "Master output device no longer listed; opened again when it returns";
+                m_masterOutWaiting = true;
+            }
             // A chosen device listed now (at the start the list comes after the outputs
-            // were opened on the default): open it.
+            // were opened on the default; or it was plugged in again): open it.
             const bool monitorListed = m_monitorWaiting && !deviceMissing(m_monitor.deviceId);
             const bool masterListed = m_masterOutWaiting && !deviceMissing(m_masterOut.deviceId);
             if ((monitorListed || masterListed) && m_sampleRate > 0) {

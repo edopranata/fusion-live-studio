@@ -4,6 +4,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- Headphones (or another chosen output device) unplugged and plugged in again: the master
+  output and the monitor now go back to them. On Windows the output was opened again while
+  the unplugged device was still listed, and played on the laptop speakers; the device list
+  then lost and regained the device without the output moving back, until it was chosen
+  again by hand. A chosen device that is no longer listed is now waited for.
+
 ### Added
 - Getting the NDI runtime is easier; it is still NDI's own download and never part of
   Fusion Live Studio (proprietary, not compatible with shipping it in a GPL package):

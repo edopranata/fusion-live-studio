@@ -248,6 +248,9 @@ live updates). Drawn by one page template on the renderer of M7g.
   `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
   `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
   `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
+  Fixed 2026-12-24 (Windows: headphones unplugged and plugged in again stayed on the laptop
+  speakers): a chosen device that leaves the list is waited for and opened when it returns.
+  Test: `AudioEngineTest.ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain`.
 
 - Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
   inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
