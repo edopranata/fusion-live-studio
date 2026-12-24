@@ -10,7 +10,8 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   computer, e.g. a sound card or a mixing desk over USB for the venue's sound system, with
   its own volume. Off until switched on; kept per computer. A warning shows when it and the
   monitor use the same device. A device that fails is tried again, and it never holds up
-  the stream or the recording.
+  the stream or the recording. The log notes when it is switched or moved to another
+  device, not each step of its volume.
 - "Default output" of the monitor and the master output follows the system's choice while
   the application runs (a sound card chosen in the system's sound settings), on macOS and
   Windows.

@@ -60,9 +60,13 @@ void AudioMixer::setMasterOutput(const OutputSettings& output)
     if (output == m_masterOutput) {
         return;
     }
+    // Logged when it is switched or moved to another device, not for each step of its volume
+    // slider (dozens a second while it is dragged).
+    if (output.enabled != m_masterOutput.enabled || output.deviceId != m_masterOutput.deviceId) {
+        qCInfo(lcAudio) << "Master output" << (output.enabled ? "on" : "off")
+                        << (output.deviceId.isEmpty() ? QStringLiteral("(default output)") : output.deviceId);
+    }
     m_masterOutput = output;
-    qCInfo(lcAudio) << "Master output" << (output.enabled ? "on" : "off")
-                    << (output.deviceId.isEmpty() ? QStringLiteral("(default output)") : output.deviceId);
     if (!m_shutDown) {
         m_engine.setMasterOutput(m_masterOutput);
     }
