@@ -115,6 +115,7 @@ Panel {
 
         IconMenuItem {
             text: qsTr("Edit Layers")
+            iconName: "layers"
             onTriggered: {
                 root.sceneModel.setPreviewScene(root.menuSceneId)
                 root.editRequested()
@@ -122,10 +123,12 @@ Panel {
         }
         IconMenuItem {
             text: qsTr("Cut to Program")
+            iconName: "scissors"
             onTriggered: root.sceneModel.cutToProgram(root.menuSceneId)
         }
         IconMenuItem {
             text: qsTr("Rename…")
+            iconName: "pencil-line"
             onTriggered: {
                 renameField.text = root.menuSceneName
                 renameDialog.open()
@@ -133,19 +136,23 @@ Panel {
         }
         IconMenuItem {
             text: qsTr("Duplicate")
+            iconName: "copy"
             onTriggered: root.sceneModel.duplicate(root.menuSceneId)
         }
         IconMenuItem {
             text: qsTr("Move Up")
+            iconName: "arrow-up"
             onTriggered: root.sceneModel.move(root.menuSceneId, -1)
         }
         IconMenuItem {
             text: qsTr("Move Down")
+            iconName: "arrow-down"
             onTriggered: root.sceneModel.move(root.menuSceneId, 1)
         }
         MenuSeparator {}
         IconMenuItem {
             text: qsTr("Remove")
+            iconName: "trash-2"
             onTriggered: root.sceneModel.remove(root.menuSceneId)
         }
     }

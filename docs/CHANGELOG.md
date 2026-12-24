@@ -87,7 +87,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   fonts drew differently. Freeze shows a snowflake; muted sound a crossed-out speaker; the
   layer button a stack of layers (with the layer's number while on air).
 - Menus have a column for an icon before each item, so the names line up in every menu;
-  checked and chosen items show a check mark there.
+  checked and chosen items show a check mark there, and the commands their own icon (New
+  Project, Open, Save, Settings, Show in Preview, Rename, Remove, …). A submenu that cannot
+  be opened (e.g. *Camera Sound* for an input that is not a camera) is drawn muted, and
+  items that cannot be used are no longer highlighted under the pointer.
 - USB cameras that offer MJPEG (most webcams on Windows and Linux) are now opened in that
   mode and decoded by the application. Uncompressed 1080p takes 1–2 Gbit/s of USB; two
   such cameras on one USB controller starved one another (a Cam Link stopped sending

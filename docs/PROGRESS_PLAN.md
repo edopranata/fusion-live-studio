@@ -858,7 +858,10 @@ merged after release 0.2.0.
   `ButtonContent.qml` (icon or text of `IconButton`, `FlatButton` and the bars' buttons) and
   `IconMenuItem.qml` use it. Every menu is a `FlatMenu` of `IconMenuItem`s: a column for an
   icon before the text (a check mark for a checked or chosen item), so names line up in
-  every menu; submenus show a chevron. The layer button of a tile shows the `layers` icon,
+  every menu; submenus show a chevron. A command names its icon with `iconName` (an
+  Action with its own `readonly property string iconName`: `icon.name` would also be drawn
+  by the style, from the system's icon theme on Linux, and `display: TextOnly` crashed the
+  Qt 6.12 menu label). A disabled submenu makes its item disabled. The layer button of a tile shows the `layers` icon,
   with the layer's number while the input is on one. Text symbols inside
   sentences and labels ("PiP ↖", "AUTO ▾", "↑ Mbit/s") stay text. Checked by offscreen
   screenshots of a demo project (test pattern, clip, group) at scale 1 and 2, and of menu
