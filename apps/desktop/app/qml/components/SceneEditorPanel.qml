@@ -68,21 +68,21 @@ Panel {
                     onClicked: sourceMenu.popup(addLayerButton, 0, addLayerButton.height)
                 }
                 FlatButton {
-                    text: "▲"
+                    iconName: "chevron-up"
                     enabled: root.editor.selectedRow > 0
                     onClicked: root.editor.moveLayer(root.editor.selectedLayerId, 1)
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move layer up")
                 }
                 FlatButton {
-                    text: "▼"
+                    iconName: "chevron-down"
                     enabled: root.editor.selectedRow >= 0 && root.editor.selectedRow < root.editor.count - 1
                     onClicked: root.editor.moveLayer(root.editor.selectedLayerId, -1)
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move layer down")
                 }
                 FlatButton {
-                    text: "✕"
+                    iconName: "x"
                     enabled: root.editor.selectedRow >= 0
                     onClicked: root.editor.removeLayer(root.editor.selectedLayerId)
                     ToolTip.visible: hovered

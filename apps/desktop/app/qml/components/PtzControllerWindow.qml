@@ -355,15 +355,19 @@ Window {
 
                     Repeater {
                         model: [
-                            { glyph: "↖", pan: -1, tilt: 1 }, { glyph: "↑", pan: 0, tilt: 1 }, { glyph: "↗", pan: 1, tilt: 1 },
-                            { glyph: "←", pan: -1, tilt: 0 }, { glyph: "", pan: 0, tilt: 0 }, { glyph: "→", pan: 1, tilt: 0 },
-                            { glyph: "↙", pan: -1, tilt: -1 }, { glyph: "↓", pan: 0, tilt: -1 }, { glyph: "↘", pan: 1, tilt: -1 }
+                            { glyph: "arrow-up-left", pan: -1, tilt: 1 }, { glyph: "arrow-up", pan: 0, tilt: 1 },
+                            { glyph: "arrow-up-right", pan: 1, tilt: 1 },
+                            { glyph: "arrow-left", pan: -1, tilt: 0 }, { glyph: "", pan: 0, tilt: 0 },
+                            { glyph: "arrow-right", pan: 1, tilt: 0 },
+                            { glyph: "arrow-down-left", pan: -1, tilt: -1 }, { glyph: "arrow-down", pan: 0, tilt: -1 },
+                            { glyph: "arrow-down-right", pan: 1, tilt: -1 }
                         ]
                         delegate: HoldButton {
                             required property var modelData
                             implicitWidth: 52
                             implicitHeight: 48
-                            text: modelData.glyph.length > 0 ? modelData.glyph : "⌂"
+                            iconName: modelData.glyph.length > 0 ? modelData.glyph : "house"
+                            iconSize: 20
                             onHoldStarted: if (modelData.glyph.length > 0) root.ptz.move(modelData.pan, modelData.tilt)
                             onHoldEnded: if (modelData.glyph.length > 0) root.ptz.stop()
                             onClicked: {
@@ -400,7 +404,8 @@ Window {
                     enabled: root.ptz.canZoom
                     HoldButton {
                         implicitWidth: 52
-                        text: "−"
+                        iconName: "minus"
+                        iconSize: 18
                         onHoldStarted: root.ptz.zoom(-1)
                         onHoldEnded: root.ptz.stop()
                         ToolTip.visible: hovered
@@ -408,7 +413,8 @@ Window {
                     }
                     HoldButton {
                         implicitWidth: 52
-                        text: "+"
+                        iconName: "plus"
+                        iconSize: 18
                         onHoldStarted: root.ptz.zoom(1)
                         onHoldEnded: root.ptz.stop()
                         ToolTip.visible: hovered

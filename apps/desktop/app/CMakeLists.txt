@@ -4,6 +4,8 @@ qt_add_executable(fusion_live_studio
     endurance_driver.cpp
     health_logger.h
     health_logger.cpp
+    icon_provider.h
+    icon_provider.cpp
     viewmodels/project_view_model.h
     viewmodels/project_view_model.cpp
     viewmodels/input_list_model.h
@@ -82,6 +84,16 @@ qt_add_resources(fusion_live_studio "app_icon"
     BASE resources/icon
     FILES resources/icon/fusion_live_studio_256.png)
 
+# Icons of the interface: Lucide (ISC; the license is next to them), drawn in the wanted
+# colour by IconProvider.
+file(GLOB fusion_lucide_icons RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons"
+     CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/lucide/*.svg")
+list(TRANSFORM fusion_lucide_icons PREPEND "resources/icons/")
+qt_add_resources(fusion_live_studio "lucide_icons"
+    PREFIX "/icons"
+    BASE resources/icons
+    FILES ${fusion_lucide_icons})
+
 set(FUSION_QML_FILES
     qml/Main.qml
     qml/Theme.qml
@@ -116,6 +128,9 @@ set(FUSION_QML_FILES
     qml/components/FlatCombo.qml
     qml/components/FlatTextField.qml
     qml/components/IconButton.qml
+    qml/components/Icon.qml
+    qml/components/ButtonContent.qml
+    qml/components/CheckMenuItem.qml
     qml/components/FlatDialog.qml
     qml/components/OutputSettingsDialog.qml
     qml/components/ReplayPanel.qml
@@ -191,7 +206,8 @@ target_link_libraries(fusion_live_studio PRIVATE
     Qt6::Quick
     Qt6::QuickControls2
     Qt6::Multimedia
-    Qt6::Network)
+    Qt6::Network
+    Qt6::Svg)
 
 if(FUSION_HAS_KEYCHAIN)
     target_link_libraries(fusion_live_studio PRIVATE fusion_keychain)

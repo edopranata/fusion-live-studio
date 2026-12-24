@@ -23,13 +23,12 @@ CheckBox {
         border.color: control.checked ? Theme.accent : Theme.textDisabled
         border.width: 1
 
-        Text {
+        Icon {
             anchors.centerIn: parent
             visible: control.checked
-            text: "✓"
+            name: "check"
+            size: 11
             color: "#ffffff"
-            font.pixelSize: 10
-            font.bold: true
         }
     }
     contentItem: Text {

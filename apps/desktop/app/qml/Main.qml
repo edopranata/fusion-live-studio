@@ -476,15 +476,24 @@ ApplicationWindow {
                 Rectangle {
                     readonly property var vm: window.outputViewModel
                     visible: vm.framesDropping
-                    implicitWidth: dropText.implicitWidth + 2 * Theme.spacing
+                    implicitWidth: dropText.implicitWidth + 16 + 2 * Theme.spacing
                     implicitHeight: 24
                     radius: Theme.radius
                     color: Qt.darker(Theme.warning, 3)
                     border.color: Theme.warning
+                    Icon {
+                        anchors.right: dropText.left
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "triangle-alert"
+                        size: 12
+                        color: Theme.warning
+                    }
                     Text {
                         id: dropText
                         anchors.centerIn: parent
-                        text: qsTr("⚠ FRAMES LOST")
+                        anchors.horizontalCenterOffset: 8
+                        text: qsTr("FRAMES LOST")
                         color: Theme.warning
                         font.pixelSize: Theme.fontSmall
                         font.bold: true

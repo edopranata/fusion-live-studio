@@ -74,11 +74,18 @@ Panel {
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
                     verticalAlignment: Text.AlignVCenter
-                    text: "⚠ " + qsTr("NO LIVE PICTURE") + " — " + root.problemText.split("\n").join(" · ")
+                    leftPadding: 18
+                    text: qsTr("NO LIVE PICTURE") + " — " + root.problemText.split("\n").join(" · ")
                     color: "white"
                     font.pixelSize: Theme.fontSmall
                     font.bold: true
                     elide: Text.ElideRight
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "triangle-alert"
+                        size: 12
+                        color: "white"
+                    }
                 }
                 // Blinks slowly while it lasts, to be noticed during a show.
                 SequentialAnimation on opacity {

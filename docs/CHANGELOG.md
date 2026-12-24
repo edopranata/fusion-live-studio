@@ -81,6 +81,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   sound device is listed.
 
 ### Changed
+- Icons of the interface (play, pause, loop, sound, reload, settings, page and PTZ arrows,
+  close, warnings, check marks, …) are now Lucide icons drawn as SVG, sharp at every
+  interface size and the same on every system, instead of text symbols that each system's
+  fonts drew differently. Freeze shows a snowflake; muted sound a crossed-out speaker.
 - USB cameras that offer MJPEG (most webcams on Windows and Linux) are now opened in that
   mode and decoded by the application. Uncompressed 1080p takes 1–2 Gbit/s of USB; two
   such cameras on one USB controller starved one another (a Cam Link stopped sending

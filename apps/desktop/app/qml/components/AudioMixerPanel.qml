@@ -277,9 +277,15 @@ Panel {
                 ToolTip.visible: hovered || pressed
                 ToolTip.text: qsTr("Master output volume %1 % (the stream is not changed)").arg(Math.round(value * 100))
             }
+            Icon {
+                visible: root.mixer.outputsShareDevice
+                name: "triangle-alert"
+                size: 12
+                color: Theme.warning
+            }
             Text {
                 visible: root.mixer.outputsShareDevice
-                text: "⚠ " + qsTr("same device as the monitor")
+                text: qsTr("same device as the monitor")
                 color: Theme.warning
                 font.pixelSize: Theme.fontSmall
                 ToolTip.visible: shareHover.hovered

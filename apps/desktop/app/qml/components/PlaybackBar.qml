@@ -26,6 +26,7 @@ Rectangle {
         id: button
         property color onColor: Theme.accent
         property bool lit: false
+        property string iconName
         implicitWidth: Math.max(30, contentItem.implicitWidth + 12)
         implicitHeight: 24
         padding: 0
@@ -36,12 +37,11 @@ Rectangle {
             color: button.lit ? button.onColor : (button.hovered ? Theme.surfaceHover : Theme.surface)
             border.color: Theme.border
         }
-        contentItem: Text {
+        contentItem: ButtonContent {
+            iconName: button.iconName
             text: button.text
             font: button.font
             color: button.lit ? "black" : Theme.textPrimary
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
         }
         ToolTip.visible: hovered
         ToolTip.delay: 600
@@ -55,13 +55,13 @@ Rectangle {
         spacing: 6
 
         TransportButton {
-            text: "|◀"
+            iconName: "skip-back"
             onClicked: root.control.restart()
             ToolTip.text: root.control.playing ? qsTr("Play again from the beginning")
                                                : qsTr("Back to the beginning, stopped")
         }
         TransportButton {
-            text: root.control.playing ? "❚❚" : "▶"
+            iconName: root.control.playing ? "pause" : "play"
             lit: root.control.playing
             onColor: Theme.previewTally
             onClicked: root.control.togglePlay()
@@ -119,7 +119,7 @@ Rectangle {
         // Credits: speed, in pixels a second on a 1080-line picture.
         TransportButton {
             visible: root.control.credits
-            text: "−"
+            iconName: "minus"
             enabled: root.control.speed > 20
             autoRepeat: true
             onClicked: root.control.changeSpeed(-1)
@@ -137,7 +137,7 @@ Rectangle {
         }
         TransportButton {
             visible: root.control.credits
-            text: "+"
+            iconName: "plus"
             enabled: root.control.speed < 1500
             autoRepeat: true
             onClicked: root.control.changeSpeed(1)

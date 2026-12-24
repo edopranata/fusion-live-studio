@@ -95,7 +95,7 @@ Rectangle {
             BarButton {
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: root.camera.canZoom ?? false
-                text: "−"
+                iconName: "minus"
                 onHoldStarted: root.startZoom(-1)
                 onHoldEnded: root.stopMoving()
                 ToolTip.text: qsTr("Zoom out (hold)")
@@ -103,7 +103,7 @@ Rectangle {
             BarButton {
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: root.camera.canZoom ?? false
-                text: "+"
+                iconName: "plus"
                 onHoldStarted: root.startZoom(1)
                 onHoldEnded: root.stopMoving()
                 ToolTip.text: qsTr("Zoom in (hold)")
@@ -151,7 +151,7 @@ Rectangle {
 
             FlatButton {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "⋯"
+                iconName: "ellipsis"
                 onClicked: root.controllerRequested()
                 ToolTip.visible: hovered
                 ToolTip.delay: 600

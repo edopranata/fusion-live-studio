@@ -166,7 +166,7 @@ Panel {
             IconButton {
                 implicitHeight: 22
                 implicitWidth: 24
-                text: "+"
+                iconName: "plus"
                 onClicked: groupDialog.ask("", "")
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
@@ -393,8 +393,8 @@ Panel {
             }
             IconButton {
                 Layout.preferredHeight: 20
-                text: "▲"
-                font.pixelSize: 8
+                iconName: "chevron-up"
+                iconSize: 12
                 onClicked: mini.restoreRequested()
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
@@ -524,15 +524,17 @@ Panel {
             property string current: ""
             onAboutToShow: current = root.inputModel.cameraSound(root.menuInputId)
 
-            MenuItem {
-                text: (soundMenu.current === "" ? "✓ " : "    ") + qsTr("No sound")
+            CheckMenuItem {
+                marked: soundMenu.current === ""
+                text: qsTr("No sound")
                 onTriggered: root.inputModel.setCameraSound(root.menuInputId, "", "")
             }
             Instantiator {
                 model: root.inputModel.audioDevices
-                delegate: MenuItem {
+                delegate: CheckMenuItem {
                     required property var modelData
-                    text: (soundMenu.current === modelData.id ? "✓ " : "    ") + modelData.name
+                    marked: soundMenu.current === modelData.id
+                    text: modelData.name
                     onTriggered: root.inputModel.setCameraSound(root.menuInputId, modelData.id, modelData.name)
                 }
                 onObjectAdded: (index, object) => soundMenu.insertItem(index + 1, object)
@@ -562,9 +564,10 @@ Panel {
                     { value: "bottom-left", text: qsTr("Bottom left") },
                     { value: "bottom-right", text: qsTr("Bottom right") }
                 ]
-                delegate: MenuItem {
+                delegate: CheckMenuItem {
                     required property var modelData
-                    text: (positionMenu.current === modelData.value ? "✓ " : "    ") + modelData.text
+                    marked: positionMenu.current === modelData.value
+                    text: modelData.text
                     onTriggered: root.inputModel.setLayerPosition(root.menuInputId, modelData.value)
                 }
                 onObjectAdded: (index, object) => positionMenu.insertItem(index, object)
@@ -654,10 +657,11 @@ Panel {
             title: qsTr("Groups")
             Instantiator {
                 model: root.inputModel.groups
-                delegate: MenuItem {
+                delegate: CheckMenuItem {
                     required property var modelData
                     readonly property bool member: root.menuInputGroups.indexOf(modelData.id) >= 0
-                    text: (member ? "✓ " : "    ") + modelData.name
+                    marked: member
+                    text: modelData.name
                     onTriggered: root.inputModel.setInGroup(modelData.id, root.menuInputId, !member)
                 }
                 onObjectAdded: (index, object) => groupsMenu.insertItem(index, object)
@@ -781,10 +785,11 @@ Panel {
         id: tileGroupMenu
         Instantiator {
             model: root.inputModel.groups
-            delegate: MenuItem {
+            delegate: CheckMenuItem {
                 required property var modelData
                 readonly property bool member: root.menuInputGroups.indexOf(modelData.id) >= 0
-                text: (member ? "✓ " : "    ") + modelData.name
+                marked: member
+                text: modelData.name
                 onTriggered: root.inputModel.setInGroup(modelData.id, root.menuInputId, !member)
             }
             onObjectAdded: (index, object) => tileGroupMenu.insertItem(index, object)

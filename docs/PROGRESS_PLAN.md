@@ -853,6 +853,13 @@ merged after release 0.2.0.
   440-pixel-high controller window; the window grows to fit it and the form scrolls on low
   screens. Checked by the user.
 - Not covered by this test: the picture on a real display, cameras, NDI, sound devices.
+- Lucide icons (user request 2026-12-24): `ui::IconProvider` (`image://icon/<name>/<colour>`)
+  draws the SVGs of `app/resources/icons/lucide` with Qt Svg in the wanted colour; `Icon.qml`,
+  `ButtonContent.qml` (icon or text of `IconButton`, `FlatButton` and the bars' buttons) and
+  `CheckMenuItem.qml` (check mark of a choice in a menu) use it. Text symbols inside
+  sentences and labels ("PiP ↖", "AUTO ▾", "↑ Mbit/s") stay text. Checked by offscreen
+  screenshots of a demo project (test pattern, clip, group) at scale 1 and 2, and of menu
+  items rendered in the window.
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 
