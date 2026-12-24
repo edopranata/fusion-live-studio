@@ -2,6 +2,8 @@
 
 #include "audio/audio_engine.h"
 #include "core/serial_executor.h"
+
+#include <QTimer>
 #include "gstreamer/sample_hub.h"
 
 #include <QPointer>
@@ -67,6 +69,8 @@ public:
 
     // True while the monitor branch is part of the pipeline.
     [[nodiscard]] bool monitorActive() const;
+    // Tests: the monitor's sink element (a new reference), or null; to make it fail.
+    [[nodiscard]] GstElement* monitorSinkForTests() const;
 
     // Implementation details shared with the GStreamer callbacks (C functions).
     struct Shared;
@@ -81,6 +85,10 @@ public:
 private:
     void rebuild();
     void teardown(bool blocking);
+    // The monitor device failed: the mix goes on without it, and it is tried again later
+    // (Windows ends a sink when the default output changes, e.g. a USB device plugged in).
+    void monitorFailed(const QString& message);
+    void retryMonitor();
     [[nodiscard]] GstElement* makeMonitorSink() const;
 
     SampleHub& m_audioHub;
@@ -91,7 +99,9 @@ private:
     int m_sampleRate = 0;
     audio::MixState m_state;
     audio::MonitorSettings m_monitor;
-    bool m_monitorFailed = false; // monitor device failed: run without it until it changes
+    bool m_monitorFailed = false; // monitor device failed: run without it until tried again
+    int m_monitorRetries = 0;     // tries since it last worked
+    QTimer m_monitorRetry;
     GstElement* m_pipeline = nullptr;
 
     // Read by the SampleHub consumer on input streaming threads.
