@@ -10,6 +10,10 @@ Panel {
     property real aspectRatio: 16 / 9
     property string statusText: qsTr("No source")
     property bool hasSource: false
+    // An input seen here lost its device or failed (lines of "<name>: <why>"): a warning
+    // over the picture, so a frozen last picture is not taken for a live one. The operator's
+    // monitor only; the output is not changed.
+    property string problemText
     // Crop, stretch and position of the picture (PictureEditorModel.placement), or null.
     property var placement: null
     // Drawn over the picture, sized to it (e.g. scene layer boxes on Preview).
@@ -53,6 +57,36 @@ Panel {
                 text: root.statusText
                 color: Theme.textDisabled
                 font.pixelSize: Theme.fontNormal
+            }
+
+            Rectangle {
+                id: problemBanner
+                visible: root.problemText.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 2
+                height: problemLabel.implicitHeight + 10
+                color: "#d0b00020"
+                Text {
+                    id: problemLabel
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    verticalAlignment: Text.AlignVCenter
+                    text: "⚠ " + qsTr("NO LIVE PICTURE") + " — " + root.problemText.split("\n").join(" · ")
+                    color: "white"
+                    font.pixelSize: Theme.fontSmall
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+                // Blinks slowly while it lasts, to be noticed during a show.
+                SequentialAnimation on opacity {
+                    running: problemBanner.visible
+                    loops: Animation.Infinite
+                    NumberAnimation { from: 1; to: 0.55; duration: 900; easing.type: Easing.InOutQuad }
+                    NumberAnimation { from: 0.55; to: 1; duration: 900; easing.type: Easing.InOutQuad }
+                }
             }
 
             Rectangle {

@@ -11,6 +11,109 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   pictures as soon as a USB camera was added). MJPEG takes about a tenth of that. A camera
   that does not deliver its MJPEG mode is moved to the uncompressed one; HDMI capture
   devices (uncompressed only) and cameras on macOS are opened as before.
+### Added
+- Getting the NDI runtime is easier; it is still NDI's own download and never part of
+  Fusion Live Studio (proprietary, not compatible with shipping it in a GPL package):
+  - The Windows installer offers, when no NDI 6 runtime is installed, to download NDI's
+    free NDI Runtime installer from ndi.video and run it (unchecked; NDI's installer shows
+    NDI's license). A failed download does not stop the installation.
+  - *Get NDI Runtime* in *Add Input › NDI Source* and in *Output Settings › NDI Output*
+    when the runtime is missing: opens NDI's download in the browser (Windows: NDI 6
+    Runtime; macOS: the runtime package; Linux: the NDI SDK page). Restart afterwards.
+  - Windows: the NDI Runtime is also found in its standard folders (`NDI 6 Runtime\v6`,
+    `NDI 6 Tools\Runtime`). Removing NDI Tools deletes `NDI_RUNTIME_DIR_V6` even when the
+    NDI Runtime stays installed, and NDI then said "not installed".
+- Delay per input (*Picture › Timing › Delay*, 0–500 ms) for cameras, IP cameras, NDI,
+  captured windows and test patterns: the source's pictures and its own sound are held back
+  together, so sources that arrive at different times line up (a USB camera was about
+  230 ms ahead of an IP camera and an HDMI capture of the same camera). It changes while
+  the source runs: the picture holds still for the added time, the source is not opened
+  again. Inputs of the same camera share one delay (set on one, it is set on all), as they
+  share the camera's pictures.
+### Changed
+- A camera used by several inputs is opened once: the first input that opens it shares
+  each picture (and its sound, when the inputs take the same sound) with the other inputs
+  of that camera, which keep their own crop, position and layers. When that input stops,
+  another one takes the camera over. On Windows, where a camera can be opened only once,
+  two inputs of one camera took it from each other every 3 seconds.
+### Added
+- Master output, separate from the monitor (*Audio Mixer › Master out*): the master as
+  streamed (after its fader and limiter; solo does not change it) on an output of this
+  computer, e.g. a sound card or a mixing desk over USB for the venue's sound system, with
+  its own volume. Off until switched on; kept per computer. A warning shows when it and the
+  monitor use the same device. A device that fails is tried again, and it never holds up
+  the stream or the recording. The log notes when it is switched or moved to another
+  device, not each step of its volume.
+- "Default output" of the monitor and the master output follows the system's choice while
+  the application runs (a sound card chosen in the system's sound settings), on macOS and
+  Windows.
+
+### Fixed
+- A chosen monitor device (and master output device) played on the default output after a
+  start, until it was chosen again: the device list comes after the outputs were opened.
+  They now move to the chosen device as soon as it is listed.
+- Window capture input on Windows (*Add Input › Window of Another App…*): a window of another
+  application, also while other windows cover it, with Windows Graphics Capture; optionally
+  with the application's sound (WASAPI process loopback). The window must not be minimized.
+  The new Microsoft Teams app gives other applications silence only; the form says so and
+  how to take its sound from its output device as an audio input instead.
+- Window input option *Show the mouse pointer when it is over the window* (macOS and Windows;
+  off by default, setting `window_cursor`). A pointer that is part of the window's own picture,
+  such as the presenter's pointer in a screen shared in a meeting, stays visible.
+
+### Fixed
+- The status of a window input whose window is not open no longer names the window: it is
+  logged, and meeting titles hold names and e-mail addresses (macOS and Windows).
+- PDF and PowerPoint inputs change their page like Preview goes to Program: with the
+  project's transition set to Fade, the new page fades in over the old one for the
+  transition's duration (also on a Program layer or in a scene); with Cut it replaces the
+  old page at once, as before. A page chosen during a fade fades in from what is shown.
+- Preview and Program show a blinking red "NO LIVE PICTURE" bar with the input's name and
+  reason when an input seen there (the input itself, an input of its scene, or a Program
+  layer) lost its device or failed. Until now the monitors kept its last picture, which
+  looked live; only the input's tile said "Disconnected". The bar is on the operator's
+  monitors only, never in the stream, recording or fullscreen output.
+### Fixed
+- Windows: a USB microphone or camera sound plugged in again did not come back until the
+  application was restarted (neither in *Add Input* nor as a running input): GStreamer's
+  WASAPI device provider did not report it, and *Refresh* still showed its old list. Audio
+  devices on Windows are now asked for every 5 s, as on macOS, and listed as found then; an
+  audio input whose device returns starts again.
+- Windows: choosing a camera in *Add Input* now also chooses its microphone when Windows
+  names it after the camera, e.g. "Digital Audio Interface (Cam Link 4K)" or "OBSBOT
+  Tiny2 Microphone (OBSBOT Tiny2 Audio)"; until now only macOS names were recognised.
+- The monitor (speakers or headphones) stayed silent until a restart after its device
+  failed: on Windows the default output changes when a USB device is plugged in or out,
+  which ends the monitor's sound. The mix goes on without the monitor as before, and the
+  monitor is now tried again after 1, 3, 10 and 30 s, then every minute, and at once when
+  an output device comes or goes.
+- macOS: the MacBook's microphone (and other mono devices, e.g. a USB camera's sound) was
+  heard on the right side only. macOS also offers a mono microphone as stereo and then fills
+  one side; audio inputs and camera sound now ask a device for the channel count it lists
+  first, its own, and a mono sound is heard on both sides.
+- A stopped output (stream, recording, replay buffer) now frees its GStreamer pipeline. The
+  pipeline and the output's shared state held each other, so every stop left the whole
+  pipeline in memory, with its connection; on Windows the SRT socket left open crashed the
+  application on exit (0xc0000409). The SRT test runs on Windows again.
+- Windows development setup (`scripts/ci/windows_install_deps.ps1`) runs on a PC, not only
+  on CI: no longer stops when `RUNNER_TEMP` is not set, finds Ninja in Visual Studio, uses
+  winget when Chocolatey is not installed, and leaves no `aqtinstall.log` in the repository.
+- A project made with a newer version no longer fails to open as "damaged": a text input of
+  a kind this version does not know (e.g. Credits in an older version) is opened and saved
+  as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
+  An input type this version does not know now asks to update the application instead of
+  calling the file damaged.
+- Recordings, streams and the replay buffer: after the audio engine starts again (another
+  output device or the monitor switched on or off), the sound is back in step with the
+  picture after half a second instead of two seconds (it was up to about 60 ms late until
+  then). The log no longer reports such a restart as "audio timing moved by" many seconds:
+  that was the time since the engine's last start, not a move of the sound; it now says
+  "audio source started again". Dragging the monitor volume no longer writes a "Monitor
+  on" line for each step.
+- A camera opened before its microphone was listed (at the start of the application on a
+  Mac the cameras are listed a moment before the audio inputs) stayed without sound until
+  it was started again by hand. The camera is now opened again, once, as soon as its
+  sound device is listed.
 
 ## [0.2.0] - 2026-12-16
 

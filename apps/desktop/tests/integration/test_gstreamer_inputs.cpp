@@ -196,6 +196,72 @@ TEST_F(GstInputsTest, TestPatternProducesFramesAtProjectFormat)
     m_factory.waitIdle();
 }
 
+// A live source with a picture delay shows each picture that much later, at its own rate.
+TEST_F(GstInputsTest, PictureDelayHoldsThePicturesBack)
+{
+    const auto pattern = [](int delayMs) {
+        return application::makeInputDefinition(
+            InputType::TestPattern, QStringLiteral("Bars"),
+            QJsonObject{{QLatin1String(keys::kPattern), QStringLiteral("ball")},
+                        {QLatin1String(keys::kPictureDelay), delayMs}});
+    };
+    auto direct = create(pattern(0));
+    auto delayed = create(pattern(400));
+    QElapsedTimer clock;
+    clock.start();
+    direct->start();
+    delayed->start();
+    qint64 firstDirect = -1;
+    qint64 firstDelayed = -1;
+    ASSERT_TRUE(QTest::qWaitFor([&]() {
+        if (firstDirect < 0 && direct->frameCount() > 0) {
+            firstDirect = clock.elapsed();
+        }
+        if (firstDelayed < 0 && delayed->frameCount() > 0) {
+            firstDelayed = clock.elapsed();
+        }
+        return firstDirect >= 0 && firstDelayed >= 0;
+    }, kTimeoutMs));
+    EXPECT_GE(firstDelayed - firstDirect, 300) << "about 400 ms later";
+    EXPECT_LT(firstDelayed - firstDirect, 1000);
+
+    const quint64 directBefore = direct->frameCount();
+    const quint64 delayedBefore = delayed->frameCount();
+    QTest::qWait(1000);
+    const auto gained = [](quint64 now, quint64 before) { return static_cast<long long>(now - before); };
+    EXPECT_NEAR(gained(delayed->frameCount(), delayedBefore), gained(direct->frameCount(), directBefore), 6)
+        << "the same rate";
+    direct->stop();
+    delayed->stop();
+    m_factory.waitIdle();
+}
+
+TEST_F(GstInputsTest, PictureDelayChangesWhileRunning)
+{
+    auto definition = application::makeInputDefinition(
+        InputType::TestPattern, QStringLiteral("Bars"),
+        QJsonObject{{QLatin1String(keys::kPattern), QStringLiteral("ball")}, {QLatin1String(keys::kPictureDelay), 0}});
+    auto source = create(definition);
+    source->start();
+    ASSERT_TRUE(waitForFrames(*source, 5)) << source->statusMessage().toStdString();
+
+    // 400 ms more: the source is not opened again; its picture holds still for that time.
+    definition.settings.insert(QLatin1String(keys::kPictureDelay), 400);
+    ASSERT_TRUE(source->updateDefinition(definition)) << "applied while running";
+    QTest::qWait(50); // a picture already on its way
+    const quint64 held = source->frameCount();
+    QTest::qWait(250);
+    EXPECT_LE(source->frameCount() - held, 1U) << "the pictures wait in the delay";
+    EXPECT_TRUE(waitForFrames(*source, held + 10)) << "and come again, later";
+    EXPECT_EQ(source->status(), inputs::InputStatus::Running);
+
+    definition.settings.insert(QLatin1String(keys::kPictureDelay), 0);
+    ASSERT_TRUE(source->updateDefinition(definition));
+    EXPECT_TRUE(waitForFrames(*source, source->frameCount() + 10));
+    source->stop();
+    m_factory.waitIdle();
+}
+
 TEST_F(GstInputsTest, FrozenInputKeepsItsPictureGoingAndHoldsItsSound)
 {
     // Frozen on air: Program holds the picture (GstProgramOutput); the input itself goes
@@ -560,6 +626,27 @@ TEST(CameraSound, FindsTheAudioInputOfACamera)
         {QStringLiteral("6C707041-05AC-0010-0007-000000000001"), QStringLiteral("MacBook Pro Camera")}, audio));
     // Another USB device at another place: video only.
     EXPECT_FALSE(media::audioOfCamera({QStringLiteral("0x1110000123445678"), QStringLiteral("Webcam")}, audio));
+}
+
+// Windows: a device's microphone is named "<kind> (<device>)" (names from a user's log).
+TEST(CameraSound, WindowsMicrophoneIsFoundByTheNameInParentheses)
+{
+    const QList<media::MediaDevice> audio = {
+        {QStringLiteral("Default Audio Capture Device"), QStringLiteral("Default Audio Capture Device")},
+        {QStringLiteral("Speakers (Realtek(R) Audio)"), QStringLiteral("Speakers (Realtek(R) Audio)")},
+        {QStringLiteral("Capture Input terminal (HD Audio)"), QStringLiteral("Capture Input terminal (HD Audio)")},
+        {QStringLiteral("OBSBOT Tiny2 Microphone (OBSBOT Tiny2 Audio)"), QStringLiteral("OBSBOT Tiny2 Microphone (OBSBOT Tiny2 Audio)")},
+        {QStringLiteral("Digital Audio Interface (Cam Link 4K)"), QStringLiteral("Digital Audio Interface (Cam Link 4K)")},
+        {QStringLiteral("Microphone Array (Realtek(R) Audio)"), QStringLiteral("Microphone Array (Realtek(R) Audio)")},
+    };
+    const auto of = [&](const char* camera) {
+        const auto found = media::audioOfCamera({QLatin1String(camera), QLatin1String(camera)}, audio);
+        return found ? found->displayName : QString();
+    };
+    EXPECT_EQ(of("Cam Link 4K"), QStringLiteral("Digital Audio Interface (Cam Link 4K)"));
+    EXPECT_EQ(of("OBSBOT Tiny 2 StreamCamera"), QStringLiteral("OBSBOT Tiny2 Microphone (OBSBOT Tiny2 Audio)"));
+    EXPECT_EQ(of("USB2.0 HD UVC WebCam"), QString()) << "the laptop's microphone is no part of its webcam";
+    EXPECT_EQ(of("UHD Camera"), QString()) << "\"HD Audio\" is too short to say";
 }
 
 // Reads whether another application has a camera open; the camera is not opened. Cameras

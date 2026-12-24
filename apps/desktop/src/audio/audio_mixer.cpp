@@ -45,14 +45,37 @@ void AudioMixer::setMonitor(const MonitorSettings& monitor)
     if (monitor == m_monitor) {
         return;
     }
+    // Logged when it is switched, moved to another device or bus, not for each step of its volume
+    // slider (dozens a second while it is dragged).
+    if (monitor.enabled != m_monitor.enabled || monitor.deviceId != m_monitor.deviceId
+        || monitor.source != m_monitor.source) {
+        qCInfo(lcAudio) << "Monitor" << (monitor.enabled ? "on" : "off")
+                        << (monitor.deviceId.isEmpty() ? QStringLiteral("(default output)") : monitor.deviceId);
+    }
     m_monitor = monitor;
-    qCInfo(lcAudio) << "Monitor" << (monitor.enabled ? "on" : "off")
-                    << (monitor.deviceId.isEmpty() ? QStringLiteral("(default output)") : monitor.deviceId);
     if (!m_shutDown) {
         m_engine.setMonitor(m_monitor);
     }
     publish(); // the monitored bus is part of the mix state
     emit monitorChanged();
+}
+
+void AudioMixer::setMasterOutput(const OutputSettings& output)
+{
+    if (output == m_masterOutput) {
+        return;
+    }
+    // Logged when it is switched or moved to another device, not for each step of its volume
+    // slider (dozens a second while it is dragged).
+    if (output.enabled != m_masterOutput.enabled || output.deviceId != m_masterOutput.deviceId) {
+        qCInfo(lcAudio) << "Master output" << (output.enabled ? "on" : "off")
+                        << (output.deviceId.isEmpty() ? QStringLiteral("(default output)") : output.deviceId);
+    }
+    m_masterOutput = output;
+    if (!m_shutDown) {
+        m_engine.setMasterOutput(m_masterOutput);
+    }
+    emit masterOutputChanged();
 }
 
 void AudioMixer::shutdown()
@@ -77,6 +100,7 @@ void AudioMixer::onProjectChanged()
     if (project->settings.audioSampleRate != m_sampleRate) {
         m_sampleRate = project->settings.audioSampleRate;
         m_engine.setMonitor(m_monitor);
+        m_engine.setMasterOutput(m_masterOutput);
         m_engine.start(m_sampleRate);
     }
     publish();
@@ -101,7 +125,8 @@ void AudioMixer::publish()
             channel.followsVideo = input.audio.followsVideo;
             channel.solo = m_solo.contains(input.id);
             channel.routes = input.audio.routes;
-            channel.delayMs = input.audio.delayMs;
+            // Its own sound waits as long as its picture (e.g. a camera's microphone).
+            channel.delayMs = input.audio.delayMs + application::pictureDelayMs(input);
             channel.processing = input.audio;
             next.channels.push_back(std::move(channel));
         }

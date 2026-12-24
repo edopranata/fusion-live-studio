@@ -635,10 +635,23 @@ The input's pipeline does not know its placement; changing it restarts nothing.
 
 `GstInputSource` knows the interfaces `media::WindowCaptureSystem` and `WindowCapturer`
 (`window_capture.h`); `capture::ScreenCaptureKit` (`integrations/capture`, Objective-C++)
-implements them on macOS, wired in `main.cpp`:
+implements them on macOS, `capture::WindowsCapture` on Windows, wired in `main.cpp`:
 
     window → ScreenCaptureKit (NV12 up to the project size, 30 fps at most; F32 48 kHz sound) → capture
     thread → two appsrc → appsinks → video hub, audio hub
+
+On Windows the capturer runs two GStreamer pipelines of its own and hands their samples to
+the same handlers:
+
+    d3d11screencapturesrc (Windows Graphics Capture, the window's client area) → d3d11convert
+    (NV12 BT.709, fitted into the project size with borders) → d3d11download → appsink
+    wasapi2src (process loopback of the window's program and its children) → F32 48 kHz → appsink
+
+- A window is stored as the program's file name (`ms-teams.exe`) and title; the list leaves
+  out tool windows, cloaked windows (other virtual desktops) and Fusion's own windows.
+- The capturer checks the window every second: closed → `failed` (the input waits for it),
+  resized → new caps on the size filter. State changes run on its own `SerialExecutor`.
+- Without sound (older Windows, an error) the picture goes on. Windows asks no permission.
 
 - Pictures come only when the window changes, so the last one is repeated twice a second.
 - The two appsinks are not `async`: with preroll the picture would wait for the first sound.

@@ -174,6 +174,26 @@ TEST_F(AppSettingsTest, MonitoringIsOnByDefaultAndVolumeIsClamped)
     EXPECT_DOUBLE_EQ(settings.data().monitorVolume, 0.0);
 }
 
+// The master on an output of this computer (the venue's sound system): off until switched
+// on, kept per computer like the monitor.
+TEST_F(AppSettingsTest, MasterOutputIsOffByDefaultAndKept)
+{
+    {
+        AppSettings settings(settingsPath());
+        EXPECT_FALSE(settings.data().masterOutEnabled);
+        EXPECT_TRUE(settings.data().masterOutDeviceId.isEmpty()) << "system default output";
+        settings.setMasterOutput(true, QStringLiteral("scarlett-2i2"), 7.0);
+        EXPECT_DOUBLE_EQ(settings.data().masterOutVolume, 1.0);
+        settings.setMasterOutput(true, QStringLiteral("scarlett-2i2"), 0.6);
+        ASSERT_TRUE(settings.save());
+    }
+    AppSettings reloaded(settingsPath());
+    ASSERT_TRUE(reloaded.load());
+    EXPECT_TRUE(reloaded.data().masterOutEnabled);
+    EXPECT_EQ(reloaded.data().masterOutDeviceId, QStringLiteral("scarlett-2i2"));
+    EXPECT_DOUBLE_EQ(reloaded.data().masterOutVolume, 0.6);
+}
+
 TEST_F(AppSettingsTest, RecentProjectsAreMostRecentFirstAndUnique)
 {
     AppSettings settings(settingsPath());

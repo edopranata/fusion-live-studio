@@ -77,6 +77,27 @@ TEST_F(NdiTest, ProviderIsKeptOutOfGenericDeviceMonitors)
     gst_object_unref(monitor);
 }
 
+TEST_F(NdiTest, TheRuntimeDownloadIsOfferedOnlyWhenTheRuntimeIsMissing)
+{
+    // A link to NDI's own download over HTTPS; the runtime itself is never shipped.
+    EXPECT_TRUE(media::ndiRuntimeDownloadUrl().startsWith(QStringLiteral("https://")));
+
+    if (ndiAvailable()) {
+        EXPECT_FALSE(media::ndiRuntimeMissing());
+        EXPECT_FALSE(media::ndiRuntimePath().isEmpty());
+        return;
+    }
+    GstElementFactory* plugin = gst_element_factory_find("ndisrc");
+    if (!plugin) {
+        // Without the GStreamer plugin a runtime would not help: nothing to download.
+        EXPECT_FALSE(media::ndiRuntimeMissing());
+        return;
+    }
+    gst_object_unref(plugin);
+    EXPECT_TRUE(media::ndiRuntimeMissing());
+    EXPECT_TRUE(media::ndiAvailability().error().recoverySuggestion.contains(QStringLiteral("Get NDI Runtime")));
+}
+
 TEST_F(NdiTest, WithoutTheRuntimeInputsOutputsAndDiscoveryExplainWhatToInstall)
 {
     if (ndiAvailable()) {

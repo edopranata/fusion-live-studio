@@ -2,6 +2,8 @@
 
 #include "audio/audio_engine.h"
 #include "core/serial_executor.h"
+
+#include <QTimer>
 #include "gstreamer/sample_hub.h"
 
 #include <QPointer>
@@ -61,12 +63,19 @@ public:
     void stopBlocking() override;
     void setState(const audio::MixState& state) override;
     void setMonitor(const audio::MonitorSettings& monitor) override;
+    void setMasterOutput(const audio::OutputSettings& output) override;
     [[nodiscard]] audio::AudioLevels levels() const override;
     [[nodiscard]] audio::Loudness masterLoudness() const override;
     void resetLoudness() override;
 
     // True while the monitor branch is part of the pipeline.
     [[nodiscard]] bool monitorActive() const;
+    // True while the master output branch is part of the pipeline.
+    [[nodiscard]] bool masterOutputActive() const;
+    // Tests: the master output's sink element (a new reference), or null.
+    [[nodiscard]] GstElement* masterOutputSinkForTests() const;
+    // Tests: the monitor's sink element (a new reference), or null; to make it fail.
+    [[nodiscard]] GstElement* monitorSinkForTests() const;
 
     // Implementation details shared with the GStreamer callbacks (C functions).
     struct Shared;
@@ -81,7 +90,16 @@ public:
 private:
     void rebuild();
     void teardown(bool blocking);
+    // The monitor device failed: the mix goes on without it, and it is tried again later
+    // (Windows ends a sink when the default output changes, e.g. a USB device plugged in).
+    void monitorFailed(const QString& message);
+    void retryMonitor();
     [[nodiscard]] GstElement* makeMonitorSink() const;
+    // An output element for a device (empty: the default output), named name.
+    [[nodiscard]] GstElement* makeOutputSink(const QString& deviceId, const char* name, const char* what) const;
+    void masterOutputFailed(const QString& message);
+    void retryMasterOutput();
+    [[nodiscard]] bool deviceMissing(const QString& deviceId) const;
 
     SampleHub& m_audioHub;
     QPointer<DeviceMonitor> m_outputMonitor;
@@ -91,7 +109,17 @@ private:
     int m_sampleRate = 0;
     audio::MixState m_state;
     audio::MonitorSettings m_monitor;
-    bool m_monitorFailed = false; // monitor device failed: run without it until it changes
+    bool m_monitorFailed = false; // monitor device failed: run without it until tried again
+    int m_monitorRetries = 0;     // tries since it last worked
+    QTimer m_monitorRetry;
+    audio::OutputSettings m_masterOut;
+    bool m_masterOutFailed = false; // its device failed: run without it until tried again
+    int m_masterOutRetries = 0;
+    QTimer m_masterOutRetry;
+    // A chosen output device that was not listed when the outputs were opened (the list
+    // is not ready yet at the start): the default output plays until it is listed.
+    bool m_monitorWaiting = false;
+    bool m_masterOutWaiting = false;
     GstElement* m_pipeline = nullptr;
 
     // Read by the SampleHub consumer on input streaming threads.
