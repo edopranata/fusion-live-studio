@@ -843,6 +843,7 @@ installed; the NDI runtime is not (it is the user's install, not shipped).
 | NDI sources not listed as cameras/microphones | Done | `NdiTest.ProviderIsKeptOutOfGenericDeviceMonitors` |
 | Loopback send/receive | Pending | `NdiTest.LoopbackSendsAndReceivesVideoAndAudio` with NDI Tools installed and `FUSION_TEST_NDI=1` |
 | UI | Done | Offscreen screenshot: NDI button in the header; NDI submenu and Output Settings section load without QML errors (smoke test) |
+| Getting the runtime (asked by the user 2026-12-24): Windows installer task that downloads NDI's runtime installer; *Get NDI Runtime* in Add Input and Output Settings | Implemented; installer task needs a check with the installer | `NdiTest.TheRuntimeDownloadIsOfferedOnlyWhenTheRuntimeIsMissing`; NDI output checked on Windows with NDI Tools 6 (2026-12-24) |
 
 ## Diagnostics after the lag report (2026-12-12): Implemented
 

@@ -26,4 +26,14 @@ void excludeNdiFromDeviceMonitors();
 // Path of the NDI runtime library that was found, for the log (empty if none).
 [[nodiscard]] QString ndiRuntimePath();
 
+// True if NDI cannot be used only because the NDI runtime is not installed (the GStreamer
+// NDI plugin is there). The user can then get the runtime (ndiRuntimeDownloadUrl) and
+// restart the application: the check is done once per run.
+[[nodiscard]] bool ndiRuntimeMissing();
+
+// NDI's own download of its free runtime for this platform (Windows: the NDI 6 Runtime
+// installer; macOS: the runtime package; Linux: the NDI SDK page). The application only
+// links to it: the runtime is proprietary and is never shipped with the application.
+[[nodiscard]] QString ndiRuntimeDownloadUrl();
+
 } // namespace fusion::media

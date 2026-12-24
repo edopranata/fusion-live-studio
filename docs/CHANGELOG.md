@@ -4,6 +4,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Getting the NDI runtime is easier; it is still NDI's own download and never part of
+  Fusion Live Studio (proprietary, not compatible with shipping it in a GPL package):
+  - The Windows installer offers, when no NDI 6 runtime is installed, to download NDI's
+    free NDI Runtime installer from ndi.video and run it (unchecked; NDI's installer shows
+    NDI's license). A failed download does not stop the installation.
+  - *Get NDI Runtime* in *Add Input › NDI Source* and in *Output Settings › NDI Output*
+    when the runtime is missing: opens NDI's download in the browser (Windows: NDI 6
+    Runtime; macOS: the runtime package; Linux: the NDI SDK page). Restart afterwards.
+
 ### Fixed
 - A project made with a newer version no longer fails to open as "damaged": a text input of
   a kind this version does not know (e.g. Credits in an older version) is opened and saved

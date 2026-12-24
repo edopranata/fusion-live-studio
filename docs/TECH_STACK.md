@@ -62,8 +62,11 @@ before it is linked.
 | Microsoft Visual C++ runtime (Windows installer) | Microsoft redistributable license | Purpose: the C++ runtime the MSVC build needs, installed app-local beside the executable (no separate runtime installer, no administrator rights for it). |
 | H.264 / HEVC / AAC | Patent licensing may apply | Review before release; OS-provided encoders can shift this burden. |
 
-Not yet reviewed (needed later): NDI SDK redistribution (only if the runtime is ever
-bundled), WebRTC library, MIDI library, AI model runtimes and model licenses.
+Reviewed (2026-12-24): NDI runtime download. NDI's SDK documentation (Software Distribution)
+allows giving users a link to NDI's own download of its runtime; Fusion Live Studio only
+links to it (installer task and *Get NDI Runtime*) and never ships it, which also keeps the
+GPL package free of proprietary parts. Not yet reviewed (needed later): NDI SDK
+redistribution (only if the runtime is ever bundled), WebRTC library, MIDI library, AI model runtimes and model licenses.
 
 ## Adding a dependency
 

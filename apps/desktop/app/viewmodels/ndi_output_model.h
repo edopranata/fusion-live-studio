@@ -26,6 +26,9 @@ class NdiOutputModel : public QObject {
     Q_PROPERTY(QString name READ name NOTIFY nameChanged)
     // Longest accepted name.
     Q_PROPERTY(int maxNameLength READ maxNameLength CONSTANT)
+    // NDI cannot be used because the NDI runtime is not installed (checked once per run):
+    // offer getRuntime().
+    Q_PROPERTY(bool runtimeMissing READ runtimeMissing CONSTANT)
 
 public:
     NdiOutputModel(streaming::NdiOutput& output, core::AppSettings& settings, QObject* parent = nullptr);
@@ -35,12 +38,15 @@ public:
     [[nodiscard]] QString error() const;
     [[nodiscard]] QString name() const;
     [[nodiscard]] int maxNameLength() const;
+    [[nodiscard]] bool runtimeMissing() const;
 
     // Starts or stops the output.
     Q_INVOKABLE void toggle();
     // Saves the name; a running output restarts under it. Returns false if the name is
     // empty or too long.
     Q_INVOKABLE bool setName(const QString& name);
+    // Opens NDI's download of its free runtime in the browser.
+    Q_INVOKABLE void getRuntime();
 
 signals:
     void stateChanged();
