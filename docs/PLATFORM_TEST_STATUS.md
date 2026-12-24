@@ -38,7 +38,8 @@ started by a person, and there is no Linux package yet.
 | IP camera back after a network drop (3 quick tries, then every 30 s; Reconnect) | 🟡 | 🟢 | 🟡 | Windows (2026-12-16, a PTZ camera): stream ended, 3 tries, offline every 30 s, Reconnect brought picture and PTZ back at once (log) |
 | PTZ control (ONVIF) | 🟢 | 🟢 | 🟡 | Windows: the 3 cameras connect; moving them not reported yet |
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
-| Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |
+| Camera plugged in or out while the app runs | 🟢 | 🟢 | 🟡 | Mac (2026-12-16): a USB camera unplugged and plugged in came back by itself, its sound too (log); Windows: the camera came back at once (log) |
+| Audio device (USB microphone) plugged in again while the app runs | 🟢 | 🔴 | 🟡 | Mac (2026-12-16): the camera's microphone came back with it (log); Windows: came back only after a restart or Refresh; fix waiting for a check |
 | Monitor sound after a USB device is plugged in or out | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the monitor stopped until a restart; fix waiting for a check |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
 | Microphone / audio interface | 🟢 | 🟢 | 🟡 | Mac (2026-12-16): the MacBook microphone heard on both sides after PR #23 (was right only), monitored on Bluetooth headphones (their own delay of about 0.2 s); Windows (2026-12-23): the OBSBOT Tiny 2 microphone as the camera's sound, a mono microphone with equal L and R meters (PR #23 test build); the Realtek microphone and ASIO are listed |
@@ -46,13 +47,14 @@ started by a person, and there is no Linux package yet.
 | Picture input, files dropped on the Inputs panel | 🟡 | 🟡 | 🟡 | |
 | PDF input and page bar | 🟢 | 🟢 | 🟡 | Windows (2026-12-23): pages on Program, changed from the page bar |
 | PowerPoint (.pptx), built-in converter | 🟢 | 🟡 | 🟡 | Checked with the user's own files (2026-12-12) |
+| Page change of PDF / PowerPoint with the project's fade | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): checked by the user in the dev build |
 | PowerPoint converter through Microsoft PowerPoint | 🟡 | ⚪ | ⚪ | macOS only (AppleScript); needs a licensed PowerPoint |
 | Browser input (web page) | 🟢 | 🟡 | 🟡 | Windows CI has no GPU: 11 page tests left out there |
 | Web presentation and clicker (Google Slides, Canva) | 🟡 | 🟡 | 🟡 | |
 | Text input: lower third, ticker on air | 🟢 | 🟡 | 🟡 | Windows: the ticker runs (log), on air not reported yet |
 | Ticker / text background transparency | 🟢 | 🟢 | 🟡 | Windows (2026-12-23): transparent background over the video, seen with the Credits input (PR #16 test build); Windows CI draws pages without transparency (no GPU) |
-| Window capture (an application's window) | 🟢 | ⚪ | ⚪ | Teams window as an input; Windows: planned (Windows Graphics Capture) |
-| Sound of a captured window | 🟡 | ⚪ | ⚪ | |
+| Window capture (an application's window) | 🟢 | 🟡 | ⚪ | Teams window as an input; Windows (2026-12-22): Windows Graphics Capture, tested with a window of the test process; picture checked by the user with Teams |
+| Sound of a captured window | 🟡 | 🟡 | ⚪ | Windows: WASAPI process loopback; works with a test process (2026-12-23); the new Microsoft Teams app gives process loopback silence only (also known from OBS; microsoft/Windows-classic-samples#414): its sound is taken from its output device as an audio input |
 | Chroma key (green screen) | 🟡 | 🟡 | 🟡 | |
 | Picture of an input: fit, fill, position, crop | 🟢 | 🟡 | 🟡 | |
 | Round corners and shadow | 🟡 | 🟡 | 🟡 | The offscreen check cannot draw them |

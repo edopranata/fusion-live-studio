@@ -648,6 +648,7 @@ ApplicationWindow {
                     tallyColor: Theme.previewTally
                     aspectRatio: window.projectViewModel.videoWidth / window.projectViewModel.videoHeight
                     hasSource: window.switcherViewModel.previewInputId.length > 0
+                    problemText: window.switcherViewModel.previewProblem
                     statusText: window.inputListModel.count > 0 ? qsTr("Select an input") : qsTr("No source")
                     overlay: window.switcherViewModel.previewIsScene ? layerOverlay
                              : window.pictureEditorModel.adjusting ? pictureOverlay : null
@@ -738,6 +739,7 @@ ApplicationWindow {
                     tallyColor: Theme.programTally
                     aspectRatio: window.projectViewModel.videoWidth / window.projectViewModel.videoHeight
                     hasSource: window.switcherViewModel.outputStatus === "running"
+                    problemText: window.switcherViewModel.programProblem
                     // Snapshot of Program as a PNG file in the output folder; after saving,
                     // Show opens that folder for a few seconds.
                     actions: [

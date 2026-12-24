@@ -4,7 +4,37 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Window capture input on Windows (*Add Input › Window of Another App…*): a window of another
+  application, also while other windows cover it, with Windows Graphics Capture; optionally
+  with the application's sound (WASAPI process loopback). The window must not be minimized.
+  The new Microsoft Teams app gives other applications silence only; the form says so and
+  how to take its sound from its output device as an audio input instead.
+- Window input option *Show the mouse pointer when it is over the window* (macOS and Windows;
+  off by default, setting `window_cursor`). A pointer that is part of the window's own picture,
+  such as the presenter's pointer in a screen shared in a meeting, stays visible.
+
 ### Fixed
+- The status of a window input whose window is not open no longer names the window: it is
+  logged, and meeting titles hold names and e-mail addresses (macOS and Windows).
+- PDF and PowerPoint inputs change their page like Preview goes to Program: with the
+  project's transition set to Fade, the new page fades in over the old one for the
+  transition's duration (also on a Program layer or in a scene); with Cut it replaces the
+  old page at once, as before. A page chosen during a fade fades in from what is shown.
+- Preview and Program show a blinking red "NO LIVE PICTURE" bar with the input's name and
+  reason when an input seen there (the input itself, an input of its scene, or a Program
+  layer) lost its device or failed. Until now the monitors kept its last picture, which
+  looked live; only the input's tile said "Disconnected". The bar is on the operator's
+  monitors only, never in the stream, recording or fullscreen output.
+### Fixed
+- Windows: a USB microphone or camera sound plugged in again did not come back until the
+  application was restarted (neither in *Add Input* nor as a running input): GStreamer's
+  WASAPI device provider did not report it, and *Refresh* still showed its old list. Audio
+  devices on Windows are now asked for every 5 s, as on macOS, and listed as found then; an
+  audio input whose device returns starts again.
+- Windows: choosing a camera in *Add Input* now also chooses its microphone when Windows
+  names it after the camera, e.g. "Digital Audio Interface (Cam Link 4K)" or "OBSBOT
+  Tiny2 Microphone (OBSBOT Tiny2 Audio)"; until now only macOS names were recognised.
 - The monitor (speakers or headphones) stayed silent until a restart after its device
   failed: on Windows the default output changes when a USB device is plugged in or out,
   which ends the monitor's sound. The mix goes on without the monitor as before, and the
