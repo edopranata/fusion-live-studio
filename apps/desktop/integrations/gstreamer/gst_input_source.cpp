@@ -1,5 +1,6 @@
 #include "gstreamer/gst_input_source.h"
 
+#include "application/text_input.h"
 #include "audio/aac_rtp_timestamps.h"
 #include "audio/drift_compensator.h"
 #include "core/logging.h"
@@ -145,6 +146,29 @@ AudioTail addAudioTail(GstBin* bin, bool sync)
         return {};
     }
     return {e[0], e[3]};
+}
+
+// An audio device can be listed in several channel counts: macOS offers a mono microphone
+// (the MacBook's, a USB camera's) as stereo too, and then fills one side only. Asked for the
+// count it lists first, its own, the sound is mono and the tail spreads it over both sides.
+// Returns the capsfilter to link the source to (added to bin), or null when the device
+// lists no fixed count first (then the tail takes what comes).
+GstElement* addOwnChannels(GstBin* bin, GstCaps* deviceCaps)
+{
+    int channels = 0;
+    if (!deviceCaps || gst_caps_get_size(deviceCaps) == 0 ||
+        !gst_structure_get_int(gst_caps_get_structure(deviceCaps, 0), "channels", &channels) || channels <= 0) {
+        return nullptr;
+    }
+    GstElement* filter = gst_element_factory_make("capsfilter", nullptr);
+    if (!filter) {
+        return nullptr;
+    }
+    GstCaps* caps = gst_caps_new_simple("audio/x-raw", "channels", G_TYPE_INT, channels, nullptr);
+    g_object_set(filter, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    gst_bin_add(bin, filter);
+    return filter;
 }
 
 // Element name and object data of a camera source that opens its camera by place in a list
@@ -1077,6 +1101,11 @@ void GstInputSource::start()
         setStatus(inputs::InputStatus::Error, initialized.error().userMessage());
         return;
     }
+    if (application::isTextFromNewerVersion(m_definition)) {
+        setStatus(inputs::InputStatus::Error,
+                  tr("This text input was made with a newer version of Fusion Live Studio. Update the application to show it."));
+        return;
+    }
     if (followSharedCamera()) {
         return;
     }
@@ -1181,6 +1210,7 @@ void GstInputSource::startWindowCapture()
     request.maxSize = {m_format.width, m_format.height};
     request.fps = std::clamp(static_cast<int>(m_format.frameRate.toDouble() + 0.5), 1, 30);
     request.sound = m_soundSrc != nullptr;
+    request.cursor = m_definition.settings.value(QLatin1String(keys::kWindowCursor)).toBool(false);
     m_windowCapturer = m_windowSystem->create(request);
     connect(m_windowCapturer.get(), &WindowCapturer::failed, this, [this](const QString& message) {
         teardown(false);
@@ -1943,6 +1973,34 @@ void GstInputSource::onDeviceAdded(const MediaDevice& device)
     }
 }
 
+void GstInputSource::setAudioMonitor(DeviceMonitor* monitor)
+{
+    if (m_audioMonitor) {
+        disconnect(m_audioMonitor, nullptr, this, nullptr);
+    }
+    m_audioMonitor = monitor;
+    if (m_audioMonitor && m_definition.type == InputType::Camera) {
+        connect(m_audioMonitor, &DeviceMonitor::deviceAdded, this, &GstInputSource::onAudioDeviceAdded);
+    }
+}
+
+void GstInputSource::onAudioDeviceAdded(const MediaDevice& device)
+{
+    if (!m_soundWaiting || !m_wantRunning || !m_pipeline || !application::hasAudio(m_definition)) {
+        return;
+    }
+    const QString id = m_definition.settings.value(QLatin1String(keys::kAudioDeviceId)).toString();
+    const QString name = m_definition.settings.value(QLatin1String(keys::kAudioDeviceName)).toString();
+    if (!id.isEmpty() ? device.id != id : device.displayName != name) {
+        return;
+    }
+    // Opened again as a whole: the sound joins the camera's pipeline, which keeps picture and
+    // sound on one clock. The picture stops for the moment the camera takes to open.
+    qCInfo(lcMedia) << "Sound of camera" << m_definition.name << "is listed now; opening the camera again with it";
+    teardown(false);
+    start();
+}
+
 void GstInputSource::onDeviceRemoved(const MediaDevice& device)
 {
     if (!matchesDevice(device) || !m_wantRunning) {
@@ -2133,6 +2191,7 @@ Result<GstInputSource::Pipeline> GstInputSource::buildCamera()
 
 GstElement* GstInputSource::addCameraSound(GstBin* bin)
 {
+    m_soundWaiting = false;
     if (!application::hasAudio(m_definition)) {
         return nullptr;
     }
@@ -2140,7 +2199,9 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
     const QString name = m_definition.settings.value(QLatin1String(keys::kAudioDeviceName)).toString();
     const std::optional<MediaDevice> device =
         m_audioMonitor ? m_audioMonitor->find(id, name) : std::nullopt;
-    // The picture goes on without its sound: the fader stays silent.
+    // The picture goes on without its sound: the fader stays silent. The camera is opened
+    // again when the sound device is listed (onAudioDeviceAdded).
+    m_soundWaiting = !device;
     if (!device) {
         qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: audio input"
                            << (name.isEmpty() ? id : name) << "is not connected";
@@ -2153,8 +2214,15 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
         return nullptr;
     }
     gst_bin_add(bin, source);
+    GstCaps* deviceCaps = m_audioMonitor->capabilities(*device);
+    GstElement* own = addOwnChannels(bin, deviceCaps);
+    if (deviceCaps) {
+        gst_caps_unref(deviceCaps);
+    }
     const AudioTail tail = addAudioTail(bin, false);
-    if (!tail.sink || !gst_element_link(source, tail.first)) {
+    const bool linked = tail.sink && (own ? gst_element_link_many(source, own, tail.first, nullptr)
+                                          : gst_element_link(source, tail.first));
+    if (!linked) {
         gst_bin_remove(bin, source);
         qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: the audio input"
                            << device->displayName << "could not be linked";
@@ -2408,8 +2476,15 @@ Result<GstInputSource::Pipeline> GstInputSource::buildAudioDevice()
     }
     GstElement* pipeline = gst_pipeline_new(nullptr);
     gst_bin_add(GST_BIN(pipeline), source);
+    GstCaps* deviceCaps = m_deviceMonitor->capabilities(*device);
+    GstElement* own = addOwnChannels(GST_BIN(pipeline), deviceCaps);
+    if (deviceCaps) {
+        gst_caps_unref(deviceCaps);
+    }
     const AudioTail tail = addAudioTail(GST_BIN(pipeline), false);
-    if (!tail.sink || !gst_element_link(source, tail.first)) {
+    const bool linked = tail.sink && (own ? gst_element_link_many(source, own, tail.first, nullptr)
+                                          : gst_element_link(source, tail.first));
+    if (!linked) {
         gst_object_unref(gst_object_ref_sink(pipeline));
         return linkFailure(m_definition.name);
     }

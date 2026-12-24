@@ -11,7 +11,7 @@
 | Configuration | JSON (Qt JSON) | — | M1 |
 | Build | CMake + Ninja | 4.5.1 / 1.13.2 (CMake minimum 3.25) | M0 |
 | CI (Linux) | GitHub Actions, Ubuntu 24.04, GCC 13; Qt 6.8.3 installed with aqtinstall | — | M2 |
-| CI (Windows) | GitHub Actions `windows-2022`, MSVC 2022 (environment by `ilammy/msvc-dev-cmd`, MIT); Qt 6.8.3 with aqtinstall; GStreamer 1.28.9 official MSVC installer (`/TYPE=devel`); pkg-config and Ninja from Chocolatey when missing; QtKeychain built from source | — | M9 |
+| CI (Windows) | GitHub Actions `windows-2022`, MSVC 2022 (environment by `ilammy/msvc-dev-cmd`, MIT); Qt 6.8.3 with aqtinstall; GStreamer 1.28.9 official MSVC installer (`/TYPE=devel`); pkg-config from GStreamer, Ninja from Visual Studio, else Chocolatey or winget; QtKeychain built from source | — | M9 |
 | Unit tests | GoogleTest (+ `QSignalSpy` from Qt Test) | 1.18.0 (fallback: fetches 1.17.0) | M1 |
 | Web pages (browser input) | Qt WebEngine Quick (Chromium) | 6.140.0 (Homebrew); optional | M7g |
 | PDF pages (document input) | Qt PDF (PDFium) | 6.140.0 (Homebrew); optional | M7l |
@@ -37,6 +37,7 @@ before it is linked.
 | SQLite (inside Qt) | Public domain | No obligations. |
 | IOKit, CoreFoundation (macOS), kernel32 (Windows) | System frameworks | Part of the operating system; no obligations. Purpose: keep the display awake during a production. |
 | ScreenCaptureKit, AppKit, CoreMedia, CoreVideo, CoreGraphics (macOS 13 and later) | System frameworks | Part of the operating system; no obligations. Purpose: window capture input with sound, and the output window above other applications (M7j). Users must allow screen recording. |
+| Windows Graphics Capture and WASAPI process loopback (Windows 10 1903 / 2004 and later), through GStreamer's `d3d11` and `wasapi2` plugins; dwmapi, version (Win32) | System APIs; the plugins are part of GStreamer (LGPL-2.1-or-later), already shipped | No new obligations. Purpose: window capture input with the application's sound on Windows (M7j). No permission is asked. |
 | AVFoundation, Foundation (macOS) | System frameworks | Part of the operating system; no obligations. Purpose: whether a camera is open in another application, and a camera's place in the list GStreamer 1.28 opens cameras from (`device_in_use.mm`). Reads device state only; no camera is opened. |
 | Qt D-Bus (Linux, optional) | LGPL-3.0 (part of Qt) | Same terms as the other Qt modules. Purpose: ask the desktop's screensaver service not to blank the display. Without it the app builds and warns that the display may sleep. |
 | GoogleTest | BSD-3-Clause | Test-only; not distributed. |

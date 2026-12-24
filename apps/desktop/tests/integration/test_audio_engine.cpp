@@ -325,6 +325,32 @@ TEST_F(AudioEngineTest, MonitorBranchRunsWithFakeSinkAndKeepsMaster)
     EXPECT_TRUE(waitForMaster(kAudible));
 }
 
+// Windows ends the monitor's sink when the default output changes (a USB device plugged in
+// or out: AUDCLNT_E_DEVICE_INVALIDATED); the monitor stayed off until a restart (user's log,
+// 2026-12-16). It is tried again, and the mix goes on meanwhile.
+TEST_F(AudioEngineTest, MonitorComesBackAfterItsDeviceFailed)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMonitor({true, {}, 0.5});
+    ASSERT_TRUE(waitForMaster(kAudible));
+    ASSERT_TRUE(m_engine->monitorActive());
+
+    GstElement* sink = m_engine->monitorSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
+                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
+                                                                             "Failed to write to device"),
+                                                         "test: device invalidated"));
+    gst_object_unref(sink);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->monitorActive(); }, 2000)) << "goes on without it";
+    EXPECT_TRUE(waitForMaster(kAudible)) << "the mix keeps going";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, 4000)) << "tried again by itself";
+    EXPECT_TRUE(waitForMaster(kAudible));
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+}
+
 TEST_F(AudioEngineTest, MasterKeepsRunningWhileUiThreadIsBlocked)
 {
     const QUuid tone = addTone();

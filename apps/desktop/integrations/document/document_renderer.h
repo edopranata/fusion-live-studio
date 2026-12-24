@@ -5,6 +5,8 @@
 #include <QSize>
 #include <QThread>
 
+#include <algorithm>
+#include <atomic>
 #include <memory>
 
 namespace fusion::document {
@@ -24,14 +26,19 @@ class PresentationConverter;
 // - A presentation (PPTX) is converted to a PDF first; see PresentationConverter. That is not
 //   tried again by itself, only by reload(); until then the pages shown before stay.
 // The page is the setting `page` (from 1); a number beyond the end shows the last page.
+// - A new page fades in over the old one when the factory's page fade is set (the project's
+//   transition: Fade and its duration); a page chosen during a fade fades in from what is
+//   shown then.
 class DocumentRenderer final : public media::PageRenderer {
     Q_OBJECT
 
 public:
     // thread: the documents' thread; both must outlive this object. Without a converter only
     // PDFs can be shown.
+    // pageFadeMs: fade between pages, 0 for none (read at each page change); fps: frames a
+    // second during a fade.
     DocumentRenderer(QThread& thread, PresentationConverter* converter, const application::InputDefinition& input, QSize box,
-                     QObject* parent = nullptr);
+                     std::shared_ptr<const std::atomic<int>> pageFadeMs = {}, int fps = 30, QObject* parent = nullptr);
     ~DocumentRenderer() override;
 
     void start() override;
@@ -64,9 +71,12 @@ public:
 
     [[nodiscard]] media::PageRendererFactory function();
     [[nodiscard]] QThread& thread() { return m_thread; }
+    // Fade between pages of every document, in ms; 0: a new page replaces the old at once.
+    void setPageFade(int ms) { m_pageFadeMs->store(std::max(0, ms)); }
 
 private:
     PresentationConverter* m_converter;
+    std::shared_ptr<std::atomic<int>> m_pageFadeMs = std::make_shared<std::atomic<int>>(0);
     QThread m_thread;
 };
 
