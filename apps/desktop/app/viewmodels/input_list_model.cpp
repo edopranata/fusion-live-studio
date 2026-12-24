@@ -545,7 +545,7 @@ QString InputListModel::addText(const QString& kind)
         {QStringLiteral("ticker"), tr("Ticker")},       {QStringLiteral("highlight"), tr("Highlight")},
         {QStringLiteral("lower_third"), tr("Lower Third")}, {QStringLiteral("plain"), tr("Text")},
         {QStringLiteral("timer"), tr("Timer")},         {QStringLiteral("countdown"), tr("Countdown")},
-        {QStringLiteral("clock"), tr("Clock")},
+        {QStringLiteral("clock"), tr("Clock")},         {QStringLiteral("credits"), tr("Credits")},
     };
     const InputDefinition input = application::makeInputDefinition(
         InputType::Text, uniqueName(kNames.value(kind, tr("Text"))), application::defaultTextSettings(kind));
