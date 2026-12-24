@@ -92,6 +92,7 @@ gtest_discover_tests(fusion_unit_tests DISCOVERY_MODE PRE_TEST)
 # FUSION_TEST_CAMERA=1 (hardware validation).
 add_executable(fusion_integration_tests
     integration/test_main.cpp
+    integration/test_camera_sound.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_sample_lag.cpp
     integration/test_recording_sync.cpp
@@ -106,7 +107,8 @@ add_executable(fusion_integration_tests
     integration/test_ndi.cpp
     integration/test_ip_camera.cpp
     integration/test_window_input.cpp
-    integration/test_performance.cpp)
+    integration/test_performance.cpp
+    integration/test_shared_camera.cpp)
 target_link_libraries(fusion_integration_tests PRIVATE
     fusion_gstreamer
     fusion_audio
@@ -127,6 +129,10 @@ if(FUSION_HAS_WEBENGINE)
         integration/test_text_input.cpp)
     target_link_libraries(fusion_integration_tests PRIVATE fusion_browser)
     target_compile_definitions(fusion_integration_tests PRIVATE FUSION_HAS_WEBENGINE=1)
+endif()
+if(WIN32)
+    target_sources(fusion_integration_tests PRIVATE integration/test_windows_capture.cpp)
+    target_link_libraries(fusion_integration_tests PRIVATE fusion_capture)
 endif()
 if(FUSION_HAS_PDF)
     target_sources(fusion_integration_tests PRIVATE integration/test_document_input.cpp)

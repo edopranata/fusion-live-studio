@@ -48,6 +48,7 @@ inline constexpr auto kNdiName = "ndi_name";       // Ndi: source name, "MACHINE
 inline constexpr auto kUrl = "url";                // IpCamera: rtsp:// or rtsps:// URL without credentials;
                                                    // Browser: http://, https:// or file:// URL
 inline constexpr auto kPicture = "picture"; // inputs with video: object, see picture_placement.h
+inline constexpr auto kPictureDelay = "picture_delay_ms"; // live video sources: ms, see pictureDelayMs()
 inline constexpr auto kLayerPosition = "layer_position"; // inputs with video: see LayerPosition
 inline constexpr auto kPageWidth = "page_width";   // Browser: page width in pixels, 0 = project width
 inline constexpr auto kPageHeight = "page_height"; // Browser: page height in pixels, 0 = project height
@@ -59,6 +60,7 @@ inline constexpr auto kUsername = "username";      // IpCamera: user name (passw
 inline constexpr auto kWindowApp = "window_app";     // Window: bundle id of the application
 inline constexpr auto kWindowTitle = "window_title"; // Window: title when it was chosen
 inline constexpr auto kWindowAudio = "window_audio"; // Window: bool, the application's sound, default true
+inline constexpr auto kWindowCursor = "window_cursor"; // Window: bool, the mouse pointer in the picture, default false
 inline constexpr auto kPage = "page";              // Document: page shown, from 1
 inline constexpr auto kTone = "tone";              // TestPattern: bool, 1 kHz test tone, default false
 inline constexpr auto kIsoRecord = "iso_record";   // Camera, VideoFile, TestPattern: bool, default false
@@ -94,6 +96,18 @@ struct InputDefinition {
 [[nodiscard]] bool loops(const InputDefinition& input);
 [[nodiscard]] bool autoPlays(const InputDefinition& input);
 [[nodiscard]] bool autoPauses(const InputDefinition& input);
+// Delay of a live source's picture, and of its sound with it, so that sources that arrive
+// at different times (a USB camera ahead of an IP camera) line up: live video sources only
+// (cameras, IP cameras, NDI, captured windows, test patterns); 0 for the others.
+inline constexpr int kMaxPictureDelayMs = 500;
+[[nodiscard]] bool canDelayPicture(const InputDefinition& input);
+// The setting, within 0..kMaxPictureDelayMs; 0 where it does not apply.
+[[nodiscard]] int pictureDelayMs(const InputDefinition& input);
+// Whether two inputs are of the same camera (its device id, or its name where no id was
+// stored). They share the camera while running (one opens it, the others follow) and so
+// its timing: a delay set on one of them is set on all.
+[[nodiscard]] bool sameCamera(const InputDefinition& a, const InputDefinition& b);
+
 // Whether the input can be recorded to its own file (ISO recording): live video sources
 // and clips, not images or the replay input.
 [[nodiscard]] bool canRecordIso(const InputDefinition& input);

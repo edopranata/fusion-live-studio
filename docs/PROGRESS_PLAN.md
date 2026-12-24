@@ -169,7 +169,8 @@ the picture of an input by dragging, as in vMix.
 
 Asked by the user (2026-12-12): Microsoft Teams "Optimize for room" opens its gallery
 full-size on the second display, over the Program output. Chosen: capture that window while
-it is covered, and keep the output above it (decision D16). macOS only so far.
+it is covered, and keep the output above it (decision D16). macOS, and Windows since
+2026-12-22.
 
 | Acceptance criterion | Status | Verified by |
 |---|---|---|
@@ -179,9 +180,11 @@ it is covered, and keep the output above it (decision D16). macOS only so far.
 | Choosing the window; the output covers the external display, never the main one; switching on and off | Done offscreen | App runs with two simulated displays and a made-up window list |
 | ScreenCaptureKit: permission, list, picture of the window | Done | The user's app, 2026-12-12: Teams meeting window on Preview, Program and tile; Program 60 fps, CPU 66 % |
 | ScreenCaptureKit: sound of the application | Needs a check in the native app | |
-| Mouse pointer not in the picture | Implemented (`showsCursor` off) | A pointer seen with a Teams screen share is probably drawn by Teams itself; to be confirmed by the user |
+| Mouse pointer not in the picture unless chosen (option *Show the mouse pointer*, `window_cursor`, asked by the user 2026-12-22) | Done (macOS `showsCursor`, Windows `show-cursor`) | `WindowInputTest.MousePointerOnlyIfWanted`; a pointer in a Teams screen share is part of the shared picture (drawn by Teams) and stays |
 | The output stays above the Teams room window on an external display; Esc closes it | Needs hardware validation | |
-| Windows and Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
+| Windows: list, picture, size, closed window | Done; picture checked by the user with Teams (2026-12-22) | `WindowsCaptureTest.*` (a window of the test process, behind the others): listed (not in the picker), red then blue in NV12, fitted, closing reported |
+| Windows: sound of the application | Done for applications that share their sound; not possible for the new Teams app (hint in the form) | Process loopback of a test process on two output devices (2026-12-23); with Teams: silence, while its output device carried the call (known Windows/Teams limitation) |
+| Linux | Later | The input says that the system cannot capture windows; the menu entry is hidden |
 
 ## M7i: Program layers: Implemented (needs a check in the native app)
 
@@ -230,6 +233,101 @@ live updates). Drawn by one page template on the renderer of M7g.
   the mix a few ms), and `RecordingSyncTest` (a white frame and a loud sound marked at the
   same moment in the hubs, recorded with the hardware and the software encoder) finds them
   within one frame in the file: the offset arises in the capture itself.
+- Delay per input (user's recording 2026-12-16: USB-C ~230 ms ahead of RTSP and HDMI→Cam
+  Link): setting `picture_delay_ms` (`application::pictureDelayMs`, live video sources,
+  0–500 ms); `GstInputSource` puts a queue ("picture-delay", also at 0 ms) with that
+  `min-threshold-time` before the appsink and changes it live (`updateDefinition`; held
+  down, the stepper opened the camera again every 0.2 s, user's log 2026-12-17); the input's channel delay in the mix is its sound delay plus the picture delay.
+  Panel Picture › Timing. Tests: `GstInputsTest.PictureDelayHoldsThePicturesBack`,
+  `GstInputsTest.PictureDelayChangesWhileRunning`,
+  `AudioMixerTest.PictureDelayHoldsTheSoundOfItsInputBackToo`,
+  `PictureDelay.LiveSourcesOnlyAndWithinItsLimit`. With shared cameras (PR #17) the
+  followers get the leader's delayed pictures; a delay set on a follower alone delayed its
+  sound but not its picture, and opened it again (Windows check 2026-12-23). Now the delay
+  is the camera's: `PictureEditorModel::setDelayMs` sets it on every input of the camera
+  (`application::sameCamera`), and a follower takes a delay change without a restart.
+  Tests: `PictureDelay.InputsOfOneCameraAreKnownByItsDeviceOrName`,
+  `SharedCameraTest.DelayOfTheCameraHoldsTheFollowersPicturesTooWithoutOpeningIt`.
+- Master output and monitor separate (user request 2026-12-17: the master to a sound card
+  or a mixing desk over USB, the monitor to the operator): `audio::OutputSettings`,
+  `AudioEngine::setMasterOutput`; in `GstAudioEngine` the master level feeds a tee: one
+  branch to its appsink (encoders) as before, one through a leaky queue (200 ms) and its
+  own volume to the output device ("master-out-" elements; failures retried like the
+  monitor's). Machine setting `master_output` (off by default). Default output follows the
+  system: `DeviceMonitor::defaultDeviceChanged` from the polled providers' `is-default`
+  (macOS) / `device.default` (Windows); outputs on the default rebuild. Tests:
+  `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
+  `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
+  `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
+
+- Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
+  inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
+  camera once. `GstInputSource` keeps the inputs that opened a camera by camera key
+  (`cameraShare()`, UI thread); a later input of that camera follows it (no pipeline of its
+  own: the leader's streaming thread hands each sample on under the follower's id, and the
+  sound when both take the same sound device); when the leader stops, its followers start
+  again and the first opens the camera. The capture mode is the leader's.
+  `SharedCameraTest.*` with a device provider made for the tests (test pattern as a camera).
+  Needs a check on Windows.
+- Page transitions of documents (user request 2026-12-16, "follow the Preview to Program
+  transition for now"): `DocumentRendererFactory::setPageFade` (set from the project's
+  transition in main: Fade and its duration, Cut 0); the documents' worker blends the old
+  page over the new one at the input's frame rate (`DocumentInputTest.PagesFadeIntoEachOtherWhenThePageFadeIsSet`).
+  Other kinds (slide, wipe) would need new transition types first.
+- No live picture on the monitors (user's Windows screenshots 2026-12-16: Preview kept a
+  disconnected camera's last picture): `SwitcherViewModel::previewProblem` /
+  `programProblem` list inputs seen there (`onAirInputs`, plus Program layers) that are
+  Disconnected or in Error, with the first line of their status; `MonitorView` shows them
+  as a blinking bar over the picture (operator only). Checked offscreen with a camera whose
+  device is missing (screenshot); no automated test (QML).
+- Windows audio devices plugged in again (user report 2026-12-16): a USB audio device
+  unplugged and plugged in came back only after a restart. The log showed the camera of a
+  USB-C device reported at once, its microphone never. The WASAPI provider
+  (`wasapi2deviceprovider`, `device.api` "wasapi2") is now polled like the macOS
+  providers: its devices are listed every 5 s. Refresh did not help either (the user):
+  the monitor kept the provider's old list even when started again, so the devices of
+  polled providers are now taken from that fresh listing, not from the monitor; inputs
+  start again on `deviceAdded`. First installer check (2026-12-16 19:18 WIB): the camera
+  came back at once, its microphone only on Refresh. Cause: GStreamer keeps one provider
+  instance per factory, and a started one only returns its kept list. WASAPI is now asked
+  through an instance of its own that is never started (each listing enumerates the
+  endpoints). Needs a check on Windows.
+- Windows camera sound (user report 2026-12-16): the Sound of a USB camera was not chosen
+  by itself. `audioOfCamera` now also reads Windows names, "<kind> (<device>)": the part in
+  parentheses (without a last "Audio"/"Microphone") equal to the camera's name or the start
+  of it, at least 5 letters (`CameraSound.WindowsMicrophoneIsFoundByTheNameInParentheses`,
+  names from the user's log). A camera whose microphone has another name ("UHD Camera",
+  "HD Audio") is still chosen by hand.
+- Monitor after a device change (user's Windows logs 2026-12-16, 16:31 and 19:18 WIB): a
+  USB device plugged in or out changed the default output; the monitor sink failed with
+  AUDCLNT_E_DEVICE_INVALIDATED and the engine ran without monitor until a restart.
+  `GstAudioEngine` now tries the monitor again (1, 3, 10, 30 s, then every minute; at once
+  when the output devices change) and logs when it is back
+  (`AudioEngineTest.MonitorComesBackAfterItsDeviceFailed`). Each try rebuilds the mix (a
+  short gap). Needs a check on Windows.
+- Mono microphone on one side only (user, 2026-12-16, MacBook microphone to Bluetooth
+  headphones): osxaudiosrc lists the built-in microphone as channels=1 first, then as
+  stereo (channel-mask 0x3); the tail asked for stereo and got the stereo one with sound on
+  one side. `addOwnChannels` puts a capsfilter with the first listed channel count between
+  the device and the tail (audio inputs and camera sound); audioconvert spreads mono over
+  both sides. No automated test (audiotestsrc fills both sides either way); needs the
+  user's check.
+- Sound timing after an audio engine restart (user's Mac log, 2026-12-23: "replay buffer
+  audio timing moved by 116699 ms" after choosing another master output). The engine's
+  timestamps begin again at each rebuild; the encoders' `output::TimestampMapper` anchors
+  the sound again at its arrival, so the large number was the time since the previous
+  start, not a jump of the sound. What did move: the first buffers of the new engine
+  arrive about 60 ms late, and the mapping stayed that late for its 2 s window. After a
+  restart it now moves to the shortest delay after 0.5 s (`settleNs`,
+  `TimestampMapper.SettlesSoonAfterTheSourceRestarts`), and the log says "source started
+  again". Needs a check in the user's app (replay of a moment right after changing the
+  master output).
+- Camera sound at the start (user's Mac log, 2026-12-23: after reopening the app the
+  OBSBOT camera had no sound; its microphone was listed 1 ms after the camera opened):
+  `GstInputSource` remembers that the camera's sound device was missing and opens the
+  camera again when the audio device monitor lists it
+  (`CameraSoundTest.SoundListedAfterTheCameraOpenedJoinsIt`, fake camera and microphone
+  providers). Needs a check in the user's app.
 
 - Projects from newer versions (2026-12-16: the user's project with a Credits input did not
   open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):

@@ -7,7 +7,7 @@ Built with C++20, Qt 6 / QML, GStreamer and FFmpeg.
 ![Main window: Preview and Program, transitions, inputs and audio mixer](website/src/assets/screenshot.png)
 
 > **Status:** early release (0.1). Used for real shows on macOS (Apple Silicon). Windows and
-> Linux build and pass the tests in CI; Windows still lacks window capture and an installer
+> Linux build and pass the tests in CI; Windows has an installer and is being tried at shows
 > (see [docs/WINDOWS_PORT.md](docs/WINDOWS_PORT.md)). Per-feature status:
 > [docs/FEATURES.md](docs/FEATURES.md).
 
@@ -18,7 +18,7 @@ Built with C++20, Qt 6 / QML, GStreamer and FFmpeg.
   full-screen output.
 - **Inputs:** cameras and capture devices, IP cameras (RTSP) with PTZ control (ONVIF), NDI in
   and out, video and sound files, images, web pages, PDF and PowerPoint slides, text
-  graphics (ticker, lower third, clock, countdown), window capture (macOS).
+  graphics (ticker, lower third, clock, countdown), window capture (macOS, Windows).
 - **Sound:** mixer with audio-follows-video, solo, buses; gate, EQ, compressor, pan, delay;
   limiters; loudness meter (LUFS); monitoring.
 - **Output:** up to five stream destinations (RTMP, RTMPS, SRT) with reconnection; recording

@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -141,13 +142,16 @@ protected:
         m_source.reset();
         m_factory.waitIdle();
     }
-    void start(bool sound = true)
+    void start(bool sound = true, std::optional<bool> cursor = std::nullopt)
     {
+        QJsonObject settings{{QLatin1String(keys::kWindowApp), QStringLiteral("com.example.meet")},
+                             {QLatin1String(keys::kWindowTitle), QStringLiteral("Meeting | A")},
+                             {QLatin1String(keys::kWindowAudio), sound}};
+        if (cursor) {
+            settings.insert(QLatin1String(keys::kWindowCursor), *cursor);
+        }
         m_source = m_factory.create(
-            application::makeInputDefinition(InputType::Window, QStringLiteral("Meeting"),
-                                             {{QLatin1String(keys::kWindowApp), QStringLiteral("com.example.meet")},
-                                              {QLatin1String(keys::kWindowTitle), QStringLiteral("Meeting | A")},
-                                              {QLatin1String(keys::kWindowAudio), sound}}),
+            application::makeInputDefinition(InputType::Window, QStringLiteral("Meeting"), settings),
             {1280, 720, {30, 1}});
         m_source->start();
         ASSERT_TRUE(m_system.capturer);
@@ -207,6 +211,20 @@ TEST_F(WindowInputTest, SoundGoesToTheMixerOnlyIfWanted)
     start(false);
     EXPECT_FALSE(m_system.request.sound);
     EXPECT_FALSE(m_system.capturer->hasSound());
+}
+
+TEST_F(WindowInputTest, MousePointerOnlyIfWanted)
+{
+    start();
+    EXPECT_FALSE(m_system.request.cursor) << "off unless chosen";
+    m_source.reset();
+
+    start(true, true);
+    EXPECT_TRUE(m_system.request.cursor);
+    m_source.reset();
+
+    start(true, false);
+    EXPECT_FALSE(m_system.request.cursor);
 }
 
 TEST_F(WindowInputTest, WaitsForAClosedWindowAndTakesItAgain)

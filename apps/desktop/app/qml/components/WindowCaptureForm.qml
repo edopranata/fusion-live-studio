@@ -27,6 +27,7 @@ ColumnLayout {
         app = s.app
         windowTitle = s.title
         soundCheck.checked = s.sound
+        cursorCheck.checked = s.cursor
         errorText.text = ""
         inputModel.refreshWindows()
     }
@@ -40,7 +41,8 @@ ColumnLayout {
             return false
         }
         if (inputModel.saveWindow(inputId, { name: nameField.text, app: app,
-                                             title: windowTitle, sound: soundCheck.checked }))
+                                             title: windowTitle, sound: soundCheck.checked,
+                                             cursor: cursorCheck.checked }))
             return true
         errorText.text = inputModel.lastError
         inputModel.clearError()
@@ -165,6 +167,20 @@ ColumnLayout {
     SmallCheck {
         id: soundCheck
         text: qsTr("With the sound of the application (a channel in the mixer)")
+    }
+    // The new Teams app on Windows gives other applications silence only (process loopback);
+    // what it plays reaches an output device, which can be taken as an audio input instead.
+    Text {
+        Layout.fillWidth: true
+        visible: soundCheck.checked && Qt.platform.os === "windows" && root.app === "ms-teams.exe"
+        wrapMode: Text.WordWrap
+        text: qsTr("Microsoft Teams does not share its sound with other applications on Windows. Set the speaker in Teams to an output that Fusion does not use for monitoring, and add that output as an audio input (Add Input › Audio).")
+        color: Theme.warning
+        font.pixelSize: Theme.fontSmall
+    }
+    SmallCheck {
+        id: cursorCheck
+        text: qsTr("Show the mouse pointer when it is over the window")
     }
     Text {
         id: errorText

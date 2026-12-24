@@ -393,6 +393,38 @@ bool autoPauses(const InputDefinition& input)
            input.settings.value(QLatin1String(input_settings::kAutoPause)).toBool(true);
 }
 
+bool canDelayPicture(const InputDefinition& input)
+{
+    return input.type == InputType::Camera || input.type == InputType::IpCamera || input.type == InputType::Ndi ||
+           input.type == InputType::Window || input.type == InputType::TestPattern;
+}
+
+int pictureDelayMs(const InputDefinition& input)
+{
+    if (!canDelayPicture(input)) {
+        return 0;
+    }
+    return std::clamp(input.settings.value(QLatin1String(input_settings::kPictureDelay)).toInt(0), 0,
+                      kMaxPictureDelayMs);
+}
+
+bool sameCamera(const InputDefinition& a, const InputDefinition& b)
+{
+    if (a.type != InputType::Camera || b.type != InputType::Camera) {
+        return false;
+    }
+    const auto value = [](const InputDefinition& input, const char* key) {
+        return input.settings.value(QLatin1String(key)).toString();
+    };
+    const QString idA = value(a, input_settings::kDeviceId);
+    const QString idB = value(b, input_settings::kDeviceId);
+    if (!idA.isEmpty() || !idB.isEmpty()) {
+        return idA == idB;
+    }
+    const QString nameA = value(a, input_settings::kDeviceName);
+    return !nameA.isEmpty() && nameA == value(b, input_settings::kDeviceName);
+}
+
 bool canRecordIso(const InputDefinition& input)
 {
     return input.type == InputType::Camera || input.type == InputType::VideoFile ||
