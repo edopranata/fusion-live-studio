@@ -90,6 +90,12 @@ int ReplayViewModel::bufferSeconds() const
     return input ? application::replayBufferSeconds(*input) : application::kDefaultReplayBufferSeconds;
 }
 
+bool ReplayViewModel::returnAfterReplay() const
+{
+    const auto* input = replayInput();
+    return !input || application::returnsAfterReplay(*input);
+}
+
 void ReplayViewModel::markIn()
 {
     m_replay.markIn();
@@ -140,6 +146,24 @@ void ReplayViewModel::setBufferSeconds(int seconds)
 {
     setInputOption(keys::kBufferSeconds, std::clamp(seconds, application::kMinReplayBufferSeconds,
                                                     application::kMaxReplayBufferSeconds));
+}
+
+void ReplayViewModel::setReturnAfterReplay(bool enabled)
+{
+    setInputOption(keys::kReturnAfterReplay, enabled);
+}
+
+void ReplayViewModel::setInputOption(const char* key, bool value)
+{
+    const auto* input = replayInput();
+    if (!input || input->settings.value(QLatin1String(key)).toBool(!value) == value) {
+        return;
+    }
+    application::InputDefinition changed = *input;
+    changed.settings.insert(QLatin1String(key), value);
+    if (auto updated = m_projectManager.updateInput(changed); !updated) {
+        emit errorOccurred(updated.error().userMessage());
+    }
 }
 
 void ReplayViewModel::setInputOption(const char* key, int value)

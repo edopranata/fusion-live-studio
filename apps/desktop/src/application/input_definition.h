@@ -67,6 +67,7 @@ inline constexpr auto kTone = "tone";              // TestPattern: bool, 1 kHz t
 inline constexpr auto kIsoRecord = "iso_record";   // Camera, VideoFile, TestPattern: bool, default false
 inline constexpr auto kBufferSeconds = "buffer_seconds"; // Replay: length of the rolling buffer
 inline constexpr auto kReplaySeconds = "replay_seconds"; // Replay: length of an instant replay
+inline constexpr auto kReturnAfterReplay = "return_after_replay"; // Replay: bool, default true; Program goes back to the source it came from when a replay ends
 inline constexpr auto kMini = "mini"; // any input: bool, shown small in the Inputs panel (done), default false
 } // namespace input_settings
 
@@ -101,6 +102,9 @@ struct InputDefinition {
 [[nodiscard]] bool loops(const InputDefinition& input);
 [[nodiscard]] bool autoPlays(const InputDefinition& input);
 [[nodiscard]] bool autoPauses(const InputDefinition& input);
+// Replay input: Program goes back to the source before the replay when the replay has played
+// to its end (default true). False for other inputs.
+[[nodiscard]] bool returnsAfterReplay(const InputDefinition& input);
 // Delay of a live source's picture, and of its sound with it, so that sources that arrive
 // at different times (a USB camera ahead of an IP camera) line up: live video sources only
 // (cameras, IP cameras, NDI, captured windows, test patterns); 0 for the others.

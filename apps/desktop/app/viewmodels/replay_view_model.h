@@ -28,6 +28,7 @@ class ReplayViewModel : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(int replaySeconds READ replaySeconds NOTIFY changed)
     Q_PROPERTY(int bufferSeconds READ bufferSeconds NOTIFY changed)
+    Q_PROPERTY(bool returnAfterReplay READ returnAfterReplay NOTIFY changed)
     Q_PROPERTY(int minReplaySeconds READ minReplaySeconds CONSTANT)
     Q_PROPERTY(int maxReplaySeconds READ maxReplaySeconds CONSTANT)
     Q_PROPERTY(int minBufferSeconds READ minBufferSeconds CONSTANT)
@@ -49,6 +50,8 @@ public:
     [[nodiscard]] QString error() const;
     [[nodiscard]] int replaySeconds() const;
     [[nodiscard]] int bufferSeconds() const;
+    // Program goes back to the source before the replay when the replay ends.
+    [[nodiscard]] bool returnAfterReplay() const;
     [[nodiscard]] int minReplaySeconds() const { return application::kMinReplaySeconds; }
     [[nodiscard]] int maxReplaySeconds() const { return application::kMaxReplaySeconds; }
     [[nodiscard]] int minBufferSeconds() const { return application::kMinReplayBufferSeconds; }
@@ -64,6 +67,7 @@ public:
     Q_INVOKABLE void takeToProgram();
     Q_INVOKABLE void setReplaySeconds(int seconds);
     Q_INVOKABLE void setBufferSeconds(int seconds);
+    Q_INVOKABLE void setReturnAfterReplay(bool enabled);
 
 signals:
     void changed();
@@ -73,6 +77,7 @@ signals:
 private:
     [[nodiscard]] const application::InputDefinition* replayInput() const;
     void setInputOption(const char* key, int value);
+    void setInputOption(const char* key, bool value);
 
     application::ProjectManager& m_projectManager;
     replay::ReplayManager& m_replay;

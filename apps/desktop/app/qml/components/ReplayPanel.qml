@@ -216,6 +216,13 @@ Panel {
                     onEdited: v => root.replay.setBufferSeconds(v)
                 }
             }
+
+            SmallCheck {
+                Layout.fillWidth: true
+                text: qsTr("Back to the previous source when a replay ends")
+                checked: root.replay.returnAfterReplay
+                onToggled: root.replay.setReturnAfterReplay(checked)
+            }
         }
     }
 }

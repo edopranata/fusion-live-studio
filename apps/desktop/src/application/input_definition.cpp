@@ -398,6 +398,12 @@ bool autoPauses(const InputDefinition& input)
            input.settings.value(QLatin1String(input_settings::kAutoPause)).toBool(true);
 }
 
+bool returnsAfterReplay(const InputDefinition& input)
+{
+    return input.type == InputType::Replay &&
+           input.settings.value(QLatin1String(input_settings::kReturnAfterReplay)).toBool(true);
+}
+
 bool canDelayPicture(const InputDefinition& input)
 {
     return input.type == InputType::Camera || input.type == InputType::IpCamera || input.type == InputType::Ndi ||
