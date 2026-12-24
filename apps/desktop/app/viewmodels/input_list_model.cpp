@@ -9,15 +9,18 @@
 #include "gstreamer/camera_sound.h"
 #include "gstreamer/device_in_use.h"
 #include "gstreamer/device_monitor.h"
+#include "gstreamer/gst_ndi.h"
 #include "gstreamer/window_capture.h"
 #include "inputs/input_manager.h"
 #include "inputs/input_source.h"
 #include "inputs/page_keys.h"
 #include "switcher/switcher.h"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QUrl>
 #include <QVideoSink>
 
 #include <algorithm>
@@ -326,10 +329,21 @@ void InputListModel::discoverNdiSources()
         const core::Error& error = started.error();
         m_ndiStatus = error.recoverySuggestion.isEmpty() ? error.userMessage()
                                                           : error.description + QLatin1Char(' ') + error.recoverySuggestion;
+        m_ndiRuntimeMissing = media::ndiRuntimeMissing();
     } else {
         m_ndiStatus.clear();
+        m_ndiRuntimeMissing = false;
     }
     emit ndiSourcesChanged();
+}
+
+void InputListModel::getNdiRuntime()
+{
+    const QUrl url(media::ndiRuntimeDownloadUrl());
+    qCInfo(lcUi).noquote() << "Opening the NDI runtime download" << url.toString();
+    if (!QDesktopServices::openUrl(url)) {
+        report(false, tr("Could not open %1 in the browser.").arg(url.toString()));
+    }
 }
 
 bool InputListModel::addNdi(const QString& sourceName)

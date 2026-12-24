@@ -60,7 +60,7 @@ Loaded at run time. "Optional" ones are used only where they are installed.
 
 | Component | License | Used for |
 |---|---|---|
-| NDI runtime (Vizrt NDI AB) | Proprietary | NDI input and output; loaded by gst-plugin-ndi. NDI® is a registered trademark of Vizrt NDI AB |
+| NDI runtime (Vizrt NDI AB) | Proprietary | NDI input and output; loaded by gst-plugin-ndi. Not shipped: the Windows installer can download NDI's own runtime installer from ndi.video, and the application links to NDI's download. NDI® is a registered trademark of Vizrt NDI AB |
 | [Google Fonts](https://fonts.google.com) | OFL-1.1, Apache-2.0 or UFL-1.0, per font | fonts missing for a presentation, downloaded to the user's computer; only the free catalog |
 | Microsoft PowerPoint | Proprietary | optional converter for PowerPoint files (macOS) |
 

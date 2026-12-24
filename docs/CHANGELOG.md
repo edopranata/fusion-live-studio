@@ -5,6 +5,17 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Getting the NDI runtime is easier; it is still NDI's own download and never part of
+  Fusion Live Studio (proprietary, not compatible with shipping it in a GPL package):
+  - The Windows installer offers, when no NDI 6 runtime is installed, to download NDI's
+    free NDI Runtime installer from ndi.video and run it (unchecked; NDI's installer shows
+    NDI's license). A failed download does not stop the installation.
+  - *Get NDI Runtime* in *Add Input › NDI Source* and in *Output Settings › NDI Output*
+    when the runtime is missing: opens NDI's download in the browser (Windows: NDI 6
+    Runtime; macOS: the runtime package; Linux: the NDI SDK page). Restart afterwards.
+  - Windows: the NDI Runtime is also found in its standard folders (`NDI 6 Runtime\v6`,
+    `NDI 6 Tools\Runtime`). Removing NDI Tools deletes `NDI_RUNTIME_DIR_V6` even when the
+    NDI Runtime stays installed, and NDI then said "not installed".
 - Delay per input (*Picture › Timing › Delay*, 0–500 ms) for cameras, IP cameras, NDI,
   captured windows and test patterns: the source's pictures and its own sound are held back
   together, so sources that arrive at different times line up (a USB camera was about

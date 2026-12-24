@@ -85,7 +85,8 @@ without Homebrew and with a real RTMPS destination: needs a check.
   Program) and `notarytool` remove the step.
 - **Permissions** (camera, microphone, screen recording, automation) are asked again for the
   package, as it is a different application from the build in `build/`.
-- **NDI** is not shipped: users install the NDI runtime themselves (see `THIRD_PARTY.md`).
+- **NDI** is not shipped: users install the NDI runtime themselves (see `THIRD_PARTY.md`);
+  *Get NDI Runtime* in the app opens NDI's download.
 - **Size:** disk image about 250 MB; the application about 600 MB unpacked (libraries
   400 MB, mostly Qt WebEngine and what the GStreamer plugins need; plugins 180 MB).
 
@@ -143,7 +144,11 @@ uninstaller.
 
 - **Not signed.** Windows SmartScreen may say it protected the PC: *More info › Run
   anyway*. A code signing certificate removes this.
-- **NDI** is not shipped (NDI Tools, as on macOS).
+- **NDI** is not shipped. When no NDI 6 runtime is installed (`NDI_RUNTIME_DIR_V6`), the
+  installer offers the task *Download and install the NDI Runtime* (unchecked): Inno Setup's
+  download page fetches NDI's own installer from `https://ndi.link/NDIRedistV6` and runs it
+  (not silent: it shows NDI's license and asks for elevation). A failed download only shows a
+  message; the installation goes on.
 - **Hardware encoders** come from the GStreamer plugins (`nvh264enc`, `qsvh264enc`,
   `amfh264enc`, `mfh264enc`); they need the graphics card's driver. Without one, x264.
 
