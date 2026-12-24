@@ -47,7 +47,7 @@ $problems = @()
 if ($exitCode -ne 0) { $problems += "exit code $exitCode" }
 if ($text -notmatch "Using the GStreamer of the application package") { $problems += "the package's GStreamer was not used" }
 if ($text -notmatch "Initialized GStreamer") { $problems += "GStreamer was not initialized" }
-if ($text -match "is not installed|module .* not found") { $problems += "a QML module is missing" }
+if ($text -match 'module "[^"]+" is not installed|module .* not found') { $problems += "a QML module is missing" }
 if (-not (Test-Path $png)) { $problems += "no screenshot of the main window" }
 $registry = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "FusionLiveStudio\FusionLiveStudio\cache\gstreamer-registry.bin"
 if (-not (Test-Path $registry)) {

@@ -53,6 +53,9 @@ class InputListModel : public QAbstractListModel {
     Q_PROPERTY(QVariantList ndiSources READ ndiSources NOTIFY ndiSourcesChanged)
     // Why no NDI source can be listed (runtime missing, ...), or empty.
     Q_PROPERTY(QString ndiStatus READ ndiStatus NOTIFY ndiSourcesChanged)
+    // NDI discovery could not start only because the NDI runtime is not installed: offer
+    // getNdiRuntime().
+    Q_PROPERTY(bool ndiRuntimeMissing READ ndiRuntimeMissing NOTIFY ndiSourcesChanged)
     // Windows of other applications ({app, appName, title, size}); empty until refreshWindows().
     Q_PROPERTY(QVariantList windows READ windows NOTIFY windowsChanged)
     // Why no window can be listed (permission missing, ...), or empty.
@@ -113,6 +116,7 @@ public:
     [[nodiscard]] QVariantList audioDevices() const;
     [[nodiscard]] QVariantList ndiSources() const;
     [[nodiscard]] const QString& ndiStatus() const { return m_ndiStatus; }
+    [[nodiscard]] bool ndiRuntimeMissing() const { return m_ndiRuntimeMissing; }
     // NDI discovery; started by discoverNdiSources() and by projects with NDI inputs.
     void setNdiMonitor(media::DeviceMonitor* monitor);
     [[nodiscard]] const QVariantList& windows() const { return m_windows; }
@@ -147,6 +151,8 @@ public:
     // Starts NDI discovery (it browses the local network, so only when asked).
     Q_INVOKABLE void discoverNdiSources();
     Q_INVOKABLE bool addNdi(const QString& sourceName);
+    // Opens NDI's download of its free runtime in the browser.
+    Q_INVOKABLE void getNdiRuntime();
     // Network camera over RTSP. The URL must not contain credentials; the password goes
     // to the credential store before the input is added. Returns false if the URL is not
     // a valid rtsp:// address.
@@ -296,6 +302,7 @@ private:
     QVariantList m_windows;
     QString m_windowStatus;
     QString m_ndiStatus;
+    bool m_ndiRuntimeMissing = false;
 
     QList<QUuid> m_ids; // row order, mirrors the project
     QHash<QUuid, QList<QPointer<QVideoSink>>> m_sinks;

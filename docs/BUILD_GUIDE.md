@@ -43,8 +43,9 @@ even when rendering offscreen; without it `QVideoSink` reports "Not available".
 ## Windows 10/11 (x64, MSVC; built in CI)
 
 Needs: Visual Studio 2022 (Community is enough) with "Desktop development with C++", Git,
-Python 3, and Chocolatey for pkg-config and Ninja (or install them yourself). The CI
-scripts do the rest and can be run on a PC, in PowerShell as administrator:
+and Python 3. pkg-config comes with GStreamer and Ninja with Visual Studio; when one is
+missing, the script installs it with Chocolatey or winget. The CI scripts do the rest and
+can be run on a PC, in PowerShell (the GStreamer installer asks for administrator rights):
 
 ```powershell
 git clone https://github.com/<owner>/fusion-live-studio.git
@@ -66,8 +67,8 @@ $env:PATH = "C:\gstreamer\1.0\msvc_x86_64\bin;C:\Qt\6.8.3\msvc2022_64\bin;$env:P
 build\debug\apps\desktop\FusionLiveStudio.exe
 ```
 
-Not yet on Windows (macOS only for now): window capture input, output window above other
-applications, "camera in use" detection, PowerPoint converter. See `docs/WINDOWS_PORT.md`.
+Not yet on Windows (macOS only for now): "camera in use" detection, PowerPoint converter.
+See `docs/WINDOWS_PORT.md`.
 
 ## Build and test
 

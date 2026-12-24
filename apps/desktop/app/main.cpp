@@ -14,6 +14,9 @@
 #include "application/project_recovery.h"
 #include "audio/audio_mixer.h"
 #include "capture/screen_capture_kit.h"
+#if defined(Q_OS_WIN)
+#include "capture/windows_capture.h"
+#endif
 #include "core/app_settings.h"
 #include "core/logging.h"
 #include "core/resource_monitor.h"
@@ -192,12 +195,25 @@ int main(int argc, char* argv[])
 #if defined(Q_OS_MACOS)
     capture::ScreenCaptureKit windowCapture; // outlives the inputs that use it
     sourceFactory.setWindowCaptureSystem(&windowCapture);
+#elif defined(Q_OS_WIN)
+    capture::WindowsCapture windowCapture; // outlives the inputs that use it
+    sourceFactory.setWindowCaptureSystem(&windowCapture);
 #endif
     media::GstSceneSourceFactory sceneFactory(sourceFactory.sampleHub());
     media::GstProgramOutput programOutput(sourceFactory.sampleHub());
     media::GstAudioEngine audioEngine(sourceFactory.audioHub(), &audioOutputMonitor);
 
     application::ProjectManager projectManager;
+#if defined(FUSION_HAS_PDF)
+    // Pages of documents change like Preview goes to Program: with its fade, or at once.
+    const auto followTransition = [&projectManager, &documents]() {
+        const auto& project = projectManager.currentProject();
+        const bool fade = project && project->transition.type == application::TransitionType::Fade;
+        documents.setPageFade(fade ? project->transition.durationMs : 0);
+    };
+    QObject::connect(&projectManager, &application::ProjectManager::transitionChanged, &projectManager, followTransition);
+    followTransition();
+#endif
     // Autosave: recovery copies of unsaved changes, offered after a crash. Before any
     // project is opened, so the one opened at start is checked too.
     application::ProjectRecovery projectRecovery(
@@ -226,7 +242,7 @@ int main(int argc, char* argv[])
     ui::InputListModel inputListModel(projectManager, inputManager, liveSwitcher, &cameraMonitor,
                                       &audioInputMonitor);
     inputListModel.setNdiMonitor(&ndiMonitor);
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     inputListModel.setWindowCaptureSystem(&windowCapture);
 #endif
     inputListModel.setSecretStore(&secretStore);

@@ -39,6 +39,11 @@ class SwitcherViewModel : public QObject {
     Q_PROPERTY(QString programInputId READ programInputId NOTIFY programChanged)
     Q_PROPERTY(QString programInputName READ programInputName NOTIFY programChanged)
     Q_PROPERTY(bool previewIsScene READ previewIsScene NOTIFY previewChanged)
+    // An input seen on Preview / Program (itself, in its scene, or for Program in a layer)
+    // that lost its device or failed: "<name>: <status message>"; empty when all run. Shown
+    // over the operator's monitor only, never in the output.
+    Q_PROPERTY(QString previewProblem READ previewProblem NOTIFY problemsChanged)
+    Q_PROPERTY(QString programProblem READ programProblem NOTIFY problemsChanged)
     Q_PROPERTY(bool canSwitch READ canSwitch NOTIFY canSwitchChanged)
     Q_PROPERTY(bool inTransition READ inTransition NOTIFY transitionChanged)
     Q_PROPERTY(double transitionProgress READ transitionProgress NOTIFY transitionProgressChanged)
@@ -68,6 +73,8 @@ public:
     [[nodiscard]] QString programInputId() const;
     [[nodiscard]] QString programInputName() const;
     [[nodiscard]] bool previewIsScene() const;
+    [[nodiscard]] QString previewProblem() const;
+    [[nodiscard]] QString programProblem() const;
     [[nodiscard]] bool canSwitch() const;
     [[nodiscard]] bool inTransition() const;
     [[nodiscard]] double transitionProgress() const;
@@ -111,8 +118,10 @@ signals:
     void transitionSettingsChanged();
     void outputStatusChanged();
     void outputStatsChanged();
+    void problemsChanged();
 
 private:
+    [[nodiscard]] QString problemOf(std::vector<QUuid> inputs) const;
     void onPreviewChanged();
     void onSourceReplaced(const QUuid& inputId);
     void onTransitionChanged();

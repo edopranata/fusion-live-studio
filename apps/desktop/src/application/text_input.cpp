@@ -286,6 +286,18 @@ bool isCredits(const InputDefinition& input)
            input.settings.value(key(t::kKind)).toString() == QStringLiteral("credits");
 }
 
+bool hasKnownTextKind(const InputDefinition& input)
+{
+    return input.type == InputType::Text && textKinds().contains(input.settings.value(key(t::kKind)).toString());
+}
+
+bool isTextFromNewerVersion(const InputDefinition& input)
+{
+    const QJsonValue kind = input.settings.value(key(t::kKind));
+    return input.type == InputType::Text && kind.isString() && !kind.toString().trimmed().isEmpty() &&
+           !textKinds().contains(kind.toString());
+}
+
 core::Result<void> validateTextSettings(const InputDefinition& input)
 {
     if (!textKinds().contains(input.settings.value(key(t::kKind)).toString())) {

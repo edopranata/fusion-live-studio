@@ -702,6 +702,14 @@ FlatDialog {
                                     }
                                 }
                                 Hint { text: qsTr("NDI sources on the local network: other computers, cameras and apps that send NDI.") }
+                                // The NDI runtime is NDI's own (free, not shipped with this
+                                // application): its download opens in the browser.
+                                FlatButton {
+                                    visible: root.inputModel.ndiRuntimeMissing
+                                    text: qsTr("Get NDI Runtime")
+                                    implicitHeight: 26
+                                    onClicked: root.inputModel.getNdiRuntime()
+                                }
                             }
                             ColumnLayout {
                                 IpCameraForm {

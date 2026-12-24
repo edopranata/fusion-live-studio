@@ -111,8 +111,10 @@ jobs:
       # web pages without transparency, and some page tests miss their time there (Chromium's
       # software GPU, SwiftShader, made it worse). These tests pass on macOS; on Windows they
       # need a PC with a graphics card (docs/WINDOWS_PORT.md).
+      # Windows Graphics Capture cannot capture a window there either ("Failed to prepare
+      # capture object"); the window list tests still run.
       - name: Configure, build and test
         shell: pwsh
         run: >
           scripts/ci/windows_build_and_test.ps1 -QtVersion $env:QT_VERSION -GstRoot $env:GST_ROOT
-          -ExcludeTests "BrowserInputTest\.(TransparentPageKeepsItsAlphaAtThePageSize|TransparentPageIsAnOverlayInAScene|LinksAndNavigationStayInThePage|ClicksForwardedFromAnotherWindowReachThePage|StillPageKeepsItsPicture)|TextInputTest\.(EveryKindShowsItsBoxAndText|TickerMovesOnlyWhileShown|BackgroundOpacityCoversPicturesToo|OwnPositionFollowsTheAlignedSideAndStaysInside|HiddenTextIsCompletelyEmpty|CreditsRollUpUntilEverythingHasGone|CreditsCanHaveAColourBehindTheirColumn|CreditsColumnCanBeAtTheLeftOrRightEdge)|PresentationInputTest\.ANoticeIsShownAndReloadConvertsAgain"
+          -ExcludeTests "BrowserInputTest\.(TransparentPageKeepsItsAlphaAtThePageSize|TransparentPageIsAnOverlayInAScene|LinksAndNavigationStayInThePage|ClicksForwardedFromAnotherWindowReachThePage|StillPageKeepsItsPicture)|TextInputTest\.(EveryKindShowsItsBoxAndText|TickerMovesOnlyWhileShown|BackgroundOpacityCoversPicturesToo|OwnPositionFollowsTheAlignedSideAndStaysInside|HiddenTextIsCompletelyEmpty|CreditsRollUpUntilEverythingHasGone|CreditsCanHaveAColourBehindTheirColumn|CreditsColumnCanBeAtTheLeftOrRightEdge)|PresentationInputTest\.ANoticeIsShownAndReloadConvertsAgain|WindowsCaptureTest\.CapturesTheWindowUntilItCloses"

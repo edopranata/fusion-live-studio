@@ -68,6 +68,44 @@ QString PictureEditorModel::layerPosition() const
     return input ? application::layerPositionName(application::layerPosition(*input)) : QString();
 }
 
+bool PictureEditorModel::delayAvailable() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input && application::canDelayPicture(*input);
+}
+
+int PictureEditorModel::delayMs() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input ? application::pictureDelayMs(*input) : 0;
+}
+
+void PictureEditorModel::setDelayMs(int ms)
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    ms = std::clamp(ms, 0, application::kMaxPictureDelayMs);
+    if (!input || !application::canDelayPicture(*input) || application::pictureDelayMs(*input) == ms) {
+        return;
+    }
+    // Inputs of one camera share it (and its pictures) while running: the delay is the
+    // camera's, set on each of its inputs, so that their pictures and sounds stay together.
+    std::vector<application::InputDefinition> changed{*input};
+    if (const auto& project = m_projectManager.currentProject()) {
+        for (const auto& other : project->inputs) {
+            if (other.id != input->id && application::sameCamera(other, *input) &&
+                application::pictureDelayMs(other) != ms) {
+                changed.push_back(other);
+            }
+        }
+    }
+    for (auto& changedInput : changed) {
+        changedInput.settings.insert(QLatin1String(application::input_settings::kPictureDelay), ms);
+        if (const auto result = m_projectManager.updateInput(changedInput); !result) {
+            qCWarning(lcUi).noquote() << "Cannot change the delay:" << result.error().description;
+        }
+    }
+}
+
 void PictureEditorModel::useOnLayer()
 {
     const auto* input = m_projectManager.findInput(m_inputId);
