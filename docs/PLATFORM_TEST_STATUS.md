@@ -94,7 +94,7 @@ started by a person, and there is no Linux package yet.
 | Multiview on a second display | 🟢 | 🟡 | 🟡 | |
 | Output stays above other applications (Teams room window) | 🟡 | 🟡 | ⚪ | Not built for Linux |
 | Display unplugged while the output is open | 🟡 | 🟡 | 🟡 | |
-| NDI output (NDI Virtual Camera in Teams) | 🟢 | 🟡 | 🟡 | Windows (2026-12-24): with NDI Tools 6 the output starts (log); not yet seen in a receiver |
+| NDI output (NDI Virtual Camera in Teams) | 🟢 | 🟢 | 🟡 | Windows (2026-12-24): Program 1080p60 with its sound (laptop microphone, a video file) seen and heard in NDI Studio Monitor on a Mac on the same network (NDI 6 Runtime) |
 | FRAMES LOST warning under heavy load | 🟡 | 🟡 | 🟡 | |
 | Closing while streaming and recording | 🟡 | 🟡 | 🟡 | |
 
