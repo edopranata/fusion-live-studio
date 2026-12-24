@@ -863,6 +863,10 @@ merged after release 0.2.0.
   format only when changed. `ProjectForm` is shared with the New Project dialog,
   `PreflightResults` with the pre-flight dialog of STREAM. Checked by offscreen screenshots
   of every page, with and without a project, and of a search.
+- Muted disabled items (user request 2026-12-24): the window palette in `Main.qml` had one
+  set of colours for every state, so disabled menu items looked enabled; its `disabled`
+  group now uses `Theme.textDisabled` (menus, Basic-style controls). Checked by rendering
+  menu items offscreen.
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 
