@@ -5,6 +5,8 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Menu items that cannot be used at the moment (e.g. *Picture…* for an input without
+  video) are now drawn muted; they looked the same as the others.
 - Headphones (or another chosen output device) unplugged and plugged in again: the master
   output and the monitor now go back to them. On Windows the output was opened again while
   the unplugged device was still listed, and played on the laptop speakers; the device list
