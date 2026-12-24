@@ -43,8 +43,9 @@ even when rendering offscreen; without it `QVideoSink` reports "Not available".
 ## Windows 10/11 (x64, MSVC; built in CI)
 
 Needs: Visual Studio 2022 (Community is enough) with "Desktop development with C++", Git,
-Python 3, and Chocolatey for pkg-config and Ninja (or install them yourself). The CI
-scripts do the rest and can be run on a PC, in PowerShell as administrator:
+and Python 3. pkg-config comes with GStreamer and Ninja with Visual Studio; when one is
+missing, the script installs it with Chocolatey or winget. The CI scripts do the rest and
+can be run on a PC, in PowerShell (the GStreamer installer asks for administrator rights):
 
 ```powershell
 git clone https://github.com/<owner>/fusion-live-studio.git

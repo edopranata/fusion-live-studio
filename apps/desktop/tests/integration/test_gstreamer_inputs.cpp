@@ -562,6 +562,27 @@ TEST(CameraSound, FindsTheAudioInputOfACamera)
     EXPECT_FALSE(media::audioOfCamera({QStringLiteral("0x1110000123445678"), QStringLiteral("Webcam")}, audio));
 }
 
+// Windows: a device's microphone is named "<kind> (<device>)" (names from a user's log).
+TEST(CameraSound, WindowsMicrophoneIsFoundByTheNameInParentheses)
+{
+    const QList<media::MediaDevice> audio = {
+        {QStringLiteral("Default Audio Capture Device"), QStringLiteral("Default Audio Capture Device")},
+        {QStringLiteral("Speakers (Realtek(R) Audio)"), QStringLiteral("Speakers (Realtek(R) Audio)")},
+        {QStringLiteral("Capture Input terminal (HD Audio)"), QStringLiteral("Capture Input terminal (HD Audio)")},
+        {QStringLiteral("OBSBOT Tiny2 Microphone (OBSBOT Tiny2 Audio)"), QStringLiteral("OBSBOT Tiny2 Microphone (OBSBOT Tiny2 Audio)")},
+        {QStringLiteral("Digital Audio Interface (Cam Link 4K)"), QStringLiteral("Digital Audio Interface (Cam Link 4K)")},
+        {QStringLiteral("Microphone Array (Realtek(R) Audio)"), QStringLiteral("Microphone Array (Realtek(R) Audio)")},
+    };
+    const auto of = [&](const char* camera) {
+        const auto found = media::audioOfCamera({QLatin1String(camera), QLatin1String(camera)}, audio);
+        return found ? found->displayName : QString();
+    };
+    EXPECT_EQ(of("Cam Link 4K"), QStringLiteral("Digital Audio Interface (Cam Link 4K)"));
+    EXPECT_EQ(of("OBSBOT Tiny 2 StreamCamera"), QStringLiteral("OBSBOT Tiny2 Microphone (OBSBOT Tiny2 Audio)"));
+    EXPECT_EQ(of("USB2.0 HD UVC WebCam"), QString()) << "the laptop's microphone is no part of its webcam";
+    EXPECT_EQ(of("UHD Camera"), QString()) << "\"HD Audio\" is too short to say";
+}
+
 // Reads whether another application has a camera open; the camera is not opened. Cameras
 // that are listed can be looked up again by id (as when an input opens one).
 TEST_F(GstInputsTest, CameraInUseIsReadWithoutOpeningIt)

@@ -11,7 +11,7 @@
 | Configuration | JSON (Qt JSON) | — | M1 |
 | Build | CMake + Ninja | 4.5.1 / 1.13.2 (CMake minimum 3.25) | M0 |
 | CI (Linux) | GitHub Actions, Ubuntu 24.04, GCC 13; Qt 6.8.3 installed with aqtinstall | — | M2 |
-| CI (Windows) | GitHub Actions `windows-2022`, MSVC 2022 (environment by `ilammy/msvc-dev-cmd`, MIT); Qt 6.8.3 with aqtinstall; GStreamer 1.28.9 official MSVC installer (`/TYPE=devel`); pkg-config and Ninja from Chocolatey when missing; QtKeychain built from source | — | M9 |
+| CI (Windows) | GitHub Actions `windows-2022`, MSVC 2022 (environment by `ilammy/msvc-dev-cmd`, MIT); Qt 6.8.3 with aqtinstall; GStreamer 1.28.9 official MSVC installer (`/TYPE=devel`); pkg-config from GStreamer, Ninja from Visual Studio, else Chocolatey or winget; QtKeychain built from source | — | M9 |
 | Unit tests | GoogleTest (+ `QSignalSpy` from Qt Test) | 1.18.0 (fallback: fetches 1.17.0) | M1 |
 | Web pages (browser input) | Qt WebEngine Quick (Chromium) | 6.140.0 (Homebrew); optional | M7g |
 | PDF pages (document input) | Qt PDF (PDFium) | 6.140.0 (Homebrew); optional | M7l |
