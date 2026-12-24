@@ -1,9 +1,9 @@
 # Progress Plan
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
-pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
+pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 prepared on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
 
 M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
@@ -880,6 +880,13 @@ merged after release 0.2.0.
   set of colours for every state, so disabled menu items looked enabled; its `disabled`
   group now uses `Theme.textDisabled` (menus, Basic-style controls). Checked by rendering
   menu items offscreen.
+- Release 0.3.0 prepared (user request 2026-12-25): version 0.3.0 in
+  `apps/desktop/CMakeLists.txt` and the website package; the changelog's work since 0.2.0
+  regrouped into one `[0.3.0]` section (Added, Changed, Fixed) with a summary. Website:
+  new screenshot (native run of a demo project with neutral names and generated media,
+  Lucide icons, WebP) and texts for credits, shared cameras, window capture on Windows,
+  master output, delay and sound offset per input (English, Indonesian). The tag
+  `desktop-v0.3.0` follows after the user's approval.
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 

@@ -20,7 +20,7 @@ const messages = {
     },
     sources: {
       title: 'Bring in every source',
-      items: ['USB cameras', 'IP cameras (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture cards', 'Microphones', 'Video files', 'Pictures', 'Web pages', 'PDF', 'PowerPoint', 'Tickers', 'Lower thirds', 'Countdowns', 'Window capture'],
+      items: ['USB cameras', 'IP cameras (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture cards', 'Microphones', 'Video files', 'Pictures', 'Web pages', 'PDF', 'PowerPoint', 'Tickers', 'Lower thirds', 'Countdowns', 'Credits', 'Window capture'],
     },
     how: {
       title: 'From setup to on air in three steps',
@@ -55,11 +55,13 @@ const messages = {
           title: 'Inputs',
           items: [
             'USB and built-in cameras, capture devices, microphones',
+            'One camera in several inputs, each with its own crop',
             'IP cameras over RTSP with PTZ control (ONVIF)',
             'NDI sources in, Program out as NDI',
             'Video and sound files with play, loop and auto play on air',
             'Web pages, PDF and PowerPoint slides',
-            'Text graphics: ticker, lower third, clock, countdown',
+            'Text graphics: ticker, lower third, clock, countdown, rolling credits',
+            'Windows of other apps, with their sound (macOS and Windows)',
           ],
         },
         {
@@ -70,6 +72,8 @@ const messages = {
             'Gate, EQ, compressor, pan and delay per channel',
             'Limiter on every bus, loudness meter (LUFS)',
             'Monitoring on headphones or speakers',
+            'Master output to its own sound device',
+            'Delay and sound offset per input to keep lips in sync',
           ],
         },
         {
@@ -90,7 +94,7 @@ const messages = {
             'Pre-flight check before going live',
             'Autosave and recovery after a crash',
             'Countdown to the start of the show',
-            'Warnings when frames are lost',
+            'Warnings when a source fails or frames are lost',
             'Stream keys kept in the system keychain',
           ],
         },
@@ -148,7 +152,7 @@ const messages = {
     },
     sources: {
       title: 'Semua sumber bisa masuk',
-      items: ['Kamera USB', 'Kamera IP (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture card', 'Mikrofon', 'File video', 'Gambar', 'Halaman web', 'PDF', 'PowerPoint', 'Ticker', 'Lower third', 'Hitung mundur', 'Tangkapan jendela'],
+      items: ['Kamera USB', 'Kamera IP (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture card', 'Mikrofon', 'File video', 'Gambar', 'Halaman web', 'PDF', 'PowerPoint', 'Ticker', 'Lower third', 'Hitung mundur', 'Credits', 'Tangkapan jendela'],
     },
     how: {
       title: 'Dari persiapan sampai on air dalam tiga langkah',
@@ -183,11 +187,13 @@ const messages = {
           title: 'Input',
           items: [
             'Kamera USB dan bawaan, capture device, mikrofon',
+            'Satu kamera untuk beberapa input, masing-masing dengan crop sendiri',
             'Kamera IP lewat RTSP dengan kontrol PTZ (ONVIF)',
             'Sumber NDI masuk, Program keluar sebagai NDI',
             'File video dan suara dengan play, loop dan putar otomatis saat on air',
             'Halaman web, slide PDF dan PowerPoint',
-            'Grafis teks: ticker, lower third, jam, hitung mundur',
+            'Grafis teks: ticker, lower third, jam, hitung mundur, credits bergulir',
+            'Jendela aplikasi lain, beserta suaranya (macOS dan Windows)',
           ],
         },
         {
@@ -198,6 +204,8 @@ const messages = {
             'Gate, EQ, compressor, pan dan delay per channel',
             'Limiter di setiap bus, meter loudness (LUFS)',
             'Monitoring lewat headphone atau speaker',
+            'Master output ke perangkat suara tersendiri',
+            'Delay dan geser suara per input agar gerak bibir pas',
           ],
         },
         {
@@ -218,7 +226,7 @@ const messages = {
             'Pemeriksaan sebelum on air (pre-flight)',
             'Simpan otomatis dan pemulihan setelah crash',
             'Hitung mundur ke awal acara',
-            'Peringatan bila ada frame yang hilang',
+            'Peringatan bila sumber gagal atau ada frame yang hilang',
             'Stream key disimpan di keychain sistem',
           ],
         },
