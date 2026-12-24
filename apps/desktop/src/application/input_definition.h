@@ -61,6 +61,7 @@ inline constexpr auto kUsername = "username";      // IpCamera: user name (passw
 inline constexpr auto kWindowApp = "window_app";     // Window: bundle id of the application
 inline constexpr auto kWindowTitle = "window_title"; // Window: title when it was chosen
 inline constexpr auto kWindowAudio = "window_audio"; // Window: bool, the application's sound, default true
+inline constexpr auto kWindowCursor = "window_cursor"; // Window: bool, the mouse pointer in the picture, default false
 inline constexpr auto kPage = "page";              // Document: page shown, from 1
 inline constexpr auto kTone = "tone";              // TestPattern: bool, 1 kHz test tone, default false
 inline constexpr auto kIsoRecord = "iso_record";   // Camera, VideoFile, TestPattern: bool, default false
@@ -112,6 +113,10 @@ inline constexpr int kMaxSoundLateMs = 500;
 [[nodiscard]] int soundLateMs(const InputDefinition& input);
 // The whole hold of the picture: pictureDelayMs() + soundLateMs().
 [[nodiscard]] int pictureHoldMs(const InputDefinition& input);
+// Whether two inputs are of the same camera (its device id, or its name where no id was
+// stored). They share the camera while running (one opens it, the others follow) and so
+// its timing: a delay set on one of them is set on all.
+[[nodiscard]] bool sameCamera(const InputDefinition& a, const InputDefinition& b);
 
 // Whether the input can be recorded to its own file (ISO recording): live video sources
 // and clips, not images or the replay input.

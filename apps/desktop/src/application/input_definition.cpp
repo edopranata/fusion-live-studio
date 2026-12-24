@@ -426,6 +426,23 @@ int pictureHoldMs(const InputDefinition& input)
     return pictureDelayMs(input) + soundLateMs(input);
 }
 
+bool sameCamera(const InputDefinition& a, const InputDefinition& b)
+{
+    if (a.type != InputType::Camera || b.type != InputType::Camera) {
+        return false;
+    }
+    const auto value = [](const InputDefinition& input, const char* key) {
+        return input.settings.value(QLatin1String(key)).toString();
+    };
+    const QString idA = value(a, input_settings::kDeviceId);
+    const QString idB = value(b, input_settings::kDeviceId);
+    if (!idA.isEmpty() || !idB.isEmpty()) {
+        return idA == idB;
+    }
+    const QString nameA = value(a, input_settings::kDeviceName);
+    return !nameA.isEmpty() && nameA == value(b, input_settings::kDeviceName);
+}
+
 bool canRecordIso(const InputDefinition& input)
 {
     return input.type == InputType::Camera || input.type == InputType::VideoFile ||

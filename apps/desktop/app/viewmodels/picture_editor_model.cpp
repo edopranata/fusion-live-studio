@@ -22,6 +22,33 @@ constexpr int kStoreMs = 33;
 
 } // namespace
 
+namespace {
+
+// Sets a timing setting (ms) on the input and on every other input of the same camera:
+// inputs of one camera share it (and its pictures) while running, so its timing is the
+// camera's, and their pictures and sounds stay together.
+void setOnInputsOfTheCamera(application::ProjectManager& projects, const application::InputDefinition& input,
+                            const char* key, int ms, int (*current)(const application::InputDefinition&),
+                            const char* failure)
+{
+    std::vector<application::InputDefinition> changed{input};
+    if (const auto& project = projects.currentProject()) {
+        for (const auto& other : project->inputs) {
+            if (other.id != input.id && application::sameCamera(other, input) && current(other) != ms) {
+                changed.push_back(other);
+            }
+        }
+    }
+    for (auto& changedInput : changed) {
+        changedInput.settings.insert(QLatin1String(key), ms);
+        if (const auto result = projects.updateInput(changedInput); !result) {
+            qCWarning(lcUi).noquote() << failure << result.error().description;
+        }
+    }
+}
+
+} // namespace
+
 PictureEditorModel::PictureEditorModel(application::ProjectManager& projectManager,
                                        inputs::InputManager& inputManager, switcher::Switcher& switcher,
                                        QObject* parent)
@@ -87,11 +114,8 @@ void PictureEditorModel::setDelayMs(int ms)
     if (!input || !application::canDelayPicture(*input) || application::pictureDelayMs(*input) == ms) {
         return;
     }
-    application::InputDefinition changedInput = *input;
-    changedInput.settings.insert(QLatin1String(application::input_settings::kPictureDelay), ms);
-    if (const auto result = m_projectManager.updateInput(changedInput); !result) {
-        qCWarning(lcUi).noquote() << "Cannot change the delay:" << result.error().description;
-    }
+    setOnInputsOfTheCamera(m_projectManager, *input, application::input_settings::kPictureDelay, ms,
+                           application::pictureDelayMs, "Cannot change the delay:");
 }
 
 bool PictureEditorModel::soundLateAvailable() const
@@ -113,11 +137,8 @@ void PictureEditorModel::setSoundLateMs(int ms)
     if (!input || !application::canSetSoundLate(*input) || application::soundLateMs(*input) == ms) {
         return;
     }
-    application::InputDefinition changedInput = *input;
-    changedInput.settings.insert(QLatin1String(application::input_settings::kSoundLate), ms);
-    if (const auto result = m_projectManager.updateInput(changedInput); !result) {
-        qCWarning(lcUi).noquote() << "Cannot change how late the sound is:" << result.error().description;
-    }
+    setOnInputsOfTheCamera(m_projectManager, *input, application::input_settings::kSoundLate, ms,
+                           application::soundLateMs, "Cannot change how late the sound is:");
 }
 
 void PictureEditorModel::useOnLayer()

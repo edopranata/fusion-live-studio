@@ -1,5 +1,7 @@
 #include "application/project_repository.h"
 
+#include "application/text_input.h"
+#include "core/logging.h"
 #include "storage/database.h"
 
 #include <QJsonDocument>
@@ -45,6 +47,13 @@ void bindProjectFields(QSqlQuery& query, const Project& project)
     query.bindValue(QStringLiteral(":transition_ms"), project.transition.durationMs);
     query.bindValue(QStringLiteral(":modified_at"), toStorageTimestamp(project.modifiedAt));
     query.bindValue(QStringLiteral(":id"), project.id.toString(QUuid::WithoutBraces));
+}
+
+core::Error fromNewerVersion(const QString& description)
+{
+    return makeError(ErrorCode::InvalidData, kModule, description,
+                     QStringLiteral("The project was made with a newer version of Fusion Live Studio. "
+                                    "Update the application to open it."));
 }
 
 core::Error invalidProject(const QString& description)
@@ -172,7 +181,7 @@ Result<void> readAudioFilters(storage::Database& database, std::vector<InputDefi
             }
             // Unknown kinds come from newer versions: ignored.
         }
-        if (auto valid = validateInputDefinition(input); !valid) {
+        if (auto valid = validateInputDefinition(input); !valid && !isTextFromNewerVersion(input)) {
             return invalidProject(QStringLiteral("Input '%1' has invalid audio filters: %2")
                                       .arg(input.name, valid.error().description));
         }
@@ -240,8 +249,8 @@ Result<std::vector<InputDefinition>> readInputs(storage::Database& database, con
         input.name = query.value(1).toString();
         const auto type = inputTypeFromName(query.value(2).toString());
         if (!type) {
-            return invalidProject(QStringLiteral("Input '%1' has unknown type '%2'.")
-                                      .arg(input.name, query.value(2).toString()));
+            return fromNewerVersion(QStringLiteral("Input '%1' has a type this version does not know ('%2').")
+                                        .arg(input.name, query.value(2).toString()));
         }
         input.type = *type;
         QJsonParseError parseError;
@@ -264,8 +273,14 @@ Result<std::vector<InputDefinition>> readInputs(storage::Database& database, con
                                       .arg(input.name));
         }
         if (auto valid = validateInputDefinition(input); !valid) {
-            return invalidProject(QStringLiteral("Input '%1' is invalid: %2")
-                                      .arg(input.name, valid.error().description));
+            // A text kind of a newer version (e.g. credits in an older version): kept as it is,
+            // so saving the project does not lose it; the input says it needs a newer version.
+            if (!isTextFromNewerVersion(input)) {
+                return invalidProject(QStringLiteral("Input '%1' is invalid: %2")
+                                          .arg(input.name, valid.error().description));
+            }
+            qCWarning(lcStorage).noquote() << "Input" << input.name << "is a text kind of a newer version:"
+                                           << input.settings.value(QStringLiteral("kind")).toString();
         }
         inputs.push_back(std::move(input));
     }

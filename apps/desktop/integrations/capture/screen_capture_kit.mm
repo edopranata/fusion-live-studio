@@ -301,8 +301,8 @@ private:
             }
         }
         if (!found) {
-            fail(problem.isEmpty() ? QCoreApplication::translate("ScreenCaptureKit", "The window \"%1\" is not open; waiting for it.")
-                                         .arg(m_request.title)
+            // No title: the status is logged, and titles hold names and e-mail addresses.
+            fail(problem.isEmpty() ? QCoreApplication::translate("ScreenCaptureKit", "The window is not open; waiting for it.")
                                    : problem);
             return;
         }

@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
+
 using fusion::output::TimestampMapper;
 
 namespace {
@@ -27,6 +29,38 @@ TEST(TimestampMapper, ReanchorsWhenTheSourceRestarts)
     EXPECT_EQ(mapper.map(0, 400 * kMs, 10 * kMs), 400 * kMs);
     EXPECT_EQ(mapper.map(10 * kMs, 411 * kMs, 10 * kMs), 410 * kMs);
     EXPECT_EQ(mapper.reanchorCount(), 1);
+}
+
+// The audio engine was rebuilt for another output device: its timestamps begin again, and
+// its first buffers arrive 60 ms later than the ones after them. The mapping comes back to
+// the shortest delay after half a second, not after a whole window of late sound.
+TEST(TimestampMapper, SettlesSoonAfterTheSourceRestarts)
+{
+    TimestampMapper mapper;
+    std::int64_t arrival = 1000 * kMs;
+    for (int i = 0; i < 300; ++i, arrival += 10 * kMs) { // 3 s, then the source restarts
+        ASSERT_TRUE(mapper.map(5000 * kMs + i * 10 * kMs, arrival, 10 * kMs));
+    }
+    const std::int64_t restart = arrival + 50 * kMs; // the rebuild takes 50 ms
+    std::optional<std::int64_t> settledAt;
+    for (int i = 0; i < 200; ++i) {
+        // The first buffers come 60 ms late and catch up within 100 ms.
+        const std::int64_t late = i < 10 ? (60 - i * 6) * kMs : 0;
+        const auto mapped = mapper.map(i * 10 * kMs, restart + i * 10 * kMs + late, 10 * kMs);
+        if (i == 0) {
+            ASSERT_EQ(mapped, restart + 60 * kMs); // anchored at the late arrival
+        }
+        if (!settledAt && mapper.resyncCount() > 0) {
+            settledAt = i * 10 * kMs;
+        }
+    }
+    EXPECT_EQ(mapper.reanchorCount(), 1);
+    EXPECT_EQ(mapper.resyncCount(), 1);
+    ASSERT_TRUE(settledAt);
+    EXPECT_GE(*settledAt, 500 * kMs);
+    EXPECT_LT(*settledAt, 600 * kMs);
+    // Back on the arrival of a buffer that is on time.
+    EXPECT_EQ(mapper.offset(), restart);
 }
 
 TEST(TimestampMapper, NeverGoesBackwards)

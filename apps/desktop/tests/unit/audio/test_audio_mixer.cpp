@@ -399,6 +399,23 @@ TEST(SoundLate, LiveSourcesWithSoundOnlyAndWithinItsLimit)
     EXPECT_EQ(application::pictureHoldMs(input(InputType::Camera, 170)), 170);
 }
 
+TEST(PictureDelay, InputsOfOneCameraAreKnownByItsDeviceOrName)
+{
+    const auto camera = [](const char* id, const char* name) {
+        return application::makeInputDefinition(InputType::Camera, QStringLiteral("Camera"),
+                                                QJsonObject{{QLatin1String(keys::kDeviceId), QLatin1String(id)},
+                                                            {QLatin1String(keys::kDeviceName), QLatin1String(name)}});
+    };
+    EXPECT_TRUE(application::sameCamera(camera("cam-1", "USB Camera"), camera("cam-1", "USB Camera (2)")));
+    EXPECT_FALSE(application::sameCamera(camera("cam-1", "USB Camera"), camera("cam-2", "USB Camera")));
+    EXPECT_TRUE(application::sameCamera(camera("", "USB Camera"), camera("", "USB Camera")));
+    EXPECT_FALSE(application::sameCamera(camera("", ""), camera("", "")));
+    EXPECT_FALSE(application::sameCamera(camera("cam-1", ""), camera("", "")));
+    auto pattern = camera("cam-1", "USB Camera");
+    pattern.type = InputType::TestPattern;
+    EXPECT_FALSE(application::sameCamera(pattern, camera("cam-1", "USB Camera")));
+}
+
 TEST_F(AudioMixerTest, RoutingProcessingAndBusesReachEngine)
 {
     using application::AudioBus;
