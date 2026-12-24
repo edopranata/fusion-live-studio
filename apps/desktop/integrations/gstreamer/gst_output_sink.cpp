@@ -231,10 +231,20 @@ struct GstOutputSink::Shared {
 namespace {
 
 using SharedPtr = std::shared_ptr<GstOutputSink::Shared>;
+// The pipeline's bus handler and pad probes hold the shared state weakly: Shared holds the
+// pipeline, so a strong reference from the pipeline back to it would keep both alive for
+// ever (every stopped output leaked its pipeline; on Windows an SRT socket left open
+// crashed the process on exit).
+using WeakSharedPtr = std::weak_ptr<GstOutputSink::Shared>;
 
-void deleteSharedNotify(gpointer data)
+void deleteWeakSharedNotify(gpointer data)
 {
-    delete static_cast<SharedPtr*>(data);
+    delete static_cast<WeakSharedPtr*>(data);
+}
+
+SharedPtr lockShared(gpointer data)
+{
+    return static_cast<WeakSharedPtr*>(data)->lock();
 }
 
 // Pushes a producer sample into an appsrc with a mapped timestamp. Runs on the producer's
@@ -313,7 +323,10 @@ void pushSample(const SharedPtr& shared, GstSample* sample, bool video)
 // Counts the bytes that reach the sink; the first ones mean the output is running.
 GstPadProbeReturn countBytes(GstPad*, GstPadProbeInfo* info, gpointer data)
 {
-    const SharedPtr shared = *static_cast<SharedPtr*>(data);
+    const SharedPtr shared = lockShared(data);
+    if (!shared) {
+        return GST_PAD_PROBE_OK;
+    }
     std::uint64_t size = 0;
     if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) {
         size = gst_buffer_get_size(GST_PAD_PROBE_INFO_BUFFER(info));
@@ -348,7 +361,10 @@ GstPadProbeReturn countBytes(GstPad*, GstPadProbeInfo* info, gpointer data)
 // time. Newer versions forward the mixer's own end-of-stream first, which also works.
 GstPadProbeReturn endMixedAudio(GstPad* pad, GstPadProbeInfo* info, gpointer data)
 {
-    const SharedPtr shared = *static_cast<SharedPtr*>(data);
+    const SharedPtr shared = lockShared(data);
+    if (!shared) {
+        return GST_PAD_PROBE_OK;
+    }
     const gint64 end = shared->audioEndNs.load();
     if (end < 0) {
         return GST_PAD_PROBE_OK;
@@ -382,7 +398,10 @@ GstPadProbeReturn endMixedAudio(GstPad* pad, GstPadProbeInfo* info, gpointer dat
 
 GstBusSyncReply onBusMessage(GstBus*, GstMessage* message, gpointer data)
 {
-    const SharedPtr shared = *static_cast<SharedPtr*>(data);
+    const SharedPtr shared = lockShared(data);
+    if (!shared) {
+        return dropBusMessage(message);
+    }
     switch (GST_MESSAGE_TYPE(message)) {
     case GST_MESSAGE_EOS: {
         std::lock_guard lock(shared->eosMutex);
@@ -846,15 +865,15 @@ void GstOutputSink::start(const output::OutputConfig& config)
     GstPad* sinkPad = gst_element_get_static_pad(built.value().sink, "sink");
     gst_pad_add_probe(sinkPad,
                       static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
-                      &countBytes, new SharedPtr(shared), &deleteSharedNotify);
+                      &countBytes, new WeakSharedPtr(shared), &deleteWeakSharedNotify);
     gst_object_unref(sinkPad);
     GstPad* mixerPad = gst_element_get_static_pad(built.value().mixer, "src");
-    gst_pad_add_probe(mixerPad, GST_PAD_PROBE_TYPE_BUFFER, &endMixedAudio, new SharedPtr(shared),
-                      &deleteSharedNotify);
+    gst_pad_add_probe(mixerPad, GST_PAD_PROBE_TYPE_BUFFER, &endMixedAudio, new WeakSharedPtr(shared),
+                      &deleteWeakSharedNotify);
     gst_object_unref(mixerPad);
 
     GstBus* bus = gst_element_get_bus(m_pipeline);
-    gst_bus_set_sync_handler(bus, &onBusMessage, new SharedPtr(shared), &deleteSharedNotify);
+    gst_bus_set_sync_handler(bus, &onBusMessage, new WeakSharedPtr(shared), &deleteWeakSharedNotify);
     gst_object_unref(bus);
 
     {

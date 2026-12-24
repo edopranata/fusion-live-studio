@@ -229,6 +229,12 @@ live updates). Drawn by one page template on the renderer of M7g.
   `TimestampMapper.SettlesSoonAfterTheSourceRestarts`), and the log says "source started
   again". Needs a check in the user's app (replay of a moment right after changing the
   master output).
+- Camera sound at the start (user's Mac log, 2026-12-23: after reopening the app the
+  OBSBOT camera had no sound; its microphone was listed 1 ms after the camera opened):
+  `GstInputSource` remembers that the camera's sound device was missing and opens the
+  camera again when the audio device monitor lists it
+  (`CameraSoundTest.SoundListedAfterTheCameraOpenedJoinsIt`, fake camera and microphone
+  providers). Needs a check in the user's app.
 
 - Projects from newer versions (2026-12-16: the user's project with a Credits input did not
   open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):

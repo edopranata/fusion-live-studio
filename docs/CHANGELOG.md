@@ -5,6 +5,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- A stopped output (stream, recording, replay buffer) now frees its GStreamer pipeline. The
+  pipeline and the output's shared state held each other, so every stop left the whole
+  pipeline in memory, with its connection; on Windows the SRT socket left open crashed the
+  application on exit (0xc0000409). The SRT test runs on Windows again.
+- Windows development setup (`scripts/ci/windows_install_deps.ps1`) runs on a PC, not only
+  on CI: no longer stops when `RUNNER_TEMP` is not set, finds Ninja in Visual Studio, uses
+  winget when Chocolatey is not installed, and leaves no `aqtinstall.log` in the repository.
 - A project made with a newer version no longer fails to open as "damaged": a text input of
   a kind this version does not know (e.g. Credits in an older version) is opened and saved
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
@@ -17,6 +24,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   that was the time since the engine's last start, not a move of the sound; it now says
   "audio source started again". Dragging the monitor volume no longer writes a "Monitor
   on" line for each step.
+- A camera opened before its microphone was listed (at the start of the application on a
+  Mac the cameras are listed a moment before the audio inputs) stayed without sound until
+  it was started again by hand. The camera is now opened again, once, as soon as its
+  sound device is listed.
 
 ## [0.2.0] - 2026-12-16
 
