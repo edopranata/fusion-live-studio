@@ -2,7 +2,7 @@
 ## Master Technical Blueprint & AI Development Specification
 
 **Document Version:** 1.1.0 (2026-12-14)  
-**Project Status:** In development: version 0.2.0 (first Windows installer) prepared as a pre-release (2026-12-16) after 0.1.0 (2026-12-14); Milestone 9 in progress  
+**Project Status:** In development: version 0.3.0 prepared as a pre-release (2026-12-25) after 0.2.0 (2026-12-16) and 0.1.0 (2026-12-14); Milestone 9 in progress  
 **License:** GPL-3.0-or-later  
 **Project Type:** Desktop Live Production & Broadcasting Software  
 **Development Approach:** AI-Assisted Development  

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { repoUrl, useI18n } from './i18n.js'
 import FeatureGroup from './components/FeatureGroup.vue'
-import screenshot from './assets/screenshot.png'
+import screenshot from './assets/screenshot.webp'
 import logo from './assets/logo.svg'
 
 const { t, toggleLanguage } = useI18n()

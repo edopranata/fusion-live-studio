@@ -4,7 +4,7 @@ Desktop software for live video production: switch cameras, videos, slides and g
 mix the sound, stream to several platforms at once and record, on one computer.
 Built with C++20, Qt 6 / QML, GStreamer and FFmpeg.
 
-![Main window: Preview and Program, transitions, inputs and audio mixer](website/src/assets/screenshot.png)
+![Main window: Preview and Program, transitions, inputs and audio mixer](website/src/assets/screenshot.webp)
 
 > **Status:** early release (0.1). Used for real shows on macOS (Apple Silicon). Windows and
 > Linux build and pass the tests in CI; Windows has an installer and is being tried at shows
