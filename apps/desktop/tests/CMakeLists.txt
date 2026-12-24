@@ -92,6 +92,7 @@ gtest_discover_tests(fusion_unit_tests DISCOVERY_MODE PRE_TEST)
 # FUSION_TEST_CAMERA=1 (hardware validation).
 add_executable(fusion_integration_tests
     integration/test_main.cpp
+    integration/test_camera_mjpeg.cpp
     integration/test_camera_sound.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_sample_lag.cpp

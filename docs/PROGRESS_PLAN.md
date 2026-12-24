@@ -243,6 +243,16 @@ merged after release 0.2.0.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- MJPEG for USB cameras (user's Windows log 2026-12-17, user approval the same day): the
+  Cam Link at 1080p60 stopped sending pictures as soon as a USB camera (uncompressed
+  1080p30) was added and never came back, while the USB camera ran on; together about
+  3 Gbit/s of uncompressed pictures, the practical limit of one USB 3 controller.
+  `cameraCapsChoices` now puts a mode's `image/jpeg` variant before the uncompressed one
+  when the camera lists it and `jpegdec` exists; the pipeline then decodes with `jpegdec`.
+  Capture modes are named with their format ("1280x720 MJPEG"), so a camera that does not
+  deliver its MJPEG mode falls back to the uncompressed mode of the same size. macOS
+  (AVFoundation lists no MJPEG) is unchanged. Tests: `CameraMjpegTest.*` (fake cameras).
+  Needs hardware validation on Windows (two USB cameras and the Cam Link together).
 - Lip sync of a USB camera's own microphone (user's Mac recordings, 2026-12-23): in the
   application's recordings the OBSBOT's sound came about 170 ms after its picture (finger
   snaps, three in a row, steady), in a QuickTime recording of the same camera less than one
