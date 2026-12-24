@@ -12,6 +12,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   the source runs: the picture holds still for the added time, the source is not opened
   again. Inputs of the same camera share one delay (set on one, it is set on all), as they
   share the camera's pictures.
+- *Picture › Timing › Sound late* (0–500 ms) for cameras, IP cameras and NDI: when a
+  source's sound arrives later than its picture, its picture alone is held back by that
+  much, so they meet again. On a Mac, a USB camera's microphone was about 170 ms behind
+  its picture in recordings, while the timestamps of both looked in time. Like the delay,
+  it is the camera's: set on one input, it is set on all inputs of that camera.
 ### Changed
 - A camera used by several inputs is opened once: the first input that opens it shares
   each picture (and its sound, when the inputs take the same sound) with the other inputs

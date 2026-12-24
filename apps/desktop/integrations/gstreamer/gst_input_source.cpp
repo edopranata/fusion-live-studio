@@ -1166,10 +1166,11 @@ void GstInputSource::start()
     // Builders return a floating pipeline; take ownership of it here.
     m_pipeline = GST_ELEMENT(gst_object_ref_sink(built.value().pipeline));
     if (application::canDelayPicture(m_definition) && built.value().appSink) {
-        const int delay = application::pictureDelayMs(m_definition);
+        const int delay = application::pictureHoldMs(m_definition);
         if (insertPictureDelay(m_pipeline, built.value().appSink, delay)) {
             if (delay > 0) {
-                qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms";
+                qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms, of which"
+                                << application::soundLateMs(m_definition) << "ms for its late sound";
             }
         } else {
             qCWarning(lcMedia) << "Input" << m_definition.name << ": the picture delay could not be added";
@@ -1513,8 +1514,9 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     // needs a new pipeline.
     // The picture delay changes live in its queue (held down, the delay buttons step every
     // 0.2 s: opening the camera again each time broke its sound for seconds).
-    const int delay = application::pictureDelayMs(definition);
-    const bool delayChanged = delay != application::pictureDelayMs(m_definition);
+    // So does the hold for sound that arrives late (the same queue).
+    const int delay = application::pictureHoldMs(definition);
+    const bool delayChanged = delay != application::pictureHoldMs(m_definition);
     std::unique_ptr<GstElement, decltype(&gst_object_unref)> delayQueue(
         delayChanged && m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), kPictureDelayName) : nullptr,
         gst_object_unref);
@@ -1530,6 +1532,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         }
         if (delayLive) {
             settings.remove(QLatin1String(keys::kPictureDelay));
+            settings.remove(QLatin1String(keys::kSoundLate));
         }
         return settings;
     };
@@ -1537,7 +1540,8 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         const bool pageChanged = application::documentPage(definition) != application::documentPage(m_definition);
         if (delayQueue) {
             setPictureDelay(delayQueue.get(), delay);
-            qCInfo(lcMedia) << "Input" << definition.name << "picture delay now" << delay << "ms";
+            qCInfo(lcMedia) << "Input" << definition.name << "picture delay now" << delay << "ms, of which"
+                            << application::soundLateMs(definition) << "ms for its late sound";
         }
         m_definition = definition;
         if (pageChanged && m_pageRenderer) {
