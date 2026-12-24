@@ -5,6 +5,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- A stopped output (stream, recording, replay buffer) now frees its GStreamer pipeline. The
+  pipeline and the output's shared state held each other, so every stop left the whole
+  pipeline in memory, with its connection; on Windows the SRT socket left open crashed the
+  application on exit (0xc0000409). The SRT test runs on Windows again.
 - Windows development setup (`scripts/ci/windows_install_deps.ps1`) runs on a PC, not only
   on CI: no longer stops when `RUNNER_TEMP` is not set, finds Ninja in Visual Studio, uses
   winget when Chocolatey is not installed, and leaves no `aqtinstall.log` in the repository.

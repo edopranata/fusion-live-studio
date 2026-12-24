@@ -8,7 +8,7 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 | Item | Status |
 |---|---|
 | CI job (GitHub Actions `windows-2022`, MSVC 2022, Qt 6.8.3, GStreamer 1.28.9 official installer, QtKeychain from source) | Done (green since 2026-12-14) |
-| Unit and integration tests on Windows | Done in CI: 550 tests with Qt WebEngine and Qt PDF (since 2026-12-14); SRT test skipped, 11 web page tests left out (below) |
+| Unit and integration tests on Windows | Done in CI: 550 tests with Qt WebEngine and Qt PDF (since 2026-12-14); 11 web page tests left out (below) |
 | Warnings as errors (`/W4 /WX`) | Not yet: the CI job builds with warnings allowed until MSVC's warnings are cleaned up |
 | App started on a real Windows PC | Started from the installer on the user's laptop (2026-12-15); further checks open |
 
@@ -16,7 +16,7 @@ in `PROGRESS_PLAN.md`. Build steps: `BUILD_GUIDE.md`.
 
 | Finding | Status |
 |---|---|
-| After an SRT stream the process ends with 0xc0000409 (fast fail) on exit; the stream itself works (`OutputSinkTest.StreamsOverSrtToLocalListener` passes, then the test executable crashes). Probably libsrt's clean-up at exit. The test is skipped on Windows until it is understood | Open; needs a Windows PC |
+| After an SRT stream the process ended with 0xc0000409 (fast fail) on exit; the stream itself worked. Cause: a stopped output never freed its pipeline (the pipeline's bus handler and pad probes held the output's shared state, which holds the pipeline), so `srtsink` and its SRT socket were still open when the process ended and libsrt aborted. The handlers now hold the shared state weakly; GStreamer's leak tracer shows no objects left after the output tests. The SRT test runs on Windows again | Fixed (2026-12-22, found on the user's laptop). The audio engine keeps the same reference loop (one audio pipeline left per rebuild): to be fixed after the open audio pull requests |
 | Web pages (browser and text inputs) on the CI runner: Chromium has no GPU there ("Failed to create shared context") and draws pages without transparency; 11 page tests are left out in Windows CI (list in `.github/workflows/desktop.yml`). SwiftShader made it worse (25 failures) | Needs a check on a PC with a graphics card: transparent ticker, lower third and clock over video; run the left-out tests there (`ctest --preset debug -R "BrowserInputTest|TextInputTest"`) |
 | IP camera picture flashed green for 1-2 seconds on the user's laptop: damaged H.264 frames after lost or late RTP packets, which the Windows decoders show (VideoToolbox on macOS hides them). The depayloader now waits for a keyframe and requests one; the decoder discards corrupted frames | Fixed; checked on the user's laptop (2026-12-15): no green frames |
 | Fullscreen output opened on the laptop's own display although the external display was chosen (the log named the right display). The window was moved by x, y, width and height one at a time from QML; now one `setGeometry` from C++ with the screen set first, and a check half a second later that logs where the window is and places it again if needed | Fixed; checked on the user's laptop with an external display (2026-12-16) |
