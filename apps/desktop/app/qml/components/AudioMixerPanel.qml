@@ -235,6 +235,60 @@ Panel {
         anchors.margins: Theme.spacing
         spacing: Theme.spacing
 
+        // Master output: the master as streamed, on an output of this computer (a sound card,
+        // a mixing desk over USB, the headphone jack) for the venue's sound system.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            SmallCheck {
+                text: qsTr("Master out")
+                checked: root.mixer.masterOutEnabled
+                onToggled: root.mixer.setMasterOutEnabled(checked)
+                font.pixelSize: Theme.fontSmall
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("Play the master, as streamed, on an output of this computer: the sound system of the venue. Solo does not change it.")
+            }
+            FlatCombo {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 60
+                Layout.maximumWidth: 240
+                enabled: root.mixer.masterOutEnabled
+                model: root.mixer.monitorDevices
+                currentIndex: root.mixer.masterOutDeviceIndex
+                onActivated: index => root.mixer.setMasterOutDeviceIndex(index)
+                font.pixelSize: Theme.fontSmall
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("Sound card, mixing desk or speakers. The default output follows the system's choice.")
+            }
+            MiniSlider {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 50
+                Layout.maximumWidth: 160
+                enabled: root.mixer.masterOutEnabled
+                opacity: enabled ? 1 : 0.4
+                from: 0
+                to: 1
+                value: root.mixer.masterOutVolume
+                onMoved: root.mixer.setMasterOutVolume(value)
+                onResetRequested: root.mixer.setMasterOutVolume(1)
+                ToolTip.visible: hovered || pressed
+                ToolTip.text: qsTr("Master output volume %1 % (the stream is not changed)").arg(Math.round(value * 100))
+            }
+            Text {
+                visible: root.mixer.outputsShareDevice
+                text: "⚠ " + qsTr("same device as the monitor")
+                color: Theme.warning
+                font.pixelSize: Theme.fontSmall
+                ToolTip.visible: shareHover.hovered
+                ToolTip.text: qsTr("Master output and monitor play on the same device: both are heard there. Choose another device for one of them.")
+                HoverHandler { id: shareHover }
+            }
+            Item { Layout.fillWidth: true }
+        }
+
         // Monitor: what this computer's headphones or speakers play.
         RowLayout {
             Layout.fillWidth: true

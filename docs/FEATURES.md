@@ -15,7 +15,7 @@ Full requirement lists per module are in the master specification
 | Application settings persistence | M1 | Done | Recent projects, last folder, default format |
 | Logging | M1 | Done | File + console, rotation, secret redaction |
 | Inputs: test pattern, video file (loop), image | M2 | Done | GStreamer pipelines; live thumbnails |
-| Inputs: camera | M2 | Done (built-in camera) | Discovery, capture-format choice, hot-plug reconnect. USB cameras and unplug/replug need hardware validation |
+| Inputs: camera | M2 | Done (built-in camera; USB cameras on Windows) | Discovery, capture-format choice, hot-plug reconnect. Windows: a USB-C camera, Cam Link and OBSBOT Tiny 2 with its microphone checked (2026-12-16, 2026-12-23); unplug/replug needs hardware validation |
 | Input management (add, remove, rename, enable/disable, reconnect, status) | M2 | Done | Saved in the project |
 | Clip playback: paused first frame, play/pause/restart/seek, remaining time, loop, audio on/off | M5b | Done | Transport bar under Preview and under Program (M7b), compact controls on tiles |
 | Clip auto play on air, pause and rewind off air (per clip) | M5b | Done | Inputs and scene layers; live sources always run |
@@ -32,7 +32,7 @@ Full requirement lists per module are in the master specification
 | Layout presets: full, 4 × picture-in-picture, left/right half | M4 | Done | |
 | Chroma key per layer (green, blue, custom colour; similarity, smoothness) | M4 | Done | GStreamer `alpha` |
 | Nested scenes, layer rotation | M4+ | Planned | |
-| Audio sources: video file audio, audio input (microphone / interface), test tone | M5 | Done (mic: needs hardware validation on more devices) | Audio inputs are mixed, not switched (no Preview/Program, no scene layer) |
+| Audio sources: video file audio, audio input (microphone / interface), test tone | M5 | Done (mic: checked on Windows with a camera's USB microphone and a mono microphone, 2026-12-23; more devices need hardware validation) | Audio inputs are mixed, not switched (no Preview/Program, no scene layer) |
 | Sound-only files as clips (MP3, WAV, AAC/M4A, FLAC, Ogg, Opus, AIFF) for a backsound | M7f follow-up | Done (checked by the user 2026-12-12) | *Add Input › Video / Audio File…*; picture made from the sound (wavescope, else goom); AFV off when added, so the music is heard while another source is on Program; playback controls and loop as for clips; the AFV button on the clip controls shows "AFV · NOT HEARD" when a playing clip is off air with AFV on |
 | Audio mixer: fader, trim, mute, solo, audio-follows-video, master fader and mute | M5 | Done | Settings saved in the project; solo is live and only affects the monitor |
 | Audio meters (channels post-fader, master) | M5 | Done | Peak, about 20 updates per second |
@@ -45,7 +45,7 @@ Full requirement lists per module are in the master specification
 | Streaming statistics: live time, bitrate, dropped frames, reconnects | M6 | Done | Top bar and status bar |
 | Warning when outputs lose frames (recording with ISO, stream, replay buffer) | M9 | Done | Top bar, while frames are lost and 10 s after; needs a check in the native app |
 | Recording (MKV default, MP4): folder, bitrates, encoder, time, file size, free space | M6 | Done | MKV survives interruptions; never overwrites; stops before the disk is full |
-| Hardware encoding (VideoToolbox; NVENC, Quick Sync, AMF, VA, Media Foundation where installed) with x264 fallback | M6 | Done on macOS (VideoToolbox); other platforms need hardware validation | Separate encoder per output |
+| Hardware encoding (VideoToolbox; NVENC, Quick Sync, AMF, VA, Media Foundation where installed) with x264 fallback | M6 | Done on macOS (VideoToolbox) and Windows (NVENC: `nvh264enc` on an RTX laptop, recording at 20 Mbps, 2026-12-23); other encoders need hardware validation | Separate encoder per output |
 | Resource monitoring (CPU, memory of the app) | M6 | Done | Status bar, every 2 s |
 | ISO recording (cameras, clips, test patterns; own file per input) | M7a | Done | Chosen per input in Output Settings; same recording settings |
 | MP4 copy of MKV recordings (remux, no new encoding) | M7a | Done | Option in Output Settings; the MKV is kept |
@@ -69,7 +69,7 @@ Full requirement lists per module are in the master specification
 | Fullscreen output stays above other applications | M7j | Implemented on macOS (external display needs hardware validation) | On by default; *View › Keep Fullscreen Output on Top* |
 | Text inputs: ticker, highlight, lower third, plain text, timer, countdown, clock; picture or video background with opacity; nine positions or dragged to any place; live editing | M7h | Implemented (needs a check in the native app) | *Add Input › Text*; needs Qt WebEngine; drawn at 30 fps |
 | Add inputs by dropping files on the Inputs panel | M7l | Needs a check in the native app | Video, audio and image files, several at once |
-| Inputs: PDF, with clickable pages | M7l | Implemented (needs a check in the native app) | *Add Input › PDF or PowerPoint…* or drop; page bar under Preview and Program; needs Qt PDF; no password-protected files |
+| Inputs: PDF, with clickable pages | M7l | Implemented (checked on Windows by the user, 2026-12-23) | *Add Input › PDF or PowerPoint…* or drop; page bar under Preview and Program; needs Qt PDF; no password-protected files |
 | Inputs: PowerPoint (.pptx), with clickable slides | M7l | Implemented (checked by the user) | Built-in converter (needs Qt WebEngine) or Microsoft PowerPoint (macOS, with license), chosen in the application settings; no animations |
 | PowerPoint: missing fonts downloaded (free ones), replaced ones named | M7l | Implemented (checked by the user) | Google Fonts; can be switched off; Microsoft's own fonts are never downloaded |
 | MIDI, virtual camera, remote guest | M7 | Deferred (2026-12-12): to be developed on Windows first | See PROGRESS_PLAN "Deferred M7 parts"; macOS virtual camera needs a paid Apple Developer account and Xcode |
