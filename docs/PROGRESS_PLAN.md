@@ -1,5 +1,6 @@
 # Progress Plan
 
+Last updated: 2026-12-16
 Last updated: 2026-12-23
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
@@ -220,6 +221,26 @@ live updates). Drawn by one page template on the renderer of M7g.
 | Editor with live picture | Done offscreen | App run: fields follow the edited text, on-air state recognised; the live picture needs the native app |
 | Scoreboard, own templates, entry animations per letter | Later | Scoreboard needs its own control panel |
 
+## Credits roll (2026-12-16): Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-15, details agreed 2026-12-16): credits after the event, rolling
+over the closing video with a transparent background; written like in a word processor;
+shown as a Program layer or in a scene; speed only, no duration; rolls until everything
+has gone; the time until the credits are gone is shown. Built on a work branch, to be
+merged after release 0.2.0.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| New text kind "credits": rolls up from below the picture until nothing is left; transparent | Done offscreen and on Metal | `TextInputTest.CreditsRollUpUntilEverythingHasGone` |
+| Colour behind the column with opacity (asked by the user after trying it, 2026-12-16) | Done | `TextInputTest.CreditsCanHaveAColourBehindTheirColumn` |
+| Column at the left or right edge with a margin (asked 2026-12-16: half of the picture for the credits; *Adjust on Preview* squeezed the text) | Done | `TextInputTest.CreditsColumnCanBeAtTheLeftOrRightEdge` |
+| Play, pause, seek, back to the start; position and duration reported; speed changes the duration | Done | same test |
+| Rolls on air as Program input, Program layer or in a scene; back to the start off air | Done | `PlaybackDirectorTest.CreditsRollWhileOnAirAndGoBackToTheStartAfterwards`; scenes use the same rule as clips |
+| On air while the input starts (before its page is there) | Done | `TextInputTest.CreditsOnAirAtOnceRollWhenTheirPageIsThere` (failed on Metal before the fix) |
+| Only the stored format: no markup, limits on lines and length | Done | `TextInput.CreditsKeepOnlyTheirOwnFormat`, `CreditsAreLimited` |
+| Rich text editor (bold, italic, underline, size, colour, alignment, heading, role — name), paste cleaned | Done (editor text) | `CreditsDocument.*` (3 tests); the editor window itself needs a check in the native app |
+| Controls: transport and speed −/+ under Preview and Program, play/pause and time left on the tile | Implemented | Needs a check in the native app |
+
 ## M9: Optimization and release: Started (2026-12-13)
 
 - MJPEG for USB cameras (user's Windows log 2026-12-17, user approval the same day): the
@@ -232,6 +253,17 @@ live updates). Drawn by one page template on the renderer of M7g.
   deliver its MJPEG mode falls back to the uncompressed mode of the same size. macOS
   (AVFoundation lists no MJPEG) is unchanged. Tests: `CameraMjpegTest.*` (fake cameras).
   Needs hardware validation on Windows (two USB cameras and the Cam Link together).
+- Lip sync of a USB camera's own microphone (user's Mac recordings, 2026-12-23): in the
+  application's recordings the OBSBOT's sound came about 170 ms after its picture (finger
+  snaps, three in a row, steady), in a QuickTime recording of the same camera less than one
+  frame. The per-input delay cannot help (it holds picture and sound back together). First
+  step: timing lines in the log (`core::LagStats`, `media::sampleLag`; `SampleLag.*`,
+  `LagStats.*`): capture to arrival of pictures and of sound per live input, Program's
+  making of pictures, the audio engine's master. The fix follows from what they show.
+  They showed every step in time (pictures 17 ms, sound 11 ms after capture, Program and
+  the mix a few ms), and `RecordingSyncTest` (a white frame and a loud sound marked at the
+  same moment in the hubs, recorded with the hardware and the software encoder) finds them
+  within one frame in the file: the offset arises in the capture itself.
 - Delay per input (user's recording 2026-12-16: USB-C ~230 ms ahead of RTSP and HDMI→Cam
   Link): setting `picture_delay_ms` (`application::pictureDelayMs`, live video sources,
   0–500 ms); `GstInputSource` puts a queue ("picture-delay", also at 0 ms) with that
@@ -258,7 +290,16 @@ live updates). Drawn by one page template on the renderer of M7g.
   `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
   `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
   `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
-
+- Sound late per input (user's recordings 2026-12-23, OBSBOT on a Mac: sound ~160–180 ms
+  behind its picture in Fusion, in time in QuickTime; the timing log and
+  a recording test show the timestamps and the recorder in time, so the offset comes
+  from the capture itself): setting `sound_late_ms` (`application::soundLateMs`, cameras,
+  IP cameras, NDI, 0–500 ms) adds to the "picture-delay" queue
+  (`application::pictureHoldMs`), not to the mix channel delay; set on every input of the
+  camera, like the delay (`PictureEditorModel::setSoundLateMs`). Panel Picture › Timing ›
+  Sound late. Tests: `AudioMixerTest.SoundLateHoldsOnlyThePictureBack`,
+  `SoundLate.LiveSourcesWithSoundOnlyAndWithinItsLimit`. Needs hardware validation (the
+  user's snap recording with about 170 ms).
 - Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
   inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
   camera once. `GstInputSource` keeps the inputs that opened a camera by camera key

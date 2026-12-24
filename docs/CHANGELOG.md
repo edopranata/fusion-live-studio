@@ -12,6 +12,19 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   that does not deliver its MJPEG mode is moved to the uncompressed one; HDMI capture
   devices (uncompressed only) and cameras on macOS are opened as before.
 ### Added
+- Credits input (*Add Input › Text › Credits*): names roll up over the closing video with a
+  transparent background, from below the picture until the last line has left it. Written
+  in the Text Editor as they will look: bold, italic, underline, size, colour and alignment
+  per word or line, section headings and "role — name" lines in two columns; pasted text
+  keeps bold, italic and underline only, and is stored as plain runs (never markup). Rolls
+  like a clip: by itself when it goes on air as the Program input, a Program layer or
+  inside a scene on Program, back to the start when taken off (the AUTO options); play,
+  pause, seek, time until the credits are gone and speed −/+ under Preview and Program,
+  play/pause and time left on its tile (and *Play / Pause Credits*, *Credits Back to the
+  Start* in its menu). The time left follows the speed. The column can stand in the
+  middle or at the left or right edge (with a margin), e.g. credits on one half of the
+  picture and the main video on the other, the text at its full size. Optional colour
+  behind the column, as high as the picture, with its opacity (see-through).
 - Getting the NDI runtime is easier; it is still NDI's own download and never part of
   Fusion Live Studio (proprietary, not compatible with shipping it in a GPL package):
   - The Windows installer offers, when no NDI 6 runtime is installed, to download NDI's
@@ -30,6 +43,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   the source runs: the picture holds still for the added time, the source is not opened
   again. Inputs of the same camera share one delay (set on one, it is set on all), as they
   share the camera's pictures.
+- *Picture › Timing › Sound late* (0–500 ms) for cameras, IP cameras and NDI: when a
+  source's sound arrives later than its picture, its picture alone is held back by that
+  much, so they meet again. On a Mac, a USB camera's microphone was about 170 ms behind
+  its picture in recordings, while the timestamps of both looked in time. Like the delay,
+  it is the camera's: set on one input, it is set on all inputs of that camera.
 ### Changed
 - A camera used by several inputs is opened once: the first input that opens it shares
   each picture (and its sound, when the inputs take the same sound) with the other inputs
@@ -103,6 +121,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
   An input type this version does not know now asks to update the application instead of
   calling the file damaged.
+### Added
+- Timing in the log, every 10 s, to find where picture and sound part ways: how long after
+  their capture a camera's (IP camera's, NDI source's, audio device's) pictures and sound
+  reach the application, how long after the inputs arrived Program's pictures are made, and
+  how long the master mix takes in the audio engine ("Timing of …" lines).
 - Recordings, streams and the replay buffer: after the audio engine starts again (another
   output device or the monitor switched on or off), the sound is back in step with the
   picture after half a second instead of two seconds (it was up to about 60 ms late until

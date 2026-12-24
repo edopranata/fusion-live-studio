@@ -20,6 +20,7 @@ Panel {
     property bool menuInputHasVideo
     property bool menuInputTone
     property bool menuTextTimed // text input that counts time
+    property bool menuTextCredits // credits roll
     property var menuInputGroups: [] // ids of the groups the input is in
     property bool menuInputMini
     property bool menuInputHasPtz
@@ -65,8 +66,9 @@ Panel {
         root.menuInputGroups = model.groups
         root.menuInputMini = model.mini
         root.menuInputHasPtz = model.hasPtz
-        root.menuTextTimed = model.type === "text"
-                && ["timer", "countdown"].indexOf(root.inputModel.textSettings(model.inputId).kind) >= 0
+        const textKind = model.type === "text" ? root.inputModel.textSettings(model.inputId).kind : ""
+        root.menuTextTimed = ["timer", "countdown"].indexOf(textKind) >= 0
+        root.menuTextCredits = textKind === "credits"
         inputMenu.popup()
     }
 
@@ -593,6 +595,21 @@ Panel {
             }
             onObjectAdded: (index, object) => inputMenu.insertItem(4 + index, object)
             onObjectRemoved: (index, object) => inputMenu.removeItem(object)
+        }
+        // Credits: also on their tile, for credits shown as a layer or in a scene.
+        MenuItem {
+            text: qsTr("Play / Pause Credits")
+            visible: root.menuTextCredits
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.togglePlay(root.menuInputId)
+        }
+        MenuItem {
+            text: qsTr("Credits Back to the Start")
+            visible: root.menuTextCredits
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.seek(root.menuInputId, 0)
         }
         MenuItem {
             text: qsTr("PTZ Controller…")

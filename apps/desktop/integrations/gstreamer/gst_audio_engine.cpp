@@ -1,6 +1,7 @@
 #include "gstreamer/gst_audio_engine.h"
 
 #include "audio/channel_dsp.h"
+#include "core/lag_stats.h"
 #include "core/logging.h"
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_runtime.h"
@@ -310,6 +311,8 @@ struct BusSink {
     QUuid hubId;
     // The master's loudness meter; null for the other buses.
     std::shared_ptr<GstAudioEngine::MasterLoudness> loudness;
+    // Master: how long after its inputs' sound arrived the mix leaves the mixer (the log).
+    core::LagStats lag;
 };
 
 // Interleaved stereo F32 samples of a bus buffer into the loudness meter.
@@ -337,7 +340,7 @@ void deleteBusSink(gpointer data)
 
 GstFlowReturn onBusSample(GstAppSink* sink, gpointer data)
 {
-    const auto* busSink = static_cast<BusSink*>(data);
+    auto* busSink = static_cast<BusSink*>(data);
     const SharedPtr& shared = busSink->shared;
     GstSample* sample = gst_app_sink_pull_sample(sink);
     if (!sample) {
@@ -351,6 +354,14 @@ GstFlowReturn onBusSample(GstAppSink* sink, gpointer data)
     if (active) {
         if (busSink->loudness) {
             measureLoudness(*busSink->loudness, sample);
+            // Blocks are stamped with their inputs' arrival (plus a channel's delay).
+            if (const auto lag = sampleLag(GST_ELEMENT(sink), sample, true)) {
+                if (const auto report = busSink->lag.add(lag->lagNs, lag->nowNs)) {
+                    qCInfo(lcAudio).noquote() << "Timing of the audio mix: the master leaves the mixer"
+                                              << report->averageMs << "ms after its inputs' sound arrived (min"
+                                              << report->minMs << ", max" << report->maxMs << ")";
+                }
+            }
         }
         shared->audioHub->publish(busSink->hubId, sample);
     }
@@ -1351,7 +1362,7 @@ void GstAudioEngine::rebuild()
             GST_APP_SINK(built.value().busSinks[static_cast<std::size_t>(application::busIndex(bus))]),
             &callbacks,
             new BusSink{shared, application::audioBusHubId(bus),
-                        bus == application::AudioBus::Master ? m_loudness : nullptr},
+                        bus == application::AudioBus::Master ? m_loudness : nullptr, {}},
             &deleteBusSink);
     }
     GstBus* bus = gst_element_get_bus(m_pipeline);

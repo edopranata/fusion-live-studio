@@ -201,6 +201,21 @@ ScrollView {
                 HoverHandler { id: delayHover }
             }
         }
+        // A camera whose microphone arrives later than its picture: only the picture waits.
+        RowLayout {
+            visible: root.picture.delayAvailable && root.picture.soundLateAvailable
+            Layout.fillWidth: true
+            spacing: Theme.spacing
+            StyleLabel { text: qsTr("Sound late") }
+            Stepper {
+                from: 0; to: 500; stepSize: 10; suffix: " ms"
+                value: root.picture.soundLateMs
+                onEdited: v => root.picture.setSoundLateMs(v)
+                ToolTip.visible: soundLateHover.hovered
+                ToolTip.text: qsTr("Sound is late by this much: holds this source's picture back alone, so picture and sound meet again.")
+                HoverHandler { id: soundLateHover }
+            }
+        }
         Item { Layout.preferredHeight: 4 }
     }
 

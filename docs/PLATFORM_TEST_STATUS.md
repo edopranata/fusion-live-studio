@@ -52,10 +52,11 @@ started by a person, and there is no Linux package yet.
 | PowerPoint (.pptx), built-in converter | 🟢 | 🟡 | 🟡 | Checked with the user's own files (2026-12-12) |
 | Page change of PDF / PowerPoint with the project's fade | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): checked by the user in the dev build |
 | PowerPoint converter through Microsoft PowerPoint | 🟡 | ⚪ | ⚪ | macOS only (AppleScript); needs a licensed PowerPoint |
-| Browser input (web page) | 🟢 | 🟡 | 🟡 | Windows CI has no GPU: 11 page tests left out there |
+| Browser input (web page) | 🟢 | 🟡 | 🟡 | Windows CI has no GPU: 14 page tests left out there |
 | Web presentation and clicker (Google Slides, Canva) | 🟡 | 🟡 | 🟡 | |
 | Text input: lower third, ticker on air | 🟢 | 🟡 | 🟡 | Windows: the ticker runs (log), on air not reported yet |
 | Ticker / text background transparency | 🟢 | 🟢 | 🟡 | Windows (2026-12-23): transparent background over the video, seen with the Credits input (PR #16 test build); Windows CI draws pages without transparency (no GPU) |
+| Credits roll over the closing video (layer or scene), editor, speed, time left | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): tried by the user in the dev build as a layer over a video, with the editor, colour band and a half-picture column; not released yet |
 | Window capture (an application's window) | 🟢 | 🟡 | ⚪ | Teams window as an input; Windows (2026-12-22): Windows Graphics Capture, tested with a window of the test process; picture checked by the user with Teams |
 | Sound of a captured window | 🟡 | 🟡 | ⚪ | Windows: WASAPI process loopback; works with a test process (2026-12-23); the new Microsoft Teams app gives process loopback silence only (also known from OBS; microsoft/Windows-classic-samples#414): its sound is taken from its output device as an audio input |
 | Chroma key (green screen) | 🟡 | 🟡 | 🟡 | |
