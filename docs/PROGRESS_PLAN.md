@@ -1,7 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-16
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.

@@ -4,13 +4,6 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
-### Changed
-- USB cameras that offer MJPEG (most webcams on Windows and Linux) are now opened in that
-  mode and decoded by the application. Uncompressed 1080p takes 1–2 Gbit/s of USB; two
-  such cameras on one USB controller starved one another (a Cam Link stopped sending
-  pictures as soon as a USB camera was added). MJPEG takes about a tenth of that. A camera
-  that does not deliver its MJPEG mode is moved to the uncompressed one; HDMI capture
-  devices (uncompressed only) and cameras on macOS are opened as before.
 ### Added
 - Credits input (*Add Input › Text › Credits*): names roll up over the closing video with a
   transparent background, from below the picture until the last line has left it. Written
@@ -48,13 +41,6 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   much, so they meet again. On a Mac, a USB camera's microphone was about 170 ms behind
   its picture in recordings, while the timestamps of both looked in time. Like the delay,
   it is the camera's: set on one input, it is set on all inputs of that camera.
-### Changed
-- A camera used by several inputs is opened once: the first input that opens it shares
-  each picture (and its sound, when the inputs take the same sound) with the other inputs
-  of that camera, which keep their own crop, position and layers. When that input stops,
-  another one takes the camera over. On Windows, where a camera can be opened only once,
-  two inputs of one camera took it from each other every 3 seconds.
-### Added
 - Master output, separate from the monitor (*Audio Mixer › Master out*): the master as
   streamed (after its fader and limiter; solo does not change it) on an output of this
   computer, e.g. a sound card or a mixing desk over USB for the venue's sound system, with
@@ -65,6 +51,34 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - "Default output" of the monitor and the master output follows the system's choice while
   the application runs (a sound card chosen in the system's sound settings), on macOS and
   Windows.
+- Timing in the log, every 10 s, to find where picture and sound part ways: how long after
+  their capture a camera's (IP camera's, NDI source's, audio device's) pictures and sound
+  reach the application, how long after the inputs arrived Program's pictures are made, and
+  how long the master mix takes in the audio engine ("Timing of …" lines).
+- Recordings, streams and the replay buffer: after the audio engine starts again (another
+  output device or the monitor switched on or off), the sound is back in step with the
+  picture after half a second instead of two seconds (it was up to about 60 ms late until
+  then). The log no longer reports such a restart as "audio timing moved by" many seconds:
+  that was the time since the engine's last start, not a move of the sound; it now says
+  "audio source started again". Dragging the monitor volume no longer writes a "Monitor
+  on" line for each step.
+- A camera opened before its microphone was listed (at the start of the application on a
+  Mac the cameras are listed a moment before the audio inputs) stayed without sound until
+  it was started again by hand. The camera is now opened again, once, as soon as its
+  sound device is listed.
+
+### Changed
+- USB cameras that offer MJPEG (most webcams on Windows and Linux) are now opened in that
+  mode and decoded by the application. Uncompressed 1080p takes 1–2 Gbit/s of USB; two
+  such cameras on one USB controller starved one another (a Cam Link stopped sending
+  pictures as soon as a USB camera was added). MJPEG takes about a tenth of that. A camera
+  that does not deliver its MJPEG mode is moved to the uncompressed one; HDMI capture
+  devices (uncompressed only) and cameras on macOS are opened as before.
+- A camera used by several inputs is opened once: the first input that opens it shares
+  each picture (and its sound, when the inputs take the same sound) with the other inputs
+  of that camera, which keep their own crop, position and layers. When that input stops,
+  another one takes the camera over. On Windows, where a camera can be opened only once,
+  two inputs of one camera took it from each other every 3 seconds.
 
 ### Fixed
 - A chosen monitor device (and master output device) played on the default output after a
@@ -78,8 +92,6 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Window input option *Show the mouse pointer when it is over the window* (macOS and Windows;
   off by default, setting `window_cursor`). A pointer that is part of the window's own picture,
   such as the presenter's pointer in a screen shared in a meeting, stays visible.
-
-### Fixed
 - The status of a window input whose window is not open no longer names the window: it is
   logged, and meeting titles hold names and e-mail addresses (macOS and Windows).
 - PDF and PowerPoint inputs change their page like Preview goes to Program: with the
@@ -91,7 +103,6 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   layer) lost its device or failed. Until now the monitors kept its last picture, which
   looked live; only the input's tile said "Disconnected". The bar is on the operator's
   monitors only, never in the stream, recording or fullscreen output.
-### Fixed
 - Windows: a USB microphone or camera sound plugged in again did not come back until the
   application was restarted (neither in *Add Input* nor as a running input): GStreamer's
   WASAPI device provider did not report it, and *Refresh* still showed its old list. Audio
@@ -121,22 +132,6 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
   An input type this version does not know now asks to update the application instead of
   calling the file damaged.
-### Added
-- Timing in the log, every 10 s, to find where picture and sound part ways: how long after
-  their capture a camera's (IP camera's, NDI source's, audio device's) pictures and sound
-  reach the application, how long after the inputs arrived Program's pictures are made, and
-  how long the master mix takes in the audio engine ("Timing of …" lines).
-- Recordings, streams and the replay buffer: after the audio engine starts again (another
-  output device or the monitor switched on or off), the sound is back in step with the
-  picture after half a second instead of two seconds (it was up to about 60 ms late until
-  then). The log no longer reports such a restart as "audio timing moved by" many seconds:
-  that was the time since the engine's last start, not a move of the sound; it now says
-  "audio source started again". Dragging the monitor volume no longer writes a "Monitor
-  on" line for each step.
-- A camera opened before its microphone was listed (at the start of the application on a
-  Mac the cameras are listed a moment before the audio inputs) stayed without sound until
-  it was started again by hand. The camera is now opened again, once, as soon as its
-  sound device is listed.
 
 ## [0.2.0] - 2026-12-16
 
