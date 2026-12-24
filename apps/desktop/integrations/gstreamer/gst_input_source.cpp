@@ -1518,7 +1518,10 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     std::unique_ptr<GstElement, decltype(&gst_object_unref)> delayQueue(
         delayChanged && m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), kPictureDelayName) : nullptr,
         gst_object_unref);
-    const bool delayLive = !delayChanged || delayQueue;
+    // An input that follows another one's camera shows that one's pictures, held back by its
+    // queue: the same delay is set on every input of the camera (PictureEditorModel), so the
+    // follower has nothing to change.
+    const bool delayLive = !delayChanged || delayQueue || m_following;
     const auto withoutOptions = [delayLive](QJsonObject settings) {
         for (const char* key : {keys::kLoop, keys::kAutoPlay, keys::kAutoPause, keys::kIsoRecord,
                                 keys::kBufferSeconds, keys::kReplaySeconds, keys::kLayerPosition, keys::kPicture,

@@ -10,7 +10,8 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   together, so sources that arrive at different times line up (a USB camera was about
   230 ms ahead of an IP camera and an HDMI capture of the same camera). It changes while
   the source runs: the picture holds still for the added time, the source is not opened
-  again.
+  again. Inputs of the same camera share one delay (set on one, it is set on all), as they
+  share the camera's pictures.
 ### Changed
 - A camera used by several inputs is opened once: the first input that opens it shares
   each picture (and its sound, when the inputs take the same sound) with the other inputs

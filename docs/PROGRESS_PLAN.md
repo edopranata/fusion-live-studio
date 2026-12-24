@@ -231,7 +231,12 @@ live updates). Drawn by one page template on the renderer of M7g.
   `GstInputsTest.PictureDelayChangesWhileRunning`,
   `AudioMixerTest.PictureDelayHoldsTheSoundOfItsInputBackToo`,
   `PictureDelay.LiveSourcesOnlyAndWithinItsLimit`. With shared cameras (PR #17) the
-  followers get the leader's delayed pictures.
+  followers get the leader's delayed pictures; a delay set on a follower alone delayed its
+  sound but not its picture, and opened it again (Windows check 2026-12-23). Now the delay
+  is the camera's: `PictureEditorModel::setDelayMs` sets it on every input of the camera
+  (`application::sameCamera`), and a follower takes a delay change without a restart.
+  Tests: `PictureDelay.InputsOfOneCameraAreKnownByItsDeviceOrName`,
+  `SharedCameraTest.DelayOfTheCameraHoldsTheFollowersPicturesTooWithoutOpeningIt`.
 - Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
   inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
   camera once. `GstInputSource` keeps the inputs that opened a camera by camera key

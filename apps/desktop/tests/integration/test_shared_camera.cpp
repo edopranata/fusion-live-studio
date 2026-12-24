@@ -104,12 +104,18 @@ protected:
         }
     }
 
-    inputs::InputSource& add(const char* name)
+    static application::InputDefinition camera(const char* name)
     {
-        const auto input = application::makeInputDefinition(
+        return application::makeInputDefinition(
             InputType::Camera, QLatin1String(name),
             QJsonObject{{QLatin1String(keys::kDeviceId), QLatin1String(kFakeId)},
                         {QLatin1String(keys::kDeviceName), QLatin1String(kFakeName)}});
+    }
+
+    inputs::InputSource& add(const char* name) { return add(camera(name)); }
+
+    inputs::InputSource& add(const application::InputDefinition& input)
+    {
         m_sources.push_back(m_factory.create(input, {640, 360, {30, 1}}));
         return *m_sources.back();
     }
@@ -162,4 +168,32 @@ TEST_F(SharedCameraTest, AnotherInputTakesTheCameraOverWhenTheFirstStops)
     first.start();
     EXPECT_TRUE(runsWithPictures(first)) << "the first input now follows the second";
     EXPECT_EQ(g_opens.load(), 2);
+}
+
+// A delay is the camera's (set on each of its inputs): the follower shows the first input's
+// pictures, held back by its queue, and is not opened again (user's check on Windows,
+// 2026-12-23: the follower restarted and followed with pictures that were not delayed).
+TEST_F(SharedCameraTest, DelayOfTheCameraHoldsTheFollowersPicturesTooWithoutOpeningIt)
+{
+    auto firstDefinition = camera("Camera");
+    auto secondDefinition = camera("Camera 2");
+    inputs::InputSource& first = add(firstDefinition);
+    first.start();
+    ASSERT_TRUE(runsWithPictures(first));
+    inputs::InputSource& second = add(secondDefinition);
+    second.start();
+    ASSERT_TRUE(runsWithPictures(second));
+
+    for (auto* definition : {&firstDefinition, &secondDefinition}) {
+        definition->settings.insert(QLatin1String(keys::kPictureDelay), 400);
+    }
+    ASSERT_TRUE(second.updateDefinition(secondDefinition)) << "the follower takes it without a restart";
+    ASSERT_TRUE(first.updateDefinition(firstDefinition)) << "the first input changes its queue";
+    QTest::qWait(50); // a picture already on its way
+    const quint64 held = second.frameCount();
+    QTest::qWait(250);
+    EXPECT_LE(second.frameCount() - held, 1U) << "the follower's pictures wait in the first input's queue";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return second.frameCount() > held + 10; }, 10000)) << "and come again";
+    EXPECT_EQ(second.status(), inputs::InputStatus::Running);
+    EXPECT_EQ(g_opens.load(), 1) << "the camera was not opened again";
 }

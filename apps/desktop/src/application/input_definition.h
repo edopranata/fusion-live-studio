@@ -103,6 +103,10 @@ inline constexpr int kMaxPictureDelayMs = 500;
 [[nodiscard]] bool canDelayPicture(const InputDefinition& input);
 // The setting, within 0..kMaxPictureDelayMs; 0 where it does not apply.
 [[nodiscard]] int pictureDelayMs(const InputDefinition& input);
+// Whether two inputs are of the same camera (its device id, or its name where no id was
+// stored). They share the camera while running (one opens it, the others follow) and so
+// its timing: a delay set on one of them is set on all.
+[[nodiscard]] bool sameCamera(const InputDefinition& a, const InputDefinition& b);
 
 // Whether the input can be recorded to its own file (ISO recording): live video sources
 // and clips, not images or the replay input.
