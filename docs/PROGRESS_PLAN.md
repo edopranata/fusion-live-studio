@@ -219,6 +219,13 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Mono microphone on one side only (user, 2026-12-16, MacBook microphone to Bluetooth
+  headphones): osxaudiosrc lists the built-in microphone as channels=1 first, then as
+  stereo (channel-mask 0x3); the tail asked for stereo and got the stereo one with sound on
+  one side. `addOwnChannels` puts a capsfilter with the first listed channel count between
+  the device and the tail (audio inputs and camera sound); audioconvert spreads mono over
+  both sides. No automated test (audiotestsrc fills both sides either way); needs the
+  user's check.
 - Sound timing after an audio engine restart (user's Mac log, 2026-12-23: "replay buffer
   audio timing moved by 116699 ms" after choosing another master output). The engine's
   timestamps begin again at each rebuild; the encoders' `output::TimestampMapper` anchors

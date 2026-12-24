@@ -124,6 +124,29 @@ AudioTail addAudioTail(GstBin* bin, bool sync)
     return {e[0], e[3]};
 }
 
+// An audio device can be listed in several channel counts: macOS offers a mono microphone
+// (the MacBook's, a USB camera's) as stereo too, and then fills one side only. Asked for the
+// count it lists first, its own, the sound is mono and the tail spreads it over both sides.
+// Returns the capsfilter to link the source to (added to bin), or null when the device
+// lists no fixed count first (then the tail takes what comes).
+GstElement* addOwnChannels(GstBin* bin, GstCaps* deviceCaps)
+{
+    int channels = 0;
+    if (!deviceCaps || gst_caps_get_size(deviceCaps) == 0 ||
+        !gst_structure_get_int(gst_caps_get_structure(deviceCaps, 0), "channels", &channels) || channels <= 0) {
+        return nullptr;
+    }
+    GstElement* filter = gst_element_factory_make("capsfilter", nullptr);
+    if (!filter) {
+        return nullptr;
+    }
+    GstCaps* caps = gst_caps_new_simple("audio/x-raw", "channels", G_TYPE_INT, channels, nullptr);
+    g_object_set(filter, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    gst_bin_add(bin, filter);
+    return filter;
+}
+
 // Element name and object data of a camera source that opens its camera by place in a list
 // (avfvideosrc device-index, GStreamer 1.28 on macOS); the data is the camera's id.
 constexpr const char* kCameraSourceName = "camera-source";
@@ -2029,8 +2052,15 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
         return nullptr;
     }
     gst_bin_add(bin, source);
+    GstCaps* deviceCaps = m_audioMonitor->capabilities(*device);
+    GstElement* own = addOwnChannels(bin, deviceCaps);
+    if (deviceCaps) {
+        gst_caps_unref(deviceCaps);
+    }
     const AudioTail tail = addAudioTail(bin, false);
-    if (!tail.sink || !gst_element_link(source, tail.first)) {
+    const bool linked = tail.sink && (own ? gst_element_link_many(source, own, tail.first, nullptr)
+                                          : gst_element_link(source, tail.first));
+    if (!linked) {
         gst_bin_remove(bin, source);
         qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: the audio input"
                            << device->displayName << "could not be linked";
@@ -2284,8 +2314,15 @@ Result<GstInputSource::Pipeline> GstInputSource::buildAudioDevice()
     }
     GstElement* pipeline = gst_pipeline_new(nullptr);
     gst_bin_add(GST_BIN(pipeline), source);
+    GstCaps* deviceCaps = m_deviceMonitor->capabilities(*device);
+    GstElement* own = addOwnChannels(GST_BIN(pipeline), deviceCaps);
+    if (deviceCaps) {
+        gst_caps_unref(deviceCaps);
+    }
     const AudioTail tail = addAudioTail(GST_BIN(pipeline), false);
-    if (!tail.sink || !gst_element_link(source, tail.first)) {
+    const bool linked = tail.sink && (own ? gst_element_link_many(source, own, tail.first, nullptr)
+                                          : gst_element_link(source, tail.first));
+    if (!linked) {
         gst_object_unref(gst_object_ref_sink(pipeline));
         return linkFailure(m_definition.name);
     }

@@ -40,7 +40,7 @@ started by a person, and there is no Linux package yet.
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
 | Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
-| Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
+| Microphone / audio interface | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the MacBook microphone heard on both sides after PR #23 (was right only), monitored on Bluetooth headphones (their own delay of about 0.2 s); Windows lists the Realtek microphone and ASIO; not used yet |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |
 | Picture input, files dropped on the Inputs panel | 🟡 | 🟡 | 🟡 | |
 | PDF input and page bar | 🟢 | 🟡 | 🟡 | |
