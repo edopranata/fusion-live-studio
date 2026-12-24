@@ -5,6 +5,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Windows development setup (`scripts/ci/windows_install_deps.ps1`) runs on a PC, not only
+  on CI: no longer stops when `RUNNER_TEMP` is not set, finds Ninja in Visual Studio, uses
+  winget when Chocolatey is not installed, and leaves no `aqtinstall.log` in the repository.
 - A project made with a newer version no longer fails to open as "damaged": a text input of
   a kind this version does not know (e.g. Credits in an older version) is opened and saved
   as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
