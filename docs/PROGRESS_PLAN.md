@@ -490,9 +490,10 @@ merged after release 0.2.0.
   (`RecordingManager::snapshotPath`, `ui::SnapshotModel`: `ProgramOutput::lastFrame` to
   PNG on a worker thread), cache and logs (`core::folderUsage` / `removeFolderContents`,
   `PresentationConverter::clearCache` keeps shown PDFs and refuses during a conversion,
-  `OpenFonts::clear`, `ui::StorageModel`, `CacheLogsDialog.qml`). The application has no
-  other cache of its own: the replay buffer is removed at exit, recovery copies are not a
-  cache, web pages use an off-the-record profile. Tests: `FolderUsage.*` (3),
+  `OpenFonts::clear`, `ui::StorageModel`, `CacheLogsDialog.qml`; since 2026-12-24 the
+  Settings window's `StoragePage.qml`). The application has no other cache of its own:
+  the replay buffer is removed at exit, recovery copies are not a cache, web pages use an
+  off-the-record profile. Tests: `FolderUsage.*` (3),
   `RecordingManagerTest.TheDefaultFolderCanChangeAndSnapshotsGoWithTheRecordings`,
   `AppSettingsTest` extended. Offscreen: snapshot 1920×1080 written, cache (3 files) cleared,
   19 old logs deleted, dialogs shown. Done; tried by the user.
@@ -853,6 +854,15 @@ merged after release 0.2.0.
   440-pixel-high controller window; the window grows to fit it and the form scrolls on low
   screens. Checked by the user.
 - Not covered by this test: the picture on a real display, cameras, NDI, sound devices.
+- One Settings window (user request 2026-12-24): `SettingsWindow.qml` with the pages
+  `AppSettingsPage`, `ProjectSettingsPage`, `OutputSettingsPage`, `StoragePage` and
+  `PreflightPage` (each a `SettingsPage` of `SettingsGroup`s) replaces the Application,
+  Output and Cache and Logs dialogs and the menu's Project Settings and Pre-flight dialogs.
+  The search matches a group's heading, keywords, labels, options and field hints (never
+  typed text: it may be a stream key). Outputs are saved only when changed; the project's
+  format only when changed. `ProjectForm` is shared with the New Project dialog,
+  `PreflightResults` with the pre-flight dialog of STREAM. Checked by offscreen screenshots
+  of every page, with and without a project, and of a search.
 - Muted disabled items (user request 2026-12-24): the window palette in `Main.qml` had one
   set of colours for every state, so disabled menu items looked enabled; its `disabled`
   group now uses `Theme.textDisabled` (menus, Basic-style controls). Checked by rendering

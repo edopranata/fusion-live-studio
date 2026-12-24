@@ -2,27 +2,25 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Cache and log files of the application: their size, and removing them by hand. Each
-// removal asks first and says what follows from it. Projects, recordings and settings are
-// never touched here.
-FlatDialog {
+// Settings window page: cache and log files of the application, their size, and removing
+// them by hand. Each removal asks first and says what follows from it; it is done at once,
+// not by the window's OK. Projects, recordings and settings are never touched here.
+SettingsPage {
     id: root
 
     required property StorageModel storage
 
+    function load() {
+        root.storage.refresh()
+    }
+
+    pageId: "storage"
     title: qsTr("Cache and Logs")
-    modal: true
-    width: 480
-    anchors.centerIn: Overlay.overlay
-    standardButtons: Dialog.Close
 
-    onAboutToShow: root.storage.refresh()
-
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 10
-
-        SectionLabel { text: qsTr("Cache") }
+    SettingsGroup {
+        title: qsTr("Cache")
+        keywords: qsTr("powerpoint fonts disk space clear")
+        filter: root.filter
         Text {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -45,14 +43,19 @@ FlatDialog {
             font.pixelSize: Theme.fontSmall
         }
         FlatButton {
+            Layout.alignment: Qt.AlignLeft
             visible: root.storage.hasCache
             implicitHeight: 28
             text: qsTr("Clear Cache…")
             enabled: root.storage.cacheFiles > 0
             onClicked: confirmCache.open()
         }
+    }
 
-        SectionLabel { text: qsTr("Application log") }
+    SettingsGroup {
+        title: qsTr("Application log")
+        keywords: qsTr("logs files diagnostics delete")
+        filter: root.filter
         Text {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -84,10 +87,8 @@ FlatDialog {
                 onClicked: confirmLogs.open()
             }
         }
-
         Text {
             Layout.fillWidth: true
-            Layout.topMargin: 4
             wrapMode: Text.WordWrap
             text: qsTr("Projects, recordings, snapshots, settings and stream keys are never removed here.")
             color: Theme.textDisabled

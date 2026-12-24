@@ -101,7 +101,7 @@ set(FUSION_QML_FILES
     qml/components/PanelDivider.qml
     qml/components/PropertySlider.qml
     qml/components/PercentField.qml
-    qml/components/AppSettingsDialog.qml
+    qml/components/AppSettingsPage.qml
     qml/components/AudioMixerPanel.qml
     qml/components/PlaybackBar.qml
     qml/components/DocumentBar.qml
@@ -117,7 +117,7 @@ set(FUSION_QML_FILES
     qml/components/FlatTextField.qml
     qml/components/IconButton.qml
     qml/components/FlatDialog.qml
-    qml/components/OutputSettingsDialog.qml
+    qml/components/OutputSettingsPage.qml
     qml/components/ReplayPanel.qml
     qml/components/OutputButton.qml
     qml/components/WelcomeView.qml
@@ -132,7 +132,16 @@ set(FUSION_QML_FILES
     qml/components/PreflightDialog.qml
     qml/components/LoudnessReadout.qml
     qml/components/HeaderClock.qml
-    qml/components/CacheLogsDialog.qml
+    qml/components/StoragePage.qml
+    qml/components/SettingsWindow.qml
+    qml/components/SettingsPage.qml
+    qml/components/SettingsGroup.qml
+    qml/components/SettingRow.qml
+    qml/components/SettingNote.qml
+    qml/components/ProjectForm.qml
+    qml/components/ProjectSettingsPage.qml
+    qml/components/PreflightResults.qml
+    qml/components/PreflightPage.qml
     qml/components/PtzPicturePanel.qml
     qml/components/PtzBar.qml
     qml/components/PtzJoystick.qml
