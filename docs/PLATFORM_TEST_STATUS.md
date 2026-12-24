@@ -1,6 +1,6 @@
 # Platform Test Status
 
-Last updated: 2026-12-16
+Last updated: 2026-12-24
 
 What has been tried by a person on a real computer with real devices, per platform, and
 what is only covered by automated tests so far. Automated tests (`ctest`) run on every
@@ -41,16 +41,16 @@ started by a person, and there is no Linux package yet.
 | Camera plugged in or out while the app runs | 🟡 | 🟡 | 🟡 | |
 | Monitor sound after a USB device is plugged in or out | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the monitor stopped until a restart; fix waiting for a check |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
-| Microphone / audio interface | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the MacBook microphone heard on both sides after PR #23 (was right only), monitored on Bluetooth headphones (their own delay of about 0.2 s); Windows lists the Realtek microphone and ASIO; not used yet |
+| Microphone / audio interface | 🟢 | 🟢 | 🟡 | Mac (2026-12-16): the MacBook microphone heard on both sides after PR #23 (was right only), monitored on Bluetooth headphones (their own delay of about 0.2 s); Windows (2026-12-23): the OBSBOT Tiny 2 microphone as the camera's sound, a mono microphone with equal L and R meters (PR #23 test build); the Realtek microphone and ASIO are listed |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |
 | Picture input, files dropped on the Inputs panel | 🟡 | 🟡 | 🟡 | |
-| PDF input and page bar | 🟢 | 🟡 | 🟡 | |
+| PDF input and page bar | 🟢 | 🟢 | 🟡 | Windows (2026-12-23): pages on Program, changed from the page bar |
 | PowerPoint (.pptx), built-in converter | 🟢 | 🟡 | 🟡 | Checked with the user's own files (2026-12-12) |
 | PowerPoint converter through Microsoft PowerPoint | 🟡 | ⚪ | ⚪ | macOS only (AppleScript); needs a licensed PowerPoint |
 | Browser input (web page) | 🟢 | 🟡 | 🟡 | Windows CI has no GPU: 11 page tests left out there |
 | Web presentation and clicker (Google Slides, Canva) | 🟡 | 🟡 | 🟡 | |
 | Text input: lower third, ticker on air | 🟢 | 🟡 | 🟡 | Windows: the ticker runs (log), on air not reported yet |
-| Ticker / text background transparency | 🟢 | 🟡 | 🟡 | Windows CI draws pages without transparency (no GPU); needs a check on the PC |
+| Ticker / text background transparency | 🟢 | 🟢 | 🟡 | Windows (2026-12-23): transparent background over the video, seen with the Credits input (PR #16 test build); Windows CI draws pages without transparency (no GPU) |
 | Window capture (an application's window) | 🟢 | ⚪ | ⚪ | Teams window as an input; Windows: planned (Windows Graphics Capture) |
 | Sound of a captured window | 🟡 | ⚪ | ⚪ | |
 | Chroma key (green screen) | 🟡 | 🟡 | 🟡 | |
@@ -65,7 +65,7 @@ started by a person, and there is no Linux package yet.
 | Preview / Program, CUT, AUTO, transitions | 🟢 | 🟢 | 🟡 | Windows: auto fade in the log |
 | T-bar | 🟢 | 🟡 | 🟡 | |
 | Scenes and Program layers, Restore Layers | 🟢 | 🟡 | 🟡 | |
-| Replay: IN / OUT, REPLAY LAST, speeds, Take | 🟡 | 🟡 | 🟡 | |
+| Replay: IN / OUT, REPLAY LAST, speeds, Take | 🟡 | 🟡 | 🟡 | Windows (2026-12-23): replays cut and played on air, sound in step (PR #29 test build); speeds and Take not tried yet |
 | Pre-flight check, countdown, interface size | 🟢 | 🟡 | 🟡 | |
 | Keyboard shortcuts | 🟢 | 🟡 | 🟡 | |
 
@@ -78,7 +78,7 @@ started by a person, and there is no Linux package yet.
 | Channel filters: gate, EQ, compressor | 🟡 | 🟡 | 🟡 | Needs a check by ear |
 | Buses A/B and routing to a stream or recording | 🟡 | 🟡 | 🟡 | |
 | Audio follows video (AFV), backsound files | 🟢 | 🟡 | 🟡 | |
-| Picture and sound in sync in a recording (clap test) | 🟡 | 🟡 | 🟡 | |
+| Picture and sound in sync in a recording (clap test) | 🟡 | 🟢 | 🟡 | Windows (2026-12-23): clap in step in the recording and in replays, also after the output was switched (PR #29 test build) |
 
 ## Outputs
 
@@ -87,14 +87,14 @@ started by a person, and there is no Linux package yet.
 | Stream (RTMP) to YouTube / Facebook, several at once | 🟢 | 🟡 | 🟡 | |
 | Stream key kept in the OS credential store | 🟢 | 🟡 | 🟡 | macOS Keychain; Windows Credential Manager; Linux Secret Service |
 | SRT stream | 🟡 | 🟡 | 🟡 | Windows: the crash on exit after an SRT stream is fixed (2026-12-22: stopped outputs now free their pipeline); the SRT loopback test runs in Windows CI again |
-| Recording to a file | 🟢 | 🟡 | 🟡 | |
-| Hardware encoder | 🟢 | 🟡 | 🟡 | Mac: VideoToolbox; Windows: NVENC expected on the RTX laptop (the log names the encoder) |
+| Recording to a file | 🟢 | 🟢 | 🟡 | Windows (2026-12-23): two recordings started and finished cleanly (MKV) |
+| Hardware encoder | 🟢 | 🟢 | 🟡 | Mac: VideoToolbox; Windows: NVENC (`nvh264enc`, 20 Mbps recording) on the RTX laptop (2026-12-23, log) |
 | ISO files per input, MP4 copies | 🟡 | 🟡 | 🟡 | |
 | Fullscreen Program on the external display | 🟢 | 🟢 | 🟡 | Windows: opened on the laptop's display (2026-12-15); fixed, checked on the laptop with an external display (2026-12-16) |
 | Multiview on a second display | 🟢 | 🟡 | 🟡 | |
 | Output stays above other applications (Teams room window) | 🟡 | 🟡 | ⚪ | Not built for Linux |
 | Display unplugged while the output is open | 🟡 | 🟡 | 🟡 | |
-| NDI output (NDI Virtual Camera in Teams) | 🟢 | 🟡 | 🟡 | Windows needs NDI Tools |
+| NDI output (NDI Virtual Camera in Teams) | 🟢 | 🟡 | 🟡 | Windows (2026-12-24): with NDI Tools 6 the output starts (log); not yet seen in a receiver |
 | FRAMES LOST warning under heavy load | 🟡 | 🟡 | 🟡 | |
 | Closing while streaming and recording | 🟡 | 🟡 | 🟡 | |
 
