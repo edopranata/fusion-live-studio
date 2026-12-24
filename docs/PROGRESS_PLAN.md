@@ -289,6 +289,10 @@ merged after release 0.2.0.
   `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
   `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
   `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
+  Fixed 2026-12-24 (Windows: headphones unplugged and plugged in again stayed on the laptop
+  speakers): a chosen device that leaves the list is waited for and opened when it returns.
+  Test: `AudioEngineTest.ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain`.
+
 - Sound late per input (user's recordings 2026-12-23, OBSBOT on a Mac: sound ~160–180 ms
   behind its picture in Fusion, in time in QuickTime; the timing log and
   a recording test show the timestamps and the recorder in time, so the offset comes

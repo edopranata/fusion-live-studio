@@ -482,12 +482,21 @@ TEST_F(AudioEngineTest, OutputsOnTheDefaultFollowANewSystemDefault)
     engine.stopBlocking();
 }
 
-TEST_F(AudioEngineTest, ChosenOutputListedAfterTheStartIsOpened)
+namespace {
+
+bool registerFakeOutputPlugin()
 {
     static const bool registered = gst_plugin_register_static(
         GST_VERSION_MAJOR, GST_VERSION_MINOR, "fusionfakeoutput", "An output device for the tests",
         registerFakeOutput, "1.0", "LGPL", "fusion", "fusion", "https://example.invalid");
-    ASSERT_TRUE(registered);
+    return registered;
+}
+
+} // namespace
+
+TEST_F(AudioEngineTest, ChosenOutputListedAfterTheStartIsOpened)
+{
+    ASSERT_TRUE(registerFakeOutputPlugin());
     media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput);
     ASSERT_TRUE(outputs.start());
     const QString chosen = QString::fromLatin1(kFakeOutputName);
@@ -530,6 +539,63 @@ TEST_F(AudioEngineTest, ChosenOutputListedAfterTheStartIsOpened)
     EXPECT_EQ(still, after);
 
     for (GstElement* e : {before, after, master, still}) {
+        if (e) {
+            gst_object_unref(e);
+        }
+    }
+    engine.stopBlocking();
+    gst_device_provider_device_remove(provider, device);
+    gst_object_unref(device);
+    gst_object_unref(provider);
+}
+
+TEST_F(AudioEngineTest, ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain)
+{
+    ASSERT_TRUE(registerFakeOutputPlugin());
+    GstDeviceProvider* provider = gst_device_provider_factory_get_by_name("fusionfakeoutputprovider");
+    ASSERT_NE(provider, nullptr);
+    GstDevice* device = GST_DEVICE(gst_object_ref_sink(makeFakeOutput()));
+    gst_device_provider_device_add(provider, device);
+    media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput);
+    ASSERT_TRUE(outputs.start());
+    const QString chosen = QString::fromLatin1(kFakeOutputName);
+
+    // Both outputs open on the chosen device, which is listed.
+    media::GstAudioEngine engine(m_factory.audioHub(), &outputs, QStringLiteral("fakesink"));
+    const QUuid tone = addTone();
+    engine.setMonitor({true, chosen, 1.0});
+    engine.setMasterOutput({true, chosen, 1.0});
+    engine.start(kSampleRate);
+    engine.setState(stateFor(tone));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.status() == AudioStatus::Running; }, kTimeoutMs));
+    GstElement* before = engine.monitorSinkForTests();
+    ASSERT_NE(before, nullptr);
+
+    // Unplugged: the list loses the device. The outputs were opened again already (Windows
+    // plays them on the default device); nothing is opened again now.
+    gst_device_provider_device_remove(provider, device);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return !outputs.find(chosen, chosen); }, kTimeoutMs));
+    emit outputs.devicesChanged();
+    GstElement* unplugged = engine.monitorSinkForTests();
+    EXPECT_EQ(unplugged, before);
+
+    // Plugged in again: the outputs go back to it.
+    gst_device_provider_device_add(provider, device);
+    GstElement* after = nullptr;
+    const bool reopened = QTest::qWaitFor(
+        [&]() {
+            if (after) {
+                gst_object_unref(after);
+            }
+            after = engine.monitorSinkForTests();
+            return after && after != before;
+        },
+        kTimeoutMs);
+    EXPECT_TRUE(reopened) << "the outputs were opened again on the device that came back";
+    GstElement* master = engine.masterOutputSinkForTests();
+    EXPECT_NE(master, nullptr);
+
+    for (GstElement* e : {before, unplugged, after, master}) {
         if (e) {
             gst_object_unref(e);
         }

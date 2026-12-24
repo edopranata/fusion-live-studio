@@ -4,6 +4,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- Headphones (or another chosen output device) unplugged and plugged in again: the master
+  output and the monitor now go back to them. On Windows the output was opened again while
+  the unplugged device was still listed, and played on the laptop speakers; the device list
+  then lost and regained the device without the output moving back, until it was chosen
+  again by hand. A chosen device that is no longer listed is now waited for.
+
 ### Added
 - A replay that has played to its end on Program now returns Program to the source it came
   from, with the project's transition (Replay panel option *Back to the previous source when
