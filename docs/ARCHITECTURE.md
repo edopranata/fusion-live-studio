@@ -187,7 +187,7 @@ appsrc slot 1 ─ videoconvert ─ videoscale (letterbox) ─ caps W×H ─┤ z
 | `SceneSource`, `SceneSourceFactory` | `src/scenes/scene_source.h` | Runtime scene: an `InputSource` whose definition can change while it runs |
 | `SceneManager` | `src/scenes/scene_manager.*` | Runs a source for each scene on Preview, on Program or in a running transition; forwards edits; recreates sources on format change |
 | `GstSceneSource`, `GstSceneSourceFactory` | `integrations/gstreamer/gst_scene_source.*` | Compositor pipeline per running scene |
-| `AppSettingsModel` | `app/viewmodels/app_settings_model.*` | Application Settings dialog: window at start, open the last project, interface size, output folder |
+| `AppSettingsModel` | `app/viewmodels/app_settings_model.*` | Application page of the Settings window: window at start, open the last project, interface size, output folder |
 | `ClockModel` | `app/viewmodels/clock_model.*` | Clock of the header and the countdown to the start of the show (`HeaderClock.qml`) |
 | `SnapshotModel` | `app/viewmodels/snapshot_model.*` | Snapshot of Program as PNG beside the recordings (button on the Program monitor) |
 | `StorageModel` | `app/viewmodels/storage_model.*` | Cache and Logs dialog: sizes, clearing the cache (converted presentations, fonts), deleting old logs |
@@ -334,7 +334,7 @@ and scenes keep showing it.
 | `RecordingManager` | `src/recording/recording_manager.*` | File name from project name and time (never overwrites), 1 GB free to start, stops below 256 MB free |
 | `GstOutputSink` | `integrations/gstreamer/gst_output_sink.*` | The GStreamer encoder pipeline (below) |
 | `ResourceMonitor` | `src/core/resource_monitor.*` | Process CPU (% of one core) and resident memory every 2 s |
-| `OutputViewModel`, `OutputSettingsDialog.qml`, `OutputButton.qml` | `app/` | STREAM / REC buttons with time and size, statistics and CPU/RAM in the status bar, settings dialog |
+| `OutputViewModel`, `OutputSettingsPage.qml`, `OutputButton.qml` | `app/` | STREAM / REC buttons with time and size, statistics and CPU/RAM in the status bar, Outputs page of the Settings window |
 
 ### Output path
 

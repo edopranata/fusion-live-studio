@@ -3,17 +3,22 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-// Stream and recording settings of the project, with up to four additional stream
-// destinations (Milestone 7f). Stream keys are entered here but never shown again: they go
-// to the system keychain.
-FlatDialog {
+// Settings window page: stream and recording settings of the project, with up to four
+// additional stream destinations (Milestone 7f), and the NDI output. Stream keys are entered
+// here but never shown again: they go to the system keychain. Applied with the window's OK,
+// only when something changed.
+SettingsPage {
     id: root
 
     required property OutputViewModel outputs
     required property NdiOutputModel ndi
+    // Stream and recording settings belong to the open project.
+    property bool hasProject: false
 
     // Edited copy of outputs.settings; written back on OK.
     property var values: ({})
+    // The settings as loaded, to see whether they changed.
+    property string loadedJson
 
     readonly property var protocols: [
         { value: "rtmp", text: "RTMP" },
@@ -45,11 +50,58 @@ FlatDialog {
         keyField.echoMode = TextInput.Password
         ndiNameField.text = ndi.name
         extraModel.clear()
+        if (root.unavailable) {
+            loadedJson = ""
+            return
+        }
         for (const d of (values.extraStreams ?? []))
             extraModel.append({ destId: d.id, name: d.name, active: d.enabled, protocol: d.protocol,
                                 serverUrl: d.serverUrl, videoKbps: d.videoKbps, audioKbps: d.audioKbps,
                                 encoder: d.encoder, keyframeSec: d.keyframeSec, audioBus: d.audioBus,
                                 key: "" })
+        loadedJson = JSON.stringify(edited())
+    }
+    // The settings as edited on the page (keys left out).
+    function edited() {
+        const copy = Object.assign({}, values)
+        copy.extraStreams = extraStreams()
+        return copy
+    }
+    function changed() {
+        if (keyField.text.length > 0 || ndiNameField.text.trim() !== ndi.name)
+            return true
+        for (let i = 0; i < extraModel.count; ++i) {
+            if (extraModel.get(i).key.length > 0)
+                return true
+        }
+        return JSON.stringify(edited()) !== loadedJson
+    }
+    function apply() {
+        if (root.unavailable || !changed()) {
+            cancel()
+            return
+        }
+        if (keyField.text.length > 0)
+            outputs.setStreamKey(keyField.text)
+        keyField.text = ""
+        const keys = []
+        for (let i = 0; i < extraModel.count; ++i) {
+            const d = extraModel.get(i)
+            if (d.key.length > 0)
+                keys.push({ id: d.destId, key: d.key })
+        }
+        if (outputs.saveSettings(edited())) {
+            for (const k of keys)
+                outputs.setDestinationKey(k.id, k.key)
+        }
+        extraModel.clear()
+        if (ndiNameField.text.trim() !== ndi.name)
+            ndi.setName(ndiNameField.text)
+    }
+    // Typed keys are forgotten, whatever happens.
+    function cancel() {
+        keyField.text = ""
+        extraModel.clear()
     }
     // Additional destinations as edited in extraModel (keys left out: they go to the keychain).
     function extraStreams() {
@@ -97,54 +149,20 @@ FlatDialog {
         values = copy
     }
 
-    title: qsTr("Output Settings")
-    modal: true
-    width: 620
-    height: Math.min(implicitHeight, (Overlay.overlay ? Overlay.overlay.height : implicitHeight) - 40)
-    anchors.centerIn: Overlay.overlay
-    standardButtons: Dialog.Ok | Dialog.Cancel
-
-    onAboutToShow: load()
-    onAccepted: {
-        if (keyField.text.length > 0)
-            outputs.setStreamKey(keyField.text)
-        keyField.text = ""
-        const keys = []
-        for (let i = 0; i < extraModel.count; ++i) {
-            const d = extraModel.get(i)
-            if (d.key.length > 0)
-                keys.push({ id: d.destId, key: d.key })
-        }
-        const copy = Object.assign({}, values)
-        copy.extraStreams = extraStreams()
-        if (outputs.saveSettings(copy)) {
-            for (const k of keys)
-                outputs.setDestinationKey(k.id, k.key)
-        }
-        extraModel.clear()
-        if (ndiNameField.text.trim() !== ndi.name)
-            ndi.setName(ndiNameField.text)
-    }
-    onRejected: {
-        keyField.text = ""
-        extraModel.clear()
-    }
+    pageId: "outputs"
+    title: qsTr("Outputs")
+    unavailable: !root.hasProject
+    unavailableText: qsTr("Open or create a project to change its stream and recording settings.")
 
     ListModel { id: extraModel }
 
-    ScrollView {
-    id: scroll
-    anchors.fill: parent
-    contentWidth: availableWidth
-    clip: true
-
-    ColumnLayout {
-        width: scroll.availableWidth
-        spacing: 10
-
-        SectionTitle { text: qsTr("STREAM") }
+    SettingsGroup {
+        title: qsTr("Stream")
+        keywords: qsTr("rtmp srt server key bitrate encoder keyframe youtube")
+        filter: root.filter
         GridLayout {
             Layout.fillWidth: true
+            Layout.maximumWidth: 680
             columns: 2
             columnSpacing: 12
             rowSpacing: 6
@@ -264,23 +282,20 @@ FlatDialog {
                 onEdited: v => root.setValue("keyframeSec", v)
             }
         }
+    }
 
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-
-        RowLayout {
-            Layout.fillWidth: true
-            SectionTitle {
-                Layout.fillWidth: true
-                text: qsTr("ADDITIONAL DESTINATIONS")
-            }
-            FlatButton {
-                text: qsTr("+ Add Destination")
-                implicitHeight: 24
-                enabled: extraModel.count < root.outputs.maxExtraStreams
-                onClicked: root.addExtra()
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Stream to up to %1 more services at the same time").arg(root.outputs.maxExtraStreams)
-            }
+    SettingsGroup {
+        title: qsTr("Additional destinations")
+        keywords: qsTr("multistream facebook twitch")
+        filter: root.filter
+        FlatButton {
+            Layout.alignment: Qt.AlignLeft
+            text: qsTr("+ Add Destination")
+            implicitHeight: 24
+            enabled: extraModel.count < root.outputs.maxExtraStreams
+            onClicked: root.addExtra()
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Stream to up to %1 more services at the same time").arg(root.outputs.maxExtraStreams)
         }
         Text {
             Layout.fillWidth: true
@@ -354,7 +369,7 @@ FlatDialog {
                             }
                         }
                         FlatButton {
-                            text: "✕"
+                            iconName: "x"
                             implicitHeight: 26
                             implicitWidth: 26
                             onClicked: extraModel.remove(extra.index)
@@ -403,12 +418,15 @@ FlatDialog {
                 }
             }
         }
+    }
 
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-
-        SectionTitle { text: qsTr("RECORDING") }
+    SettingsGroup {
+        title: qsTr("Recording")
+        keywords: qsTr("mkv mp4 iso folder file")
+        filter: root.filter
         GridLayout {
             Layout.fillWidth: true
+            Layout.maximumWidth: 680
             columns: 2
             columnSpacing: 12
             rowSpacing: 6
@@ -501,7 +519,7 @@ FlatDialog {
                 spacing: 4
                 Text {
                     Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
+            wrapMode: Text.WordWrap
                     color: Theme.textDisabled
                     font.pixelSize: 10
                     text: (root.values.isoInputs ?? []).length > 0
@@ -523,12 +541,15 @@ FlatDialog {
                 }
             }
         }
+    }
 
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-
-        SectionTitle { text: qsTr("NDI OUTPUT") }
+    SettingsGroup {
+        title: qsTr("NDI output")
+        keywords: qsTr("network ndi")
+        filter: root.filter
         GridLayout {
             Layout.fillWidth: true
+            Layout.maximumWidth: 680
             columns: 2
             columnSpacing: 12
             rowSpacing: 6
@@ -566,16 +587,13 @@ FlatDialog {
                 }
             }
         }
-
         Text {
             Layout.fillWidth: true
-            Layout.topMargin: 4
             wrapMode: Text.WordWrap
             color: Theme.textDisabled
             font.pixelSize: 10
             text: qsTr("Changes apply the next time streaming or recording starts. Output uses the project resolution and frame rate.")
         }
-    }
     }
 
     FolderDialog {
@@ -584,14 +602,8 @@ FlatDialog {
         onAccepted: root.setValue("recordDirectory", root.outputs.folderFromUrl(selectedFolder))
     }
 
-    component SectionTitle: Text {
-        color: Theme.textSecondary
-        font.pixelSize: 10
-        font.bold: true
-        font.letterSpacing: 0.8
-    }
     component FieldLabel: Text {
-        Layout.preferredWidth: 100
+        Layout.preferredWidth: 130
         color: Theme.textSecondary
         font.pixelSize: Theme.fontSmall
     }

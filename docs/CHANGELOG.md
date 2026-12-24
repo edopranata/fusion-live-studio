@@ -5,6 +5,8 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Menu items that cannot be used at the moment (e.g. *Picture…* for an input without
+  video) are now drawn muted; they looked the same as the others.
 - Headphones (or another chosen output device) unplugged and plugged in again: the master
   output and the monitor now go back to them. On Windows the output was opened again while
   the unplugged device was still listed, and played on the laptop speakers; the device list
@@ -91,6 +93,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   Project, Open, Save, Settings, Show in Preview, Rename, Remove, …). A submenu that cannot
   be opened (e.g. *Camera Sound* for an input that is not a camera) is drawn muted, and
   items that cannot be used are no longer highlighted under the pointer.
+- One Settings window for all settings, like an editor's preferences: pages on the left
+  (Application, Project, Outputs, Cache and Logs, Pre-flight Check), the settings of the
+  chosen page on the right, and a search box that shows the matching groups of every page.
+  The items of the Settings menu open the window on their page. OK applies the Application,
+  Project and Outputs pages together; the Project and Outputs pages are dimmed while no
+  project is open. New Project keeps its own small dialog, and STREAM its pre-flight dialog.
 - USB cameras that offer MJPEG (most webcams on Windows and Linux) are now opened in that
   mode and decoded by the application. Uncompressed 1080p takes 1–2 Gbit/s of USB; two
   such cameras on one USB controller starved one another (a Cam Link stopped sending

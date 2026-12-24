@@ -68,7 +68,6 @@ ApplicationWindow {
     // Set once the user has confirmed closing while streaming or recording.
     property bool liveCloseConfirmed: false
     // "new" or "edit": how the project settings dialog result is applied.
-    property string settingsDialogMode: "new"
 
     readonly property string projectFileFilter: qsTr("Fusion Live Studio Project (*.flsproj)")
 
@@ -98,6 +97,13 @@ ApplicationWindow {
         light: Theme.surfaceHover
         toolTipBase: Theme.surfaceRaised
         toolTipText: Theme.textPrimary
+        // Menu items and controls that cannot be used now are drawn muted, so they stand
+        // apart from the ones that can (the palette above is for every state otherwise).
+        disabled {
+            windowText: Theme.textDisabled
+            text: Theme.textDisabled
+            buttonText: Theme.textDisabled
+        }
     }
 
     Component.onCompleted: {
@@ -135,7 +141,6 @@ ApplicationWindow {
 
     function startNewProject() {
         runAfterUnsavedCheck(() => {
-            settingsDialogMode = "new"
             projectSettingsDialog.title = qsTr("New Project")
             projectSettingsDialog.load(qsTr("Untitled Production"), projectViewModel.defaultVideoWidth,
                                        projectViewModel.defaultVideoHeight, projectViewModel.defaultFrameRate)
@@ -154,13 +159,6 @@ ApplicationWindow {
         runAfterUnsavedCheck(() => projectViewModel.openRecentProject(filePath))
     }
 
-    function startEditSettings() {
-        settingsDialogMode = "edit"
-        projectSettingsDialog.title = qsTr("Project Settings")
-        projectSettingsDialog.load(projectViewModel.projectName, projectViewModel.videoWidth,
-                                   projectViewModel.videoHeight, Math.round(projectViewModel.frameRate))
-        projectSettingsDialog.open()
-    }
 
     function startSaveAs() {
         saveAsDialog.currentFolder = projectViewModel.defaultFolder
@@ -263,32 +261,32 @@ ApplicationWindow {
                 text: qsTr("&Application Settings…")
                 readonly property string iconName: "settings"
                 shortcut: StandardKey.Preferences
-                onTriggered: appSettingsDialog.open()
+                onTriggered: settingsWindow.openAt("app")
             }
             Action {
                 text: qsTr("Cache and &Logs…")
                 readonly property string iconName: "hard-drive"
-                onTriggered: cacheLogsDialog.open()
+                onTriggered: settingsWindow.openAt("storage")
             }
             MenuSeparator {}
             Action {
                 text: qsTr("Project Se&ttings…")
                 readonly property string iconName: "sliders-horizontal"
                 enabled: window.projectViewModel.hasProject
-                onTriggered: window.startEditSettings()
+                onTriggered: settingsWindow.openAt("project")
             }
             Action {
                 text: qsTr("&Output Settings…")
                 readonly property string iconName: "radio-tower"
                 enabled: window.projectViewModel.hasProject
-                onTriggered: outputSettingsDialog.open()
+                onTriggered: settingsWindow.openAt("outputs")
             }
             MenuSeparator {}
             Action {
                 text: qsTr("Pre-flight &Check…")
                 readonly property string iconName: "list-checks"
                 enabled: window.projectViewModel.hasProject
-                onTriggered: preflightDialog.openFor(false)
+                onTriggered: settingsWindow.openAt("preflight")
             }
         }
 
@@ -1021,12 +1019,8 @@ ApplicationWindow {
     ProjectSettingsDialog {
         id: projectSettingsDialog
         onAccepted: {
-            if (window.settingsDialogMode === "new") {
-                newProjectFileDialog.currentFolder = window.projectViewModel.defaultFolder
-                newProjectFileDialog.open()
-            } else {
-                window.projectViewModel.updateProjectSettings(projectName, videoWidth, videoHeight, frameRate)
-            }
+            newProjectFileDialog.currentFolder = window.projectViewModel.defaultFolder
+            newProjectFileDialog.open()
         }
     }
 
@@ -1138,17 +1132,16 @@ ApplicationWindow {
         }
     }
 
-    AppSettingsDialog {
-        id: appSettingsDialog
+    SettingsWindow {
+        id: settingsWindow
         settings: window.appSettingsModel
         display: window.displayOutputModel
-        onWindowModeChosen: mode => window.showAs(mode)
-    }
-
-    OutputSettingsDialog {
-        id: outputSettingsDialog
+        project: window.projectViewModel
         outputs: window.outputViewModel
         ndi: window.ndiOutputModel
+        storage: window.storageModel
+        preflight: window.preflightModel
+        onWindowModeChosen: mode => window.showAs(mode)
     }
 
     PreflightDialog {
@@ -1362,11 +1355,6 @@ ApplicationWindow {
             window.errorText = message
             errorDialog.open()
         }
-    }
-
-    CacheLogsDialog {
-        id: cacheLogsDialog
-        storage: window.storageModel
     }
 
     Connections {
