@@ -110,42 +110,49 @@ Panel {
         }
     }
 
-    Menu {
+    FlatMenu {
         id: sceneMenu
 
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Edit Layers")
+            iconName: "layers"
             onTriggered: {
                 root.sceneModel.setPreviewScene(root.menuSceneId)
                 root.editRequested()
             }
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Cut to Program")
+            iconName: "scissors"
             onTriggered: root.sceneModel.cutToProgram(root.menuSceneId)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Rename…")
+            iconName: "pencil-line"
             onTriggered: {
                 renameField.text = root.menuSceneName
                 renameDialog.open()
             }
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Duplicate")
+            iconName: "copy"
             onTriggered: root.sceneModel.duplicate(root.menuSceneId)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Move Up")
+            iconName: "arrow-up"
             onTriggered: root.sceneModel.move(root.menuSceneId, -1)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Move Down")
+            iconName: "arrow-down"
             onTriggered: root.sceneModel.move(root.menuSceneId, 1)
         }
         MenuSeparator {}
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Remove")
+            iconName: "trash-2"
             onTriggered: root.sceneModel.remove(root.menuSceneId)
         }
     }

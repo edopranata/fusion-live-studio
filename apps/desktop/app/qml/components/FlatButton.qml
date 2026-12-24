@@ -7,6 +7,9 @@ Button {
 
     property bool accent: false
     property bool checkedStyle: false
+    // Icon (Lucide) shown instead of the text.
+    property string iconName
+    property real iconSize: 14
 
     implicitHeight: 24
     implicitWidth: Math.max(24, contentItem.implicitWidth + leftPadding + rightPadding)
@@ -17,13 +20,13 @@ Button {
     font.pixelSize: Theme.fontSmall
     hoverEnabled: true
 
-    contentItem: Text {
+    contentItem: ButtonContent {
+        iconName: control.iconName
+        iconSize: control.iconSize
         text: control.text
         font: control.font
         color: !control.enabled ? Theme.textDisabled
              : (control.accent || control.checkedStyle) ? "#ffffff" : Theme.textPrimary
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
 

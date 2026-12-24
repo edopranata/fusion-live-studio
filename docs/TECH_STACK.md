@@ -9,6 +9,7 @@
 | Video display | Qt Multimedia (`QVideoSink`, `QVideoFrame`, `VideoOutput` only) | 6.12.1 | M2 |
 | Database | SQLite via Qt SQL (QSQLITE driver) | bundled with Qt | M1 |
 | Configuration | JSON (Qt JSON) | — | M1 |
+| Interface icons | [Lucide](https://lucide.dev) SVGs (`app/resources/icons/lucide`, only the icons in use), drawn by Qt Svg (`QSvgRenderer`) in an image provider (`app/icon_provider.*`) | Lucide 1.96.0, Qt Svg 6.12.1 | M9 |
 | Build | CMake + Ninja | 4.5.1 / 1.13.2 (CMake minimum 3.25) | M0 |
 | CI (Linux) | GitHub Actions, Ubuntu 24.04, GCC 13; Qt 6.8.3 installed with aqtinstall | — | M2 |
 | CI (Windows) | GitHub Actions `windows-2022`, MSVC 2022 (environment by `ilammy/msvc-dev-cmd`, MIT); Qt 6.8.3 with aqtinstall; GStreamer 1.28.9 official MSVC installer (`/TYPE=devel`); pkg-config from GStreamer, Ninja from Visual Studio, else Chocolatey or winget; QtKeychain built from source | — | M9 |
@@ -33,8 +34,9 @@ before it is linked.
 
 | Component | License | Notes for distribution |
 |---|---|---|
-| Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql, Multimedia) | LGPL-3.0 (or commercial) | Link dynamically; ship Qt libraries replaceable by the user; include license text and source offer. |
+| Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql, Multimedia, Svg) | LGPL-3.0 (or commercial) | Link dynamically; ship Qt libraries replaceable by the user; include license text and source offer. |
 | SQLite (inside Qt) | Public domain | No obligations. |
+| Lucide icons | ISC; the icons derived from Feather: MIT | Purpose: the icons of the interface (buttons, tiles, menus), in place of text symbols that looked different on every system. Platforms: all (SVG files in the Qt resources, drawn by Qt Svg). Only the icons in use are copied, with the license text (`app/resources/icons/lucide/LICENSE`, shipped inside the application). Maintained (lucide-icons/lucide); taken from the `lucide-static` npm package. |
 | IOKit, CoreFoundation (macOS), kernel32 (Windows) | System frameworks | Part of the operating system; no obligations. Purpose: keep the display awake during a production. |
 | ScreenCaptureKit, AppKit, CoreMedia, CoreVideo, CoreGraphics (macOS 13 and later) | System frameworks | Part of the operating system; no obligations. Purpose: window capture input with sound, and the output window above other applications (M7j). Users must allow screen recording. |
 | Windows Graphics Capture and WASAPI process loopback (Windows 10 1903 / 2004 and later), through GStreamer's `d3d11` and `wasapi2` plugins; dwmapi, version (Win32) | System APIs; the plugins are part of GStreamer (LGPL-2.1-or-later), already shipped | No new obligations. Purpose: window capture input with the application's sound on Windows (M7j). No permission is asked. |

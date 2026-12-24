@@ -369,7 +369,7 @@ SettingsPage {
                             }
                         }
                         FlatButton {
-                            text: "✕"
+                            iconName: "x"
                             implicitHeight: 26
                             implicitWidth: 26
                             onClicked: extraModel.remove(extra.index)

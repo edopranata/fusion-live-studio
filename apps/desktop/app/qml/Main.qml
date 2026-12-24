@@ -183,27 +183,29 @@ ApplicationWindow {
     // ---------------------------------------------------------------- Menu
 
     menuBar: MenuBar {
-        Menu {
+        FlatMenu {
             title: qsTr("&File")
 
             Action {
                 text: qsTr("&New Project…")
+                readonly property string iconName: "file-plus"
                 shortcut: StandardKey.New
                 onTriggered: window.startNewProject()
             }
             Action {
                 text: qsTr("&Open Project…")
+                readonly property string iconName: "folder-open"
                 shortcut: StandardKey.Open
                 onTriggered: window.startOpenProject()
             }
-            Menu {
+            FlatMenu {
                 id: recentMenu
                 title: qsTr("Open &Recent")
                 enabled: window.projectViewModel.recentProjects.length > 0
 
                 Instantiator {
                     model: window.projectViewModel.recentProjects
-                    delegate: MenuItem {
+                    delegate: IconMenuItem {
                         required property string modelData
                         text: modelData
                         onTriggered: window.openRecent(modelData)
@@ -215,18 +217,21 @@ ApplicationWindow {
             MenuSeparator {}
             Action {
                 text: qsTr("&Save")
+                readonly property string iconName: "save"
                 shortcut: StandardKey.Save
                 enabled: window.projectViewModel.hasProject
                 onTriggered: window.projectViewModel.saveProject()
             }
             Action {
                 text: qsTr("Save &As…")
+                readonly property string iconName: "save-all"
                 shortcut: StandardKey.SaveAs
                 enabled: window.projectViewModel.hasProject
                 onTriggered: window.startSaveAs()
             }
             Action {
                 text: qsTr("&Export Configuration (JSON)…")
+                readonly property string iconName: "file-braces"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: {
                     exportDialog.currentFolder = window.projectViewModel.defaultFolder
@@ -236,49 +241,56 @@ ApplicationWindow {
             MenuSeparator {}
             Action {
                 text: qsTr("&Close Project")
+                readonly property string iconName: "folder-x"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: window.runAfterUnsavedCheck(() => window.projectViewModel.closeProject())
             }
             MenuSeparator {}
             Action {
                 text: qsTr("&Quit")
+                readonly property string iconName: "log-out"
                 shortcut: StandardKey.Quit
                 onTriggered: window.close()
             }
         }
 
-        Menu {
+        FlatMenu {
             title: qsTr("S&ettings")
 
             Action {
                 text: qsTr("&Application Settings…")
+                readonly property string iconName: "settings"
                 shortcut: StandardKey.Preferences
                 onTriggered: settingsWindow.openAt("app")
             }
             Action {
                 text: qsTr("Cache and &Logs…")
+                readonly property string iconName: "hard-drive"
                 onTriggered: settingsWindow.openAt("storage")
             }
             MenuSeparator {}
             Action {
                 text: qsTr("Project Se&ttings…")
+                readonly property string iconName: "sliders-horizontal"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: settingsWindow.openAt("project")
             }
             Action {
                 text: qsTr("&Output Settings…")
+                readonly property string iconName: "radio-tower"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: settingsWindow.openAt("outputs")
             }
             MenuSeparator {}
             Action {
                 text: qsTr("Pre-flight &Check…")
+                readonly property string iconName: "list-checks"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: settingsWindow.openAt("preflight")
             }
         }
 
-        Menu {
+        FlatMenu {
             title: qsTr("&View")
 
             Action {
@@ -293,18 +305,19 @@ ApplicationWindow {
             }
             Action {
                 text: qsTr("&Reset Panel Sizes")
+                readonly property string iconName: "panels-top-left"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: window.resetPanels()
             }
             MenuSeparator {}
-            Menu {
+            FlatMenu {
                 id: fullscreenProgramMenu
                 title: qsTr("Fullscreen &Program On")
                 enabled: window.projectViewModel.hasProject
 
                 Instantiator {
                     model: window.displayOutputModel.screens
-                    delegate: MenuItem {
+                    delegate: IconMenuItem {
                         required property var modelData
                         text: window.screenMenuText(modelData)
                         checkable: true
@@ -321,14 +334,14 @@ ApplicationWindow {
                     onObjectRemoved: (index, object) => fullscreenProgramMenu.removeItem(object)
                 }
             }
-            Menu {
+            FlatMenu {
                 id: fullscreenMultiviewMenu
                 title: qsTr("Fullscreen &Multiview On")
                 enabled: window.projectViewModel.hasProject
 
                 Instantiator {
                     model: window.displayOutputModel.screens
-                    delegate: MenuItem {
+                    delegate: IconMenuItem {
                         required property var modelData
                         text: window.screenMenuText(modelData)
                         checkable: true
@@ -347,21 +360,24 @@ ApplicationWindow {
             }
             Action {
                 text: qsTr("P&TZ Controller")
+                readonly property string iconName: "move"
                 shortcut: "Ctrl+Shift+P"
                 onTriggered: ptzWindow.showController()
             }
             MenuSeparator {}
             Action {
                 text: qsTr("Program in a &Window")
+                readonly property string iconName: "app-window"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: window.displayOutputModel.openWindow("program")
             }
             Action {
                 text: qsTr("Multiview in a W&indow")
+                readonly property string iconName: "layout-grid"
                 enabled: window.projectViewModel.hasProject
                 onTriggered: window.displayOutputModel.openWindow("multiview")
             }
-            Menu {
+            FlatMenu {
                 title: qsTr("Multiview &Layout")
 
                 Action {
@@ -406,17 +422,19 @@ ApplicationWindow {
             MenuSeparator {}
             Action {
                 text: qsTr("&Close Output")
+                readonly property string iconName: "monitor-x"
                 enabled: window.displayOutputModel.active
                 onTriggered: window.displayOutputModel.close()
             }
         }
 
-        Menu {
+        FlatMenu {
             title: qsTr("&Help")
 
             Action {
                 // The log files help when something went wrong during a show.
                 text: qsTr("Open &Logs Folder")
+                readonly property string iconName: "folder-open"
                 onTriggered: window.storageModel.openLogsFolder()
             }
         }
@@ -474,15 +492,24 @@ ApplicationWindow {
                 Rectangle {
                     readonly property var vm: window.outputViewModel
                     visible: vm.framesDropping
-                    implicitWidth: dropText.implicitWidth + 2 * Theme.spacing
+                    implicitWidth: dropText.implicitWidth + 16 + 2 * Theme.spacing
                     implicitHeight: 24
                     radius: Theme.radius
                     color: Qt.darker(Theme.warning, 3)
                     border.color: Theme.warning
+                    Icon {
+                        anchors.right: dropText.left
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "triangle-alert"
+                        size: 12
+                        color: Theme.warning
+                    }
                     Text {
                         id: dropText
                         anchors.centerIn: parent
-                        text: qsTr("⚠ FRAMES LOST")
+                        anchors.horizontalCenterOffset: 8
+                        text: qsTr("FRAMES LOST")
                         color: Theme.warning
                         font.pixelSize: Theme.fontSmall
                         font.bold: true

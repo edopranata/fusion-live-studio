@@ -34,7 +34,6 @@ Rectangle {
 
     component StepButton: Rectangle {
         id: stepButton
-        property string glyph
         property int direction
         width: 22
         height: root.height - 2
@@ -45,11 +44,11 @@ Rectangle {
              : area.containsMouse ? Theme.surfaceRaised : "transparent"
         enabled: direction < 0 ? root.value > root.from : root.value < root.to
 
-        Text {
+        Icon {
             anchors.centerIn: parent
-            text: stepButton.glyph
+            name: stepButton.direction < 0 ? "minus" : "plus"
+            size: 12
             color: stepButton.enabled ? Theme.textPrimary : Theme.textDisabled
-            font.pixelSize: Theme.fontNormal
         }
         MouseArea {
             id: area
@@ -70,8 +69,8 @@ Rectangle {
         }
     }
 
-    StepButton { id: minus; x: 1; glyph: "−"; direction: -1 }
-    StepButton { id: plus; x: root.width - width - 1; glyph: "+"; direction: 1 }
+    StepButton { id: minus; x: 1; direction: -1 }
+    StepButton { id: plus; x: root.width - width - 1; direction: 1 }
 
     Rectangle { x: minus.x + minus.width; y: 4; width: 1; height: root.height - 8; color: Theme.border }
     Rectangle { x: plus.x - 1; y: 4; width: 1; height: root.height - 8; color: Theme.border }

@@ -143,8 +143,8 @@ Rectangle {
                     IconButton {
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 20
-                        text: root.playing ? "❚❚" : "▶"
-                        font.pixelSize: 10
+                        iconName: root.playing ? "pause" : "play"
+                        iconSize: 12
                         onClicked: root.inputModel.togglePlay(root.inputId)
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
@@ -164,8 +164,7 @@ Rectangle {
                         visible: root.hasAudio
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 20
-                        text: "♪"
-                        font.strikeout: root.audioMuted
+                        iconName: root.audioMuted ? "volume-x" : "volume-2"
                         glyphColor: root.audioMuted ? Theme.programTally : Theme.textPrimary
                         onClicked: root.inputModel.setAudioMuted(root.inputId, !root.audioMuted)
                         ToolTip.visible: hovered
@@ -176,7 +175,7 @@ Rectangle {
                         visible: root.type !== "text" // credits do not loop
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 20
-                        text: "↻"
+                        iconName: "repeat"
                         opacity: root.loop ? 1.0 : 0.35
                         glyphColor: root.loop ? Theme.accent : Theme.textPrimary
                         onClicked: root.inputModel.setLoop(root.inputId, !root.loop)
@@ -207,8 +206,7 @@ Rectangle {
                         Layout.preferredHeight: 20
                         enabled: root.page > 1
                         opacity: enabled ? 1.0 : 0.35
-                        text: "◀"
-                        font.pixelSize: 10
+                        iconName: "chevron-left"
                         onClicked: root.inputModel.showPage(root.inputId, root.page - 1)
                     }
                     Text {
@@ -223,8 +221,7 @@ Rectangle {
                         Layout.preferredHeight: 20
                         enabled: root.page < root.pageCount
                         opacity: enabled ? 1.0 : 0.35
-                        text: "▶"
-                        font.pixelSize: 10
+                        iconName: "chevron-right"
                         onClicked: root.inputModel.showPage(root.inputId, root.page + 1)
                     }
                 }
@@ -278,19 +275,21 @@ Rectangle {
                 color: root.inputEnabled ? Theme.textPrimary : Theme.textDisabled
                 font.pixelSize: Theme.fontSmall
             }
-            Text {
+            Icon {
                 // Something to know about a document that is shown, e.g. fonts that were replaced;
                 // the tooltip of the tile tells.
+                Layout.alignment: Qt.AlignVCenter
                 visible: root.type === "document" && root.status === "running" && root.statusMessage.length > 0
-                text: "⚠"
+                name: "triangle-alert"
+                size: 12
                 color: Theme.warning
-                font.pixelSize: Theme.fontSmall
             }
-            Text {
+            Icon {
+                Layout.alignment: Qt.AlignVCenter
                 visible: root.hasAudio && root.hasVideo
-                text: "♪"
+                name: "volume-2"
+                size: 12
                 color: Theme.textSecondary
-                font.pixelSize: Theme.fontSmall
             }
             Text {
                 text: root.typeLabel
@@ -313,8 +312,8 @@ Rectangle {
                 Layout.minimumWidth: 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                text: "❚❚"
-                font.pixelSize: 9
+                iconName: "snowflake"
+                iconSize: 12
                 // Stays enabled off air (dimmed), so that its tooltip says when it works.
                 opacity: root.isProgram || root.frozen ? 1.0 : 0.35
                 glyphColor: root.frozen ? "#000000" : Theme.textPrimary
@@ -336,8 +335,8 @@ Rectangle {
                 Layout.minimumWidth: 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                text: "♪"
-                font.strikeout: root.audioMuted
+                iconName: root.audioMuted ? "volume-x" : "volume-2"
+                iconSize: 12
                 glyphColor: root.audioMuted ? Theme.programTally : Theme.textPrimary
                 onClicked: root.inputModel.setAudioMuted(root.inputId, !root.audioMuted)
                 ToolTip.visible: hovered
@@ -350,7 +349,8 @@ Rectangle {
                 Layout.minimumWidth: 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                text: "⟳"
+                iconName: "refresh-cw"
+                iconSize: 12
                 enabled: root.inputEnabled
                 onClicked: root.canReload ? root.inputModel.reloadPage(root.inputId)
                                           : root.inputModel.reconnect(root.inputId)
@@ -379,7 +379,8 @@ Rectangle {
                 Layout.minimumWidth: 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                text: "⚙"
+                iconName: "settings"
+                iconSize: 12
                 onClicked: root.settingsRequested()
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
@@ -393,11 +394,13 @@ Rectangle {
                 id: layerButton
                 visible: root.hasVideo
                 Layout.preferredHeight: 18
-                Layout.minimumWidth: root.programLayer > 0 ? 20 : 15
+                Layout.minimumWidth: root.programLayer > 0 ? 26 : 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                implicitWidth: root.programLayer > 0 ? 26 : 22
-                text: root.programLayer > 0 ? "L" + root.programLayer : "L"
+                implicitWidth: root.programLayer > 0 ? 32 : 22
+                iconName: "layers"
+                iconSize: 12
+                text: root.programLayer > 0 ? String(root.programLayer) : ""
                 font.pixelSize: 10
                 font.bold: true
                 glyphColor: root.programLayer > 0 ? "#ffffff" : Theme.textPrimary
@@ -472,7 +475,8 @@ Rectangle {
                 Layout.minimumWidth: 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                text: "☰"
+                iconName: "menu"
+                iconSize: 12
                 onClicked: root.groupsRequested(groupsButton)
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
@@ -483,8 +487,8 @@ Rectangle {
                 Layout.minimumWidth: 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                text: "▼"
-                font.pixelSize: 8
+                iconName: "chevron-down"
+                iconSize: 12
                 onClicked: root.miniRequested()
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
@@ -495,7 +499,8 @@ Rectangle {
                 Layout.minimumWidth: 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                text: "✕"
+                iconName: "x"
+                iconSize: 12
                 glyphColor: Theme.textSecondary
                 onClicked: root.removeRequested()
                 ToolTip.visible: hovered

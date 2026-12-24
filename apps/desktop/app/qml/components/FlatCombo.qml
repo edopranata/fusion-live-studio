@@ -24,12 +24,12 @@ ComboBox {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    indicator: Text {
-        x: control.width - width - 9
+    indicator: Icon {
+        x: control.width - width - 7
         anchors.verticalCenter: control.verticalCenter
-        text: "▼"
+        name: "chevron-down"
+        size: 12
         color: Theme.textSecondary
-        font.pixelSize: 8
     }
 
     delegate: ItemDelegate {

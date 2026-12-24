@@ -22,6 +22,7 @@ The only code of others in the source tree.
 | ↳ [mtx-decompressor](https://github.com/ChristopherVR/mtx-decompressor) | 1.4.2 | MPL-2.0 | inside `pptx-renderer.js` |
 | ↳ ECMA-376 shape definitions | 5th edition | Ecma text copyright policy | inside `pptx-renderer.js` |
 | Sample presentation from pptx-renderer | – | Apache-2.0 | `tests/data/slides.pptx` (tests only) |
+| [Lucide](https://lucide.dev) icons (only those in use) | 1.96.0 | ISC; icons derived from [Feather](https://feathericons.com): MIT | `apps/desktop/app/resources/icons/lucide` (license text in `LICENSE` there) |
 
 License texts: `third_party/pptx-renderer/LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses/`.
 
@@ -31,7 +32,7 @@ Not in this repository; installed on the build machine and linked dynamically.
 
 | Component | Version | License | Used for | Required |
 |---|---|---|---|---|
-| [Qt 6](https://www.qt.io): Core, Gui, Network, OpenGL, Qml, Quick, Quick Controls 2, Sql, Multimedia | 6.12.1 (minimum 6.5) | LGPL-3.0 (or GPL, commercial) | application, user interface, project files, PTZ | yes |
+| [Qt 6](https://www.qt.io): Core, Gui, Network, OpenGL, Qml, Quick, Quick Controls 2, Sql, Multimedia, Svg | 6.12.1 (minimum 6.5) | LGPL-3.0 (or GPL, commercial) | application, user interface, project files, PTZ | yes |
 | Qt WebEngine, WebChannel, Positioning | 6.140.0 | LGPL-3.0; contains Chromium (BSD-3-Clause, LGPL-2.1, MPL and others) | browser and text inputs, PowerPoint slides | no |
 | Qt PDF | 6.140.0 | LGPL-3.0; contains PDFium (BSD-3-Clause, Apache-2.0) | PDF and PowerPoint inputs | no |
 | Qt D-Bus | with Qt | LGPL-3.0 | Linux: no screensaver | no |

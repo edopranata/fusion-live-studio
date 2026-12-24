@@ -57,7 +57,7 @@ Window {
             Layout.fillWidth: true
             spacing: 4
             FlatButton {
-                text: "◀"
+                iconName: "arrow-left"
                 implicitHeight: 26
                 focusPolicy: Qt.NoFocus
                 onClicked: root.inputModel.pageBack(root.inputId)
@@ -65,7 +65,7 @@ Window {
                 ToolTip.text: qsTr("Previous page in the history")
             }
             FlatButton {
-                text: "▶"
+                iconName: "arrow-right"
                 implicitHeight: 26
                 focusPolicy: Qt.NoFocus
                 onClicked: root.inputModel.pageForward(root.inputId)

@@ -77,11 +77,11 @@ Rectangle {
         x: (root.width - width) / 2 + root.knobX * (root.width - width) / 2
         y: (root.height - height) / 2 + root.knobY * (root.height - height) / 2
 
-        Text {
+        Icon {
             anchors.centerIn: parent
             visible: root.showHomeMark
-            text: "⌂"
-            font.pixelSize: Math.round(parent.width * 0.5)
+            name: "house"
+            size: Math.round(parent.width * 0.5)
             color: Theme.surface
         }
     }

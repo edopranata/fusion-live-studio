@@ -13,7 +13,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(FUSION_BUILD_TESTS "Build the Fusion Live Studio test suites" ON)
 option(FUSION_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Sql Multimedia Network)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Sql Multimedia Network Svg)
 # Browser inputs (Milestone 7g). Optional so platforms without Qt WebEngine still build.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 OPTIONAL_COMPONENTS WebEngineQuick WebEngineCore GuiPrivate)

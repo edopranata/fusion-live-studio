@@ -42,6 +42,7 @@
 #include "switcher/switcher.h"
 #include "endurance_driver.h"
 #include "health_logger.h"
+#include "icon_provider.h"
 #include "viewmodels/audio_mixer_model.h"
 #include "viewmodels/display_output_model.h"
 #include "power/display_sleep_inhibitor.h"
@@ -362,6 +363,7 @@ int main(int argc, char* argv[])
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QLatin1String(ui::IconProvider::kName), new ui::IconProvider); // owned by the engine
 #if defined(FUSION_HAS_PDF)
     engine.addImageProvider(QLatin1String(document::DocumentThumbnailProvider::kName),
                             new document::DocumentThumbnailProvider(documents.thread(), &presentations)); // owned by the engine

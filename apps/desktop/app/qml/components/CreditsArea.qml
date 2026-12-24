@@ -122,11 +122,12 @@ ColumnLayout {
         }
         Item { width: 6; height: 1 }
         Repeater {
-            model: [{ value: "left", text: "⇤", tip: qsTr("Left") }, { value: "center", text: "↔", tip: qsTr("Center") },
-                    { value: "right", text: "⇥", tip: qsTr("Right") }]
+            model: [{ value: "left", icon: "text-align-start", tip: qsTr("Left") },
+                    { value: "center", icon: "text-align-center", tip: qsTr("Center") },
+                    { value: "right", icon: "text-align-end", tip: qsTr("Right") }]
             delegate: ToolButton {
                 required property var modelData
-                text: modelData.text
+                iconName: modelData.icon
                 enabled: (root.format.type ?? "line") !== "pair"
                 on: root.format.align === modelData.value
                 onClicked: editor.setAlign(root.selStart(), root.selEnd(), modelData.value)

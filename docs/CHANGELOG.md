@@ -83,6 +83,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   sound device is listed.
 
 ### Changed
+- Icons of the interface (play, pause, loop, sound, reload, settings, page and PTZ arrows,
+  close, warnings, check marks, …) are now Lucide icons drawn as SVG, sharp at every
+  interface size and the same on every system, instead of text symbols that each system's
+  fonts drew differently. Freeze shows a snowflake; muted sound a crossed-out speaker; the
+  layer button a stack of layers (with the layer's number while on air).
+- Menus have a column for an icon before each item, so the names line up in every menu;
+  checked and chosen items show a check mark there, and the commands their own icon (New
+  Project, Open, Save, Settings, Show in Preview, Rename, Remove, …). A submenu that cannot
+  be opened (e.g. *Camera Sound* for an input that is not a camera) is drawn muted, and
+  items that cannot be used are no longer highlighted under the pointer.
 - One Settings window for all settings, like an editor's preferences: pages on the left
   (Application, Project, Outputs, Cache and Logs, Pre-flight Check), the settings of the
   chosen page on the right, and a search box that shows the matching groups of every page.

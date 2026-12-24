@@ -16,6 +16,7 @@ Rectangle {
     component PageButton: Button {
         id: button
         property bool current: false
+        property string iconName
         implicitWidth: Math.max(28, contentItem.implicitWidth + 12)
         implicitHeight: 24
         padding: 0
@@ -27,12 +28,11 @@ Rectangle {
             color: button.current ? Theme.accent : (button.hovered ? Theme.surfaceHover : Theme.surface)
             border.color: Theme.border
         }
-        contentItem: Text {
+        contentItem: ButtonContent {
+            iconName: button.iconName
             text: button.text
             font: button.font
             color: button.current ? "white" : (button.enabled ? Theme.textPrimary : Theme.textDisabled)
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
         }
     }
 
@@ -43,7 +43,7 @@ Rectangle {
         spacing: 6
 
         PageButton {
-            text: "◀"
+            iconName: "chevron-left"
             enabled: root.control.page > 1
             onClicked: root.control.showPage(root.control.page - 1)
             ToolTip.visible: hovered
@@ -94,7 +94,7 @@ Rectangle {
             }
         }
         PageButton {
-            text: "▶"
+            iconName: "chevron-right"
             enabled: root.control.page < root.control.pageCount
             onClicked: root.control.showPage(root.control.page + 1)
             ToolTip.visible: hovered
