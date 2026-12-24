@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Transport of the clip on a monitor (Preview or Program): restart, play/pause, position
-// with seek, remaining time, audio, loop and the auto play / auto pause options. Without
+// with seek, remaining time, audio, loop and the auto play / auto pause options; for
+// credits their speed in place of audio and loop. Without
 // a clip the bar stays, empty, so the Preview and Program pictures keep the same size.
 Rectangle {
     id: root
@@ -115,7 +116,35 @@ Rectangle {
                           ? qsTr("Audio follows video: heard only while the clip is on Program. Click to hear it from Preview too (backsound).")
                           : qsTr("Always heard, also while the clip is not on Program (backsound). Click to hear it only on Program.")
         }
+        // Credits: speed, in pixels a second on a 1080-line picture.
         TransportButton {
+            visible: root.control.credits
+            text: "−"
+            enabled: root.control.speed > 20
+            autoRepeat: true
+            onClicked: root.control.changeSpeed(-1)
+            ToolTip.text: qsTr("Slower")
+        }
+        Text {
+            visible: root.control.credits
+            text: qsTr("SPEED %1").arg(root.control.speed)
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fontSmall
+            font.family: "Menlo"
+            ToolTip.visible: speedHover.hovered
+            ToolTip.text: qsTr("Speed of the credits; the remaining time follows it")
+            HoverHandler { id: speedHover }
+        }
+        TransportButton {
+            visible: root.control.credits
+            text: "+"
+            enabled: root.control.speed < 1500
+            autoRepeat: true
+            onClicked: root.control.changeSpeed(1)
+            ToolTip.text: qsTr("Faster")
+        }
+        TransportButton {
+            visible: !root.control.credits
             text: qsTr("LOOP")
             lit: root.control.loop
             onClicked: root.control.setLoop(!root.control.loop)
@@ -127,18 +156,20 @@ Rectangle {
             lit: root.control.autoPlay
             onColor: Theme.warning
             onClicked: autoMenu.popup(autoButton, 0, autoButton.height)
-            ToolTip.text: qsTr("What the clip does when it goes on and off air")
+            ToolTip.text: root.control.credits ? qsTr("What the credits do when they go on and off air")
+                                               : qsTr("What the clip does when it goes on and off air")
 
             Menu {
                 id: autoMenu
                 MenuItem {
-                    text: qsTr("Auto play when on air")
+                    text: root.control.credits ? qsTr("Roll when on air") : qsTr("Auto play when on air")
                     checkable: true
                     checked: root.control.autoPlay
                     onTriggered: root.control.setAutoPlay(checked)
                 }
                 MenuItem {
-                    text: qsTr("Pause and rewind when off air")
+                    text: root.control.credits ? qsTr("Stop and go back to the start when off air")
+                                               : qsTr("Pause and rewind when off air")
                     checkable: true
                     checked: root.control.autoPause
                     onTriggered: root.control.setAutoPause(checked)

@@ -23,7 +23,8 @@ class Switcher;
 namespace fusion::ui {
 
 // Transport controls of the clip on Preview or on Program (shown under that monitor):
-// play/pause, restart, seek, remaining time, audio mute, loop, auto play and auto pause.
+// play/pause, restart, seek, remaining time, audio mute, loop, auto play and auto pause;
+// for a credits roll also its speed.
 // Inactive when the monitor holds a live input or a scene. When Preview and Program show
 // the same clip, both models control the same source and show the same state.
 class PlaybackControlModel : public QObject {
@@ -46,6 +47,10 @@ class PlaybackControlModel : public QObject {
     // on Preview is heard too (a backsound).
     Q_PROPERTY(bool followsVideo READ followsVideo NOTIFY changed)
     Q_PROPERTY(bool onAir READ onAir NOTIFY changed)
+    // Credits roll (a text input with a transport): no loop or audio, but a speed in
+    // pixels a second on a 1080-line picture.
+    Q_PROPERTY(bool credits READ credits NOTIFY changed)
+    Q_PROPERTY(int speed READ speed NOTIFY changed)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
 public:
@@ -69,6 +74,8 @@ public:
     [[nodiscard]] bool hasAudio() const;
     [[nodiscard]] bool followsVideo() const;
     [[nodiscard]] bool onAir() const;
+    [[nodiscard]] bool credits() const;
+    [[nodiscard]] int speed() const;
     [[nodiscard]] const QString& lastError() const { return m_lastError; }
 
     Q_INVOKABLE void togglePlay();
@@ -79,6 +86,8 @@ public:
     Q_INVOKABLE void setAutoPause(bool autoPause);
     Q_INVOKABLE void setAudioMuted(bool muted);
     Q_INVOKABLE void setFollowsVideo(bool followsVideo);
+    // Credits: faster (positive) or slower by this many steps; applies while rolling.
+    Q_INVOKABLE void changeSpeed(int steps);
 
 signals:
     void changed();

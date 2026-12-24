@@ -1226,7 +1226,7 @@ void GstInputSource::start()
     if (GstElement* videoSink = built.value().appSink) {
         GstAppSinkCallbacks callbacks{};
         callbacks.new_sample = &onNewSample;
-        if (hasPlayback()) {
+        if (playsFile()) {
             callbacks.new_preroll = &onNewPreroll;
         }
         gst_app_sink_set_callbacks(GST_APP_SINK(videoSink), &callbacks, new BridgePtr(m_bridge),
@@ -1253,7 +1253,7 @@ void GstInputSource::start()
     m_seekBeforePlay = false;
     setStatus(inputs::InputStatus::Starting); // observers may play() from here
     // A clip waits on its first frame until it is played (PlaybackDirector or the operator).
-    const GstState target = hasPlayback() ? GST_STATE_PAUSED : GST_STATE_PLAYING;
+    const GstState target = playsFile() ? GST_STATE_PAUSED : GST_STATE_PLAYING;
     auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
     // A replay clip starts at its IN point, with its speed and OUT point.
     std::function<void(GstElement*)> initialSeek;
@@ -1343,6 +1343,7 @@ void GstInputSource::startPageRenderer()
     connect(m_pageRenderer.get(), &PageRenderer::problem, this,
             [this](const QString& message) { setStatus(status(), message); });
     connect(m_pageRenderer.get(), &PageRenderer::contentBoxChanged, this, &GstInputSource::setContentBox);
+    connect(m_pageRenderer.get(), &PageRenderer::rollChanged, this, &GstInputSource::onRollChanged);
     connect(m_pageRenderer.get(), &PageRenderer::pageCountChanged, this, [this](int count) {
         inputs::PlaybackState next = playback();
         next.pageCount = count;
@@ -1354,6 +1355,15 @@ void GstInputSource::startPageRenderer()
         }
     });
     m_pageRenderer->start();
+    // Credits played before there was a renderer (on air while starting).
+    if (application::isCredits(m_definition)) {
+        if (playback().positionMs > 0) {
+            m_pageRenderer->textSeek(playback().positionMs);
+        }
+        if (playback().playing) {
+            m_pageRenderer->textCommand(TextCommand::Start);
+        }
+    }
 }
 
 void GstInputSource::pushPageFrame(const QImage& frame)
@@ -1467,6 +1477,28 @@ bool GstInputSource::hasPlayback() const
     return application::hasPlayback(m_definition);
 }
 
+bool GstInputSource::playsFile() const
+{
+    return application::playsFile(m_definition);
+}
+
+bool GstInputSource::rollsCredits() const
+{
+    return application::isCredits(m_definition);
+}
+
+void GstInputSource::onRollChanged(qint64 positionMs, qint64 durationMs, bool ended)
+{
+    inputs::PlaybackState next = playback();
+    next.positionMs = positionMs;
+    next.durationMs = durationMs;
+    next.ended = ended;
+    if (ended) {
+        next.playing = false; // the page stops at the end by itself
+    }
+    setPlayback(next);
+}
+
 void GstInputSource::postState(int state)
 {
     if (!m_pipeline) {
@@ -1491,7 +1523,24 @@ void GstInputSource::postState(int state)
 
 void GstInputSource::play()
 {
-    if (!hasPlayback() || !m_pipeline || playback().playing) {
+    if (rollsCredits()) {
+        if (playback().playing) {
+            return;
+        }
+        inputs::PlaybackState next = playback();
+        if (next.ended && m_pageRenderer) { // from the beginning again, like a clip
+            m_pageRenderer->textSeek(0);
+            next.positionMs = 0;
+            next.ended = false;
+        }
+        next.playing = true;
+        if (m_pageRenderer) { // else when the renderer is made (startPageRenderer)
+            m_pageRenderer->textCommand(TextCommand::Start);
+        }
+        setPlayback(next);
+        return;
+    }
+    if (!playsFile() || !m_pipeline || playback().playing) {
         return;
     }
     inputs::PlaybackState next = playback();
@@ -1508,7 +1557,19 @@ void GstInputSource::play()
 
 void GstInputSource::pause()
 {
-    if (!hasPlayback() || !m_pipeline || !playback().playing) {
+    if (rollsCredits()) {
+        if (!playback().playing) {
+            return;
+        }
+        if (m_pageRenderer) {
+            m_pageRenderer->textCommand(TextCommand::Pause);
+        }
+        inputs::PlaybackState next = playback();
+        next.playing = false;
+        setPlayback(next);
+        return;
+    }
+    if (!playsFile() || !m_pipeline || !playback().playing) {
         return;
     }
     postState(GST_STATE_PAUSED);
@@ -1521,7 +1582,17 @@ void GstInputSource::pause()
 
 void GstInputSource::seek(qint64 positionMs)
 {
-    if (!hasPlayback() || !m_pipeline) {
+    if (rollsCredits()) {
+        inputs::PlaybackState next = playback();
+        next.positionMs = std::clamp<qint64>(positionMs, 0, std::max<qint64>(0, next.durationMs));
+        next.ended = false;
+        if (m_pageRenderer) {
+            m_pageRenderer->textSeek(next.positionMs);
+        }
+        setPlayback(next);
+        return;
+    }
+    if (!playsFile() || !m_pipeline) {
         return;
     }
     inputs::PlaybackState next = playback();
@@ -1595,7 +1666,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
 
 void GstInputSource::updatePosition()
 {
-    if (!m_pipeline || !hasPlayback()) {
+    if (!m_pipeline || !playsFile()) {
         return;
     }
     inputs::PlaybackState next = playback();
@@ -1954,7 +2025,7 @@ void GstInputSource::handleBusMessage(GstMessage* message)
             });
             return;
         }
-        if (hasPlayback() && m_pipeline) {
+        if (playsFile() && m_pipeline) {
             // The clip holds its last frame; play() starts it again from the beginning.
             postState(GST_STATE_PAUSED);
             m_seekBeforePlay = true;
@@ -1990,7 +2061,7 @@ void GstInputSource::handleBusMessage(GstMessage* message)
         GstState newState = GST_STATE_NULL;
         gst_message_parse_state_changed(message, nullptr, &newState, nullptr);
         const bool ready = newState == GST_STATE_PLAYING ||
-                           (newState == GST_STATE_PAUSED && hasPlayback());
+                           (newState == GST_STATE_PAUSED && playsFile());
         if (ready && status() == inputs::InputStatus::Starting) {
             setStatus(inputs::InputStatus::Running, pageProblem());
         }

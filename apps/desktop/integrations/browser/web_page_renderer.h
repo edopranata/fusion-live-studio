@@ -65,6 +65,7 @@ public:
     void pageCommand(inputs::InputSource::PageCommand command) override;
     void updateInput(const application::InputDefinition& input) override;
     void textCommand(inputs::InputSource::TextCommand command) override;
+    void textSeek(qint64 positionMs) override;
 
     [[nodiscard]] QSize pageSize() const { return m_pageSize; }
 
@@ -104,6 +105,9 @@ private:
     QElapsedTimer m_sinceGrab;
     qreal m_dpr = 1.0; // page pixels per window unit
     audio::StreamMixer m_soundMixer; // the page's frames each send their own sound
+    // Credits: rolling, and a seek asked before the page was loaded (-1: none).
+    bool m_rolling = false;
+    qint64 m_rollSeekMs = -1;
 };
 
 // Creates WebPageRenderers; shares one QML engine among them. Use from the UI thread.

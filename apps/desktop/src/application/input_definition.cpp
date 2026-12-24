@@ -371,9 +371,14 @@ bool hasVideo(const InputDefinition& input)
     return input.type != InputType::AudioDevice;
 }
 
-bool hasPlayback(const InputDefinition& input)
+bool playsFile(const InputDefinition& input)
 {
     return input.type == InputType::VideoFile || input.type == InputType::Replay;
+}
+
+bool hasPlayback(const InputDefinition& input)
+{
+    return playsFile(input) || isCredits(input);
 }
 
 bool loops(const InputDefinition& input)

@@ -173,6 +173,7 @@ Rectangle {
                         ToolTip.text: root.audioMuted ? qsTr("Audio off — click to turn on") : qsTr("Audio on — click to mute")
                     }
                     IconButton {
+                        visible: root.type !== "text" // credits do not loop
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 20
                         text: "↻"

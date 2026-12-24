@@ -482,13 +482,22 @@ void WebPageRenderer::textCommand(inputs::InputSource::TextCommand command)
     using Command = inputs::InputSource::TextCommand;
     const char* name = "";
     switch (command) {
-    case Command::Start: name = "start"; break;
-    case Command::Pause: name = "pause"; break;
-    case Command::Reset: name = "reset"; break;
+    case Command::Start: name = "start"; m_rolling = true; break;
+    case Command::Pause: name = "pause"; m_rolling = false; break;
+    case Command::Reset: name = "reset"; m_rolling = false; break;
     case Command::Show: name = "show"; break;
     case Command::Hide: name = "hide"; break;
     }
     runScript(QStringLiteral("fusionCommand('%1')").arg(QLatin1String(name)));
+}
+
+void WebPageRenderer::textSeek(qint64 positionMs)
+{
+    if (!m_loaded) {
+        m_rollSeekMs = std::max<qint64>(0, positionMs);
+        return;
+    }
+    runScript(QStringLiteral("fusionSeek(%1)").arg(std::max<qint64>(0, positionMs)));
 }
 
 void WebPageRenderer::onTitleChanged()
@@ -501,9 +510,13 @@ void WebPageRenderer::onTitleChanged()
     const bool problemNow = title.startsWith(QStringLiteral("problem "));
     m_moving = title.startsWith(QStringLiteral("live ")) || problemNow;
     m_sinceChange.restart();
-    const QStringList parts = title.split(QLatin1Char(' ')); // state, counter, x, y, width, height
-    if (parts.size() == 6) {
+    // state, counter, x, y, width, height; credits: then position, duration (ms), ended
+    const QStringList parts = title.split(QLatin1Char(' '));
+    if (parts.size() == 6 || parts.size() == 9) {
         emit contentBoxChanged({parts[2].toDouble(), parts[3].toDouble(), parts[4].toDouble(), parts[5].toDouble()});
+    }
+    if (parts.size() == 9) {
+        emit rollChanged(parts[6].toLongLong(), parts[7].toLongLong(), parts[8] == QStringLiteral("1"));
     }
     emit problem(problemNow ? tr("The background file cannot be shown.") : QString());
 }
@@ -616,6 +629,13 @@ void WebPageRenderer::onLoadFinished(bool ok, const QString& error)
     m_sinceLoad.restart();
     if (m_input.type == application::InputType::Text) {
         applyText();
+        // Credits: what was asked before the page was there (on air at once).
+        if (m_rollSeekMs >= 0) {
+            runScript(QStringLiteral("fusionSeek(%1)").arg(std::exchange(m_rollSeekMs, -1)));
+        }
+        if (m_rolling) {
+            runScript(QStringLiteral("fusionCommand('start')"));
+        }
     } else {
         applyCss();
     }

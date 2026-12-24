@@ -5,6 +5,19 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Credits input (*Add Input › Text › Credits*): names roll up over the closing video with a
+  transparent background, from below the picture until the last line has left it. Written
+  in the Text Editor as they will look: bold, italic, underline, size, colour and alignment
+  per word or line, section headings and "role — name" lines in two columns; pasted text
+  keeps bold, italic and underline only, and is stored as plain runs (never markup). Rolls
+  like a clip: by itself when it goes on air as the Program input, a Program layer or
+  inside a scene on Program, back to the start when taken off (the AUTO options); play,
+  pause, seek, time until the credits are gone and speed −/+ under Preview and Program,
+  play/pause and time left on its tile (and *Play / Pause Credits*, *Credits Back to the
+  Start* in its menu). The time left follows the speed. The column can stand in the
+  middle or at the left or right edge (with a margin), e.g. credits on one half of the
+  picture and the main video on the other, the text at its full size. Optional colour
+  behind the column, as high as the picture, with its opacity (see-through).
 - Getting the NDI runtime is easier; it is still NDI's own download and never part of
   Fusion Live Studio (proprietary, not compatible with shipping it in a GPL package):
   - The Windows installer offers, when no NDI 6 runtime is installed, to download NDI's

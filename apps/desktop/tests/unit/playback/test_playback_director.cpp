@@ -1,4 +1,5 @@
 #include "application/project_manager.h"
+#include "application/text_input.h"
 #include "inputs/input_manager.h"
 #include "inputs/input_source.h"
 #include "inputs/input_source_factory.h"
@@ -285,4 +286,22 @@ TEST_F(PlaybackDirectorTest, ClipOnALayerPlaysUntilTheLayerGoesOff)
     EXPECT_TRUE(source(m_clipA).playback().playing) << "a cut does not touch the layers";
     ASSERT_TRUE(m_switcher->toggleLayer(1, m_clipA));
     EXPECT_FALSE(source(m_clipA).playback().playing);
+}
+
+TEST_F(PlaybackDirectorTest, CreditsRollWhileOnAirAndGoBackToTheStartAfterwards)
+{
+    const QUuid credits = m_projects
+                              .addInput(application::makeInputDefinition(
+                                  InputType::Text, QStringLiteral("Credits"),
+                                  application::defaultTextSettings(QStringLiteral("credits"))))
+                              .value()
+                              .id;
+    cutTo(m_clipA); // the closing video
+    ASSERT_TRUE(m_switcher->toggleLayer(2, credits));
+    EXPECT_TRUE(source(credits).playback().playing) << "rolls once shown over Program";
+    ASSERT_TRUE(m_switcher->toggleLayer(2, credits));
+    EXPECT_FALSE(source(credits).playback().playing);
+    EXPECT_EQ(source(credits).lastSeek, 0) << "back to the start for the next time";
+    cutTo(credits);
+    EXPECT_TRUE(source(credits).playback().playing) << "also as the Program input";
 }

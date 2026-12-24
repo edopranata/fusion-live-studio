@@ -629,7 +629,8 @@ FlatDialog {
                                     { kind: "plain", text: qsTr("Plain Text"), detail: qsTr("Text anywhere on the picture") },
                                     { kind: "timer", text: qsTr("Timer"), detail: qsTr("Counts the time from zero") },
                                     { kind: "countdown", text: qsTr("Countdown"), detail: qsTr("Counts down to zero") },
-                                    { kind: "clock", text: qsTr("Clock"), detail: qsTr("The time of day") }
+                                    { kind: "clock", text: qsTr("Clock"), detail: qsTr("The time of day") },
+                                    { kind: "credits", text: qsTr("Credits"), detail: qsTr("Names rolling up over the closing video") }
                                 ]
                                 delegate: Card {
                                     required property var modelData
