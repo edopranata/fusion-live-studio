@@ -1,5 +1,6 @@
 #include "gstreamer/gst_input_source.h"
 
+#include "application/text_input.h"
 #include "audio/aac_rtp_timestamps.h"
 #include "audio/drift_compensator.h"
 #include "core/logging.h"
@@ -1059,6 +1060,11 @@ void GstInputSource::start()
         setStatus(inputs::InputStatus::Error, initialized.error().userMessage());
         return;
     }
+    if (application::isTextFromNewerVersion(m_definition)) {
+        setStatus(inputs::InputStatus::Error,
+                  tr("This text input was made with a newer version of Fusion Live Studio. Update the application to show it."));
+        return;
+    }
 
     auto built = buildPipeline();
     if (!built) {
@@ -1805,6 +1811,34 @@ void GstInputSource::onDeviceAdded(const MediaDevice& device)
     }
 }
 
+void GstInputSource::setAudioMonitor(DeviceMonitor* monitor)
+{
+    if (m_audioMonitor) {
+        disconnect(m_audioMonitor, nullptr, this, nullptr);
+    }
+    m_audioMonitor = monitor;
+    if (m_audioMonitor && m_definition.type == InputType::Camera) {
+        connect(m_audioMonitor, &DeviceMonitor::deviceAdded, this, &GstInputSource::onAudioDeviceAdded);
+    }
+}
+
+void GstInputSource::onAudioDeviceAdded(const MediaDevice& device)
+{
+    if (!m_soundWaiting || !m_wantRunning || !m_pipeline || !application::hasAudio(m_definition)) {
+        return;
+    }
+    const QString id = m_definition.settings.value(QLatin1String(keys::kAudioDeviceId)).toString();
+    const QString name = m_definition.settings.value(QLatin1String(keys::kAudioDeviceName)).toString();
+    if (!id.isEmpty() ? device.id != id : device.displayName != name) {
+        return;
+    }
+    // Opened again as a whole: the sound joins the camera's pipeline, which keeps picture and
+    // sound on one clock. The picture stops for the moment the camera takes to open.
+    qCInfo(lcMedia) << "Sound of camera" << m_definition.name << "is listed now; opening the camera again with it";
+    teardown(false);
+    start();
+}
+
 void GstInputSource::onDeviceRemoved(const MediaDevice& device)
 {
     if (!matchesDevice(device) || !m_wantRunning) {
@@ -1995,6 +2029,7 @@ Result<GstInputSource::Pipeline> GstInputSource::buildCamera()
 
 GstElement* GstInputSource::addCameraSound(GstBin* bin)
 {
+    m_soundWaiting = false;
     if (!application::hasAudio(m_definition)) {
         return nullptr;
     }
@@ -2002,7 +2037,9 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
     const QString name = m_definition.settings.value(QLatin1String(keys::kAudioDeviceName)).toString();
     const std::optional<MediaDevice> device =
         m_audioMonitor ? m_audioMonitor->find(id, name) : std::nullopt;
-    // The picture goes on without its sound: the fader stays silent.
+    // The picture goes on without its sound: the fader stays silent. The camera is opened
+    // again when the sound device is listed (onAudioDeviceAdded).
+    m_soundWaiting = !device;
     if (!device) {
         qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: audio input"
                            << (name.isEmpty() ? id : name) << "is not connected";

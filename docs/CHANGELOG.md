@@ -9,6 +9,29 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   heard on the right side only. macOS also offers a mono microphone as stereo and then fills
   one side; audio inputs and camera sound now ask a device for the channel count it lists
   first, its own, and a mono sound is heard on both sides.
+- A stopped output (stream, recording, replay buffer) now frees its GStreamer pipeline. The
+  pipeline and the output's shared state held each other, so every stop left the whole
+  pipeline in memory, with its connection; on Windows the SRT socket left open crashed the
+  application on exit (0xc0000409). The SRT test runs on Windows again.
+- Windows development setup (`scripts/ci/windows_install_deps.ps1`) runs on a PC, not only
+  on CI: no longer stops when `RUNNER_TEMP` is not set, finds Ninja in Visual Studio, uses
+  winget when Chocolatey is not installed, and leaves no `aqtinstall.log` in the repository.
+- A project made with a newer version no longer fails to open as "damaged": a text input of
+  a kind this version does not know (e.g. Credits in an older version) is opened and saved
+  as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
+  An input type this version does not know now asks to update the application instead of
+  calling the file damaged.
+- Recordings, streams and the replay buffer: after the audio engine starts again (another
+  output device or the monitor switched on or off), the sound is back in step with the
+  picture after half a second instead of two seconds (it was up to about 60 ms late until
+  then). The log no longer reports such a restart as "audio timing moved by" many seconds:
+  that was the time since the engine's last start, not a move of the sound; it now says
+  "audio source started again". Dragging the monitor volume no longer writes a "Monitor
+  on" line for each step.
+- A camera opened before its microphone was listed (at the start of the application on a
+  Mac the cameras are listed a moment before the audio inputs) stayed without sound until
+  it was started again by hand. The camera is now opened again, once, as soon as its
+  sound device is listed.
 
 ## [0.2.0] - 2026-12-16
 

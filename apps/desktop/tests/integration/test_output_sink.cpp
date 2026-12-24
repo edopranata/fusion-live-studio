@@ -331,11 +331,6 @@ TEST_F(OutputSinkTest, RecordsWithSoftwareEncoder)
 
 TEST_F(OutputSinkTest, StreamsOverSrtToLocalListener)
 {
-#ifdef Q_OS_WIN
-    // The test passes, then the process ends with 0xc0000409 (fast fail) on exit, after SRT
-    // was used (GStreamer 1.28.9 MSVC, CI). To be looked at on a Windows PC: docs/WINDOWS_PORT.md.
-    GTEST_SKIP() << "SRT: the process crashes on exit on Windows (open, see docs/WINDOWS_PORT.md)";
-#endif
     if (!hasElement("srtsrc") || !hasElement("srtsink")) {
         GTEST_SKIP() << "SRT elements are not installed";
     }

@@ -85,7 +85,7 @@ started by a person, and there is no Linux package yet.
 |---|---|---|---|---|
 | Stream (RTMP) to YouTube / Facebook, several at once | 🟢 | 🟡 | 🟡 | |
 | Stream key kept in the OS credential store | 🟢 | 🟡 | 🟡 | macOS Keychain; Windows Credential Manager; Linux Secret Service |
-| SRT stream | 🟡 | 🔴 | 🟡 | Windows: the process may crash on exit after an SRT stream (seen in CI; test skipped there) |
+| SRT stream | 🟡 | 🟡 | 🟡 | Windows: the crash on exit after an SRT stream is fixed (2026-12-22: stopped outputs now free their pipeline); the SRT loopback test runs in Windows CI again |
 | Recording to a file | 🟢 | 🟡 | 🟡 | |
 | Hardware encoder | 🟢 | 🟡 | 🟡 | Mac: VideoToolbox; Windows: NVENC expected on the RTX laptop (the log names the encoder) |
 | ISO files per input, MP4 copies | 🟡 | 🟡 | 🟡 | |
