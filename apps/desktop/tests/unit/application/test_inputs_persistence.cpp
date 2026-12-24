@@ -1,9 +1,11 @@
 #include "application/input_definition.h"
 #include "application/project_manager.h"
+#include "application/text_input.h"
 #include "storage/database.h"
 #include "storage/migrations.h"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QSqlQuery>
@@ -392,4 +394,69 @@ TEST(DocumentInput, PageKeyKeepsAnyPath)
     for (const char* bad : {"", "12", "/abc", "x/YQ", "0/YQ", "3/"}) {
         EXPECT_EQ(application::documentPageFromKey(QString::fromLatin1(bad)).second, 0) << bad;
     }
+}
+
+// A project made with a newer version (e.g. a credits input opened in 0.2.0, which reported
+// the whole project as damaged): it opens; the unknown text kind is kept through a save.
+TEST(InputsPersistence, TextKindOfANewerVersionIsKeptAndTheProjectOpens)
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("newer.flsproj"));
+    {
+        ProjectManager manager;
+        ASSERT_TRUE(manager.createProject(path, settings()));
+        ASSERT_TRUE(manager.addInput(application::makeInputDefinition(InputType::TestPattern, QStringLiteral("Bars"))));
+        ASSERT_TRUE(manager.addInput(application::makeInputDefinition(
+            InputType::Text, QStringLiteral("Ticker"), QJsonObject{{QStringLiteral("kind"), QStringLiteral("ticker")}})));
+        ASSERT_TRUE(manager.saveProject());
+    }
+    {
+        // What a newer version wrote: a kind this one does not know.
+        auto db = storage::Database::open(path, storage::OpenMode::OpenExisting);
+        ASSERT_TRUE(db);
+        ASSERT_TRUE(db.value()->exec(QStringLiteral(
+            "UPDATE inputs SET settings = '{\"kind\":\"future_kind\",\"lines\":[1,2,3]}' WHERE name = 'Ticker'")));
+    }
+
+    ProjectManager manager;
+    const auto opened = manager.openProject(path);
+    ASSERT_TRUE(opened) << opened.error().toString().toStdString();
+    ASSERT_EQ(manager.currentProject()->inputs.size(), 2u);
+    InputDefinition text = manager.currentProject()->inputs.at(1);
+    EXPECT_TRUE(application::isTextFromNewerVersion(text));
+    text.name = QStringLiteral("Closing");
+    EXPECT_TRUE(manager.updateInput(text)) << "it can be renamed";
+    InputDefinition other = text;
+    other.settings.insert(QStringLiteral("lines"), QJsonArray());
+    EXPECT_FALSE(manager.updateInput(other)) << "its settings cannot be changed here";
+    ASSERT_TRUE(manager.saveProject());
+
+    ProjectManager reopened;
+    ASSERT_TRUE(reopened.openProject(path));
+    const InputDefinition& kept = reopened.currentProject()->inputs.at(1);
+    EXPECT_EQ(kept.name, QStringLiteral("Closing"));
+    EXPECT_EQ(kept.settings.value(QStringLiteral("kind")).toString(), QStringLiteral("future_kind"));
+    EXPECT_EQ(kept.settings.value(QStringLiteral("lines")).toArray().size(), 3) << "its settings are not lost";
+}
+
+TEST(InputsPersistence, InputTypeOfANewerVersionSaysSo)
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("newer.flsproj"));
+    {
+        ProjectManager manager;
+        ASSERT_TRUE(manager.createProject(path, settings()));
+        ASSERT_TRUE(manager.addInput(application::makeInputDefinition(InputType::TestPattern, QStringLiteral("Bars"))));
+        ASSERT_TRUE(manager.saveProject());
+    }
+    {
+        auto db = storage::Database::open(path, storage::OpenMode::OpenExisting);
+        ASSERT_TRUE(db);
+        ASSERT_TRUE(db.value()->exec(QStringLiteral("UPDATE inputs SET type = 'hologram'")));
+    }
+    ProjectManager manager;
+    const auto opened = manager.openProject(path);
+    ASSERT_FALSE(opened);
+    EXPECT_TRUE(opened.error().recoverySuggestion.contains(QStringLiteral("newer version")))
+        << opened.error().toString().toStdString();
 }

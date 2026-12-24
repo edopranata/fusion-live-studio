@@ -88,7 +88,7 @@ public:
     // Captures the windows of window inputs; not owned, must outlive this source.
     void setWindowCaptureSystem(WindowCaptureSystem* system) { m_windowSystem = system; }
     // Audio inputs, for the sound of a camera (setting audio_device_id); not owned.
-    void setAudioMonitor(DeviceMonitor* monitor) { m_audioMonitor = monitor; }
+    void setAudioMonitor(DeviceMonitor* monitor);
     void reload() override;
     void interact(QEvent& event) override;
     void pageCommand(PageCommand command) override;
@@ -146,6 +146,8 @@ private:
     // Remembers that the chosen mode's size gives at most maxFps (frames per second).
     void markCaptureModeSlow(double maxFps);
     void onDeviceAdded(const MediaDevice& device);
+    // Camera inputs: the camera's sound device listed after the camera was opened without it.
+    void onAudioDeviceAdded(const MediaDevice& device);
     void onDeviceRemoved(const MediaDevice& device);
     [[nodiscard]] bool matchesDevice(const MediaDevice& device) const;
     [[nodiscard]] bool usesDevice() const;
@@ -154,6 +156,9 @@ private:
     application::VideoFormat m_format;
     QPointer<DeviceMonitor> m_deviceMonitor; // cameras or audio inputs, by input type
     QPointer<DeviceMonitor> m_audioMonitor;  // camera inputs: the sound of the camera
+    // The camera was opened without its sound because its sound device was not listed (at
+    // the start the cameras can be listed before the audio inputs).
+    bool m_soundWaiting = false;
     bool m_deviceBusy = false;               // camera open in another application (retried)
     core::SerialExecutor& m_executor;
     SampleHub* m_sampleHub = nullptr;

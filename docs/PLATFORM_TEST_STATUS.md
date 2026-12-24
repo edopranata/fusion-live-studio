@@ -40,8 +40,9 @@ started by a person, and there is no Linux package yet.
 | USB camera / capture device (Cam Link, HDMI capture) | 🟢 | 🟢 | 🟡 | Windows (2026-12-16): USB-C camera 30 fps and Cam Link with a picture, each listed once and opened with `mfvideosrc`; the Cam Link gave 14 fps, the limit of a USB 2 port for uncompressed 1080p (try a USB 3 port) |
 | Camera plugged in or out while the app runs | 🟢 | 🟢 | 🟡 | Mac (2026-12-16): a USB camera unplugged and plugged in came back by itself, its sound too (log); Windows: the camera came back at once (log) |
 | Audio device (USB microphone) plugged in again while the app runs | 🟢 | 🔴 | 🟡 | Mac (2026-12-16): the camera's microphone came back with it (log); Windows: came back only after a restart or Refresh; fix waiting for a check |
+| Monitor sound after a USB device is plugged in or out | 🟡 | 🔴 | 🟡 | Windows (2026-12-16): the monitor stopped until a restart; fix waiting for a check |
 | Camera in use by another application | 🟡 | ⚪ | ⚪ | macOS only (`device_in_use.mm`) |
-| Microphone / audio interface | 🟡 | 🟡 | 🟡 | Windows lists the Realtek microphone and ASIO; not used yet |
+| Microphone / audio interface | 🟢 | 🟡 | 🟡 | Mac (2026-12-16): the MacBook microphone heard on both sides after PR #23 (was right only), monitored on Bluetooth headphones (their own delay of about 0.2 s); Windows lists the Realtek microphone and ASIO; not used yet |
 | Video file (clip): play on air, pause off air, transport bar | 🟡 | 🟡 | 🟡 | |
 | Picture input, files dropped on the Inputs panel | 🟡 | 🟡 | 🟡 | |
 | PDF input and page bar | 🟢 | 🟡 | 🟡 | |
@@ -86,7 +87,7 @@ started by a person, and there is no Linux package yet.
 |---|---|---|---|---|
 | Stream (RTMP) to YouTube / Facebook, several at once | 🟢 | 🟡 | 🟡 | |
 | Stream key kept in the OS credential store | 🟢 | 🟡 | 🟡 | macOS Keychain; Windows Credential Manager; Linux Secret Service |
-| SRT stream | 🟡 | 🔴 | 🟡 | Windows: the process may crash on exit after an SRT stream (seen in CI; test skipped there) |
+| SRT stream | 🟡 | 🟡 | 🟡 | Windows: the crash on exit after an SRT stream is fixed (2026-12-22: stopped outputs now free their pipeline); the SRT loopback test runs in Windows CI again |
 | Recording to a file | 🟢 | 🟡 | 🟡 | |
 | Hardware encoder | 🟢 | 🟡 | 🟡 | Mac: VideoToolbox; Windows: NVENC expected on the RTX laptop (the log names the encoder) |
 | ISO files per input, MP4 copies | 🟡 | 🟡 | 🟡 | |
