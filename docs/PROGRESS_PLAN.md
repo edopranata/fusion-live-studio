@@ -219,6 +219,24 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Windows audio devices plugged in again (user report 2026-12-16): a USB audio device
+  unplugged and plugged in came back only after a restart. The log showed the camera of a
+  USB-C device reported at once, its microphone never. The WASAPI provider
+  (`wasapi2deviceprovider`, `device.api` "wasapi2") is now polled like the macOS
+  providers: its devices are listed every 5 s. Refresh did not help either (the user):
+  the monitor kept the provider's old list even when started again, so the devices of
+  polled providers are now taken from that fresh listing, not from the monitor; inputs
+  start again on `deviceAdded`. First installer check (2026-12-16 19:18 WIB): the camera
+  came back at once, its microphone only on Refresh. Cause: GStreamer keeps one provider
+  instance per factory, and a started one only returns its kept list. WASAPI is now asked
+  through an instance of its own that is never started (each listing enumerates the
+  endpoints). Needs a check on Windows.
+- Windows camera sound (user report 2026-12-16): the Sound of a USB camera was not chosen
+  by itself. `audioOfCamera` now also reads Windows names, "<kind> (<device>)": the part in
+  parentheses (without a last "Audio"/"Microphone") equal to the camera's name or the start
+  of it, at least 5 letters (`CameraSound.WindowsMicrophoneIsFoundByTheNameInParentheses`,
+  names from the user's log). A camera whose microphone has another name ("UHD Camera",
+  "HD Audio") is still chosen by hand.
 - Monitor after a device change (user's Windows logs 2026-12-16, 16:31 and 19:18 WIB): a
   USB device plugged in or out changed the default output; the monitor sink failed with
   AUDCLNT_E_DEVICE_INVALIDATED and the engine ran without monitor until a restart.
