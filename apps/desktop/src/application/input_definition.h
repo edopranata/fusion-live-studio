@@ -49,6 +49,7 @@ inline constexpr auto kUrl = "url";                // IpCamera: rtsp:// or rtsps
                                                    // Browser: http://, https:// or file:// URL
 inline constexpr auto kPicture = "picture"; // inputs with video: object, see picture_placement.h
 inline constexpr auto kPictureDelay = "picture_delay_ms"; // live video sources: ms, see pictureDelayMs()
+inline constexpr auto kSoundLate = "sound_late_ms"; // live sources with sound: ms, see soundLateMs()
 inline constexpr auto kLayerPosition = "layer_position"; // inputs with video: see LayerPosition
 inline constexpr auto kPageWidth = "page_width";   // Browser: page width in pixels, 0 = project width
 inline constexpr auto kPageHeight = "page_height"; // Browser: page height in pixels, 0 = project height
@@ -90,9 +91,13 @@ struct InputDefinition {
 // Whether the input produces video: it can be switched to Preview/Program and used as a
 // scene layer. Audio inputs (microphones) cannot.
 [[nodiscard]] bool hasVideo(const InputDefinition& input);
-// Whether the input is a clip with a transport (play, pause, seek): video files and the
-// replay input. Cameras, test patterns, images and audio inputs are always live.
+// Whether the input is a clip with a transport (play, pause, seek): video files, the
+// replay input and credits rolls. Cameras, test patterns, images and audio inputs are
+// always live.
 [[nodiscard]] bool hasPlayback(const InputDefinition& input);
+// Of those, the ones whose pipeline plays a file (paused and sought in GStreamer); a credits
+// roll is moved by its page.
+[[nodiscard]] bool playsFile(const InputDefinition& input);
 // Playback options of a clip (settings with defaults).
 [[nodiscard]] bool loops(const InputDefinition& input);
 [[nodiscard]] bool autoPlays(const InputDefinition& input);
@@ -107,6 +112,15 @@ inline constexpr int kMaxPictureDelayMs = 500;
 [[nodiscard]] bool canDelayPicture(const InputDefinition& input);
 // The setting, within 0..kMaxPictureDelayMs; 0 where it does not apply.
 [[nodiscard]] int pictureDelayMs(const InputDefinition& input);
+// How much later than its picture a source's sound arrives (a camera whose microphone is
+// slower than its picture): its picture alone is held back by that much, so they meet
+// again. Live sources with sound (cameras, IP cameras, NDI); 0 for the others.
+inline constexpr int kMaxSoundLateMs = 500;
+[[nodiscard]] bool canSetSoundLate(const InputDefinition& input);
+// The setting, within 0..kMaxSoundLateMs; 0 where it does not apply.
+[[nodiscard]] int soundLateMs(const InputDefinition& input);
+// The whole hold of the picture: pictureDelayMs() + soundLateMs().
+[[nodiscard]] int pictureHoldMs(const InputDefinition& input);
 // Whether two inputs are of the same camera (its device id, or its name where no id was
 // stored). They share the camera while running (one opens it, the others follow) and so
 // its timing: a delay set on one of them is set on all.

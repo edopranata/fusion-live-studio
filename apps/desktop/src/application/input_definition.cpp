@@ -371,9 +371,14 @@ bool hasVideo(const InputDefinition& input)
     return input.type != InputType::AudioDevice;
 }
 
-bool hasPlayback(const InputDefinition& input)
+bool playsFile(const InputDefinition& input)
 {
     return input.type == InputType::VideoFile || input.type == InputType::Replay;
+}
+
+bool hasPlayback(const InputDefinition& input)
+{
+    return playsFile(input) || isCredits(input);
 }
 
 bool loops(const InputDefinition& input)
@@ -412,6 +417,24 @@ int pictureDelayMs(const InputDefinition& input)
     }
     return std::clamp(input.settings.value(QLatin1String(input_settings::kPictureDelay)).toInt(0), 0,
                       kMaxPictureDelayMs);
+}
+
+bool canSetSoundLate(const InputDefinition& input)
+{
+    return input.type == InputType::Camera || input.type == InputType::IpCamera || input.type == InputType::Ndi;
+}
+
+int soundLateMs(const InputDefinition& input)
+{
+    if (!canSetSoundLate(input)) {
+        return 0;
+    }
+    return std::clamp(input.settings.value(QLatin1String(input_settings::kSoundLate)).toInt(0), 0, kMaxSoundLateMs);
+}
+
+int pictureHoldMs(const InputDefinition& input)
+{
+    return pictureDelayMs(input) + soundLateMs(input);
 }
 
 bool sameCamera(const InputDefinition& a, const InputDefinition& b)

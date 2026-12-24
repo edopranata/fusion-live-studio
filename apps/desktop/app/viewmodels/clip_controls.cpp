@@ -1,6 +1,7 @@
 #include "clip_controls.h"
 
 #include "application/project_manager.h"
+#include "application/text_input.h"
 #include "inputs/input_manager.h"
 #include "inputs/input_source.h"
 
@@ -47,6 +48,24 @@ QString setFollowsVideo(application::ProjectManager& projectManager, const QUuid
     application::ChannelAudio audio = input->audio;
     audio.followsVideo = followsVideo;
     const auto result = projectManager.updateInputAudio(inputId, audio);
+    return result ? QString() : result.error().userMessage();
+}
+
+QString changeCreditsSpeed(application::ProjectManager& projectManager, const QUuid& inputId, int steps)
+{
+    const application::InputDefinition* input = projectManager.findInput(inputId);
+    if (!input || !application::isCredits(*input)) {
+        return QObject::tr("The credits no longer exist.");
+    }
+    const auto key = QLatin1String(application::text_settings::kSpeed);
+    application::InputDefinition changed = *input;
+    const int speed = application::textSettings(*input).value(key).toInt();
+    changed.settings.insert(key, speed + steps * kCreditsSpeedStep);
+    changed.settings.insert(key, application::textSettings(changed).value(key)); // within the limits
+    if (changed == *input) {
+        return {};
+    }
+    const auto result = projectManager.updateInput(changed);
     return result ? QString() : result.error().userMessage();
 }
 

@@ -629,7 +629,8 @@ FlatDialog {
                                     { kind: "plain", text: qsTr("Plain Text"), detail: qsTr("Text anywhere on the picture") },
                                     { kind: "timer", text: qsTr("Timer"), detail: qsTr("Counts the time from zero") },
                                     { kind: "countdown", text: qsTr("Countdown"), detail: qsTr("Counts down to zero") },
-                                    { kind: "clock", text: qsTr("Clock"), detail: qsTr("The time of day") }
+                                    { kind: "clock", text: qsTr("Clock"), detail: qsTr("The time of day") },
+                                    { kind: "credits", text: qsTr("Credits"), detail: qsTr("Names rolling up over the closing video") }
                                 ]
                                 delegate: Card {
                                     required property var modelData
@@ -701,6 +702,14 @@ FlatDialog {
                                     }
                                 }
                                 Hint { text: qsTr("NDI sources on the local network: other computers, cameras and apps that send NDI.") }
+                                // The NDI runtime is NDI's own (free, not shipped with this
+                                // application): its download opens in the browser.
+                                FlatButton {
+                                    visible: root.inputModel.ndiRuntimeMissing
+                                    text: qsTr("Get NDI Runtime")
+                                    implicitHeight: 26
+                                    onClicked: root.inputModel.getNdiRuntime()
+                                }
                             }
                             ColumnLayout {
                                 IpCameraForm {

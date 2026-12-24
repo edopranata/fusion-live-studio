@@ -3,6 +3,7 @@
 #include "application/text_input.h"
 #include "audio/aac_rtp_timestamps.h"
 #include "audio/drift_compensator.h"
+#include "core/lag_stats.h"
 #include "core/logging.h"
 #include "core/secret_store.h"
 #include "core/serial_executor.h"
@@ -55,6 +56,12 @@ struct GstInputSource::Bridge {
     std::atomic<bool> muteAudio{false}; // replay in slow motion: audio is not published
     std::atomic<bool> frozen{false};    // InputSource::setFrozen: no sound is published
     std::atomic<quint64> videoSamples{0}; // frames from the pipeline (cameras: rate check)
+    // Live sources (cameras, IP cameras, NDI, audio devices): how long after their capture
+    // pictures and sound reach the application, in the log every 10 s.
+    bool timed = false;
+    QString name; // for the log
+    core::LagStats pictureLag;
+    core::LagStats soundLag;
 
     // A camera opened once for several inputs (Windows gives a camera to one opener only):
     // the input that opened it is the leader; the others follow it and get each of its
@@ -142,15 +149,28 @@ void configureTail(GstElement* filter, GstElement* sink, bool sync)
                  "enable-last-sample", FALSE, nullptr);
 }
 
-GstCaps* rawCaps(int width, int height, const application::FrameRate& rate)
+GstCaps* videoCaps(const char* mediaType, int width, int height, const application::FrameRate& rate)
 {
-    GstCaps* caps = gst_caps_new_simple("video/x-raw", "width", G_TYPE_INT, width, "height",
-                                        G_TYPE_INT, height, nullptr);
+    GstCaps* caps = gst_caps_new_simple(mediaType, "width", G_TYPE_INT, width, "height", G_TYPE_INT, height, nullptr);
     if (rate.numerator > 0 && rate.denominator > 0) {
         gst_caps_set_simple(caps, "framerate", GST_TYPE_FRACTION, rate.numerator, rate.denominator,
                             nullptr);
     }
     return caps;
+}
+
+GstCaps* rawCaps(int width, int height, const application::FrameRate& rate)
+{
+    return videoCaps("video/x-raw", width, height, rate);
+}
+
+constexpr auto kJpegMediaType = "image/jpeg";
+
+// A capture mode in which the camera sends JPEG pictures (MJPEG), decoded here.
+bool isJpegMode(GstCaps* caps)
+{
+    return gst_caps_get_size(caps) > 0 &&
+           gst_structure_has_name(gst_caps_get_structure(caps, 0), kJpegMediaType);
 }
 
 // Audio leaves every input as interleaved 32-bit float stereo at the source's own rate; the
@@ -269,7 +289,8 @@ double modeFps(GstCaps* caps)
     return 0.0;
 }
 
-// "1920x1080": the size of a capture mode.
+// "1920x1080" (or "1920x1080 MJPEG"): the size of a capture mode, and its picture format when
+// the camera sends JPEG pictures.
 QString modeSize(GstCaps* caps)
 {
     const GstStructure* structure = gst_caps_get_size(caps) > 0 ? gst_caps_get_structure(caps, 0) : nullptr;
@@ -279,7 +300,11 @@ QString modeSize(GstCaps* caps)
         !gst_structure_get_int(structure, "height", &height)) {
         return {};
     }
-    return QStringLiteral("%1x%2").arg(width).arg(height);
+    QString size = QStringLiteral("%1x%2").arg(width).arg(height);
+    if (isJpegMode(caps)) {
+        size += QStringLiteral(" MJPEG");
+    }
+    return size;
 }
 
 std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::VideoFormat& format)
@@ -296,24 +321,45 @@ std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::
             rates.push_back({fps, 1});
         }
     }
+    // A mode the camera also offers as MJPEG is asked for that way first: uncompressed
+    // 1080p takes 1-2 Gbit/s of USB, so two such cameras on one USB controller starve one
+    // another (a Cam Link stopped when a USB camera was added, Windows 2026-12-17); JPEG
+    // pictures take a tenth of that. Uncompressed stays the next choice. Cameras that only
+    // send uncompressed pictures (HDMI capture) and macOS (AVFoundation lists no MJPEG)
+    // keep their modes.
+    static const bool canDecodeJpeg = [] {
+        GstElementFactory* decoder = gst_element_factory_find("jpegdec");
+        if (decoder) {
+            gst_object_unref(decoder);
+        }
+        return decoder != nullptr;
+    }();
+    const auto offered = [&](GstCaps* candidate) {
+        return !deviceCaps ? !isJpegMode(candidate) : gst_caps_can_intersect(candidate, deviceCaps);
+    };
     std::vector<GstCaps*> choices;
+    const auto offer = [&](GstCaps* candidate) {
+        if (offered(candidate)) {
+            choices.push_back(candidate);
+            return true;
+        }
+        gst_caps_unref(candidate);
+        return false;
+    };
     for (const auto& [width, height] : sizes) {
         bool sized = false;
         for (const application::FrameRate& rate : rates) {
-            GstCaps* candidate = rawCaps(width, height, rate);
-            if (!deviceCaps || gst_caps_can_intersect(candidate, deviceCaps)) {
-                choices.push_back(candidate);
-                sized = true;
-            } else {
-                gst_caps_unref(candidate);
+            if (canDecodeJpeg && deviceCaps) {
+                sized = offer(videoCaps(kJpegMediaType, width, height, rate)) || sized;
             }
+            sized = offer(rawCaps(width, height, rate)) || sized;
         }
         // Any frame rate of this size (29.97 and the like).
-        GstCaps* anyRate = rawCaps(width, height, {0, 0});
-        if (!sized && deviceCaps && gst_caps_can_intersect(anyRate, deviceCaps)) {
-            choices.push_back(anyRate);
-        } else {
-            gst_caps_unref(anyRate);
+        if (!sized && deviceCaps) {
+            if (canDecodeJpeg) {
+                offer(videoCaps(kJpegMediaType, width, height, {0, 0}));
+            }
+            offer(rawCaps(width, height, {0, 0}));
         }
     }
     if (choices.empty()) {
@@ -324,10 +370,32 @@ std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::
 
 GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample);
 
+// Timing of a live source's pictures or sound (see Bridge::timed). Pictures are counted from
+// their start, sound from its end (the last sample of a block was captured then).
+void reportTiming(const BridgePtr& bridge, GstAppSink* sink, GstSample* sample, bool sound)
+{
+    if (!bridge->timed || !sample) {
+        return;
+    }
+    const auto lag = sampleLag(GST_ELEMENT(sink), sample, sound);
+    if (!lag) {
+        return;
+    }
+    core::LagStats& stats = sound ? bridge->soundLag : bridge->pictureLag;
+    if (const auto report = stats.add(lag->lagNs, lag->nowNs)) {
+        qCInfo(lcMedia).noquote() << "Timing of input" << bridge->name << ":" << (sound ? "sound" : "pictures")
+                                  << "reach the application" << report->averageMs << "ms after capture (min"
+                                  << report->minMs << ", max" << report->maxMs << "," << report->count
+                                  << (sound ? "blocks)" : "pictures)");
+    }
+}
+
 GstFlowReturn onNewSample(GstAppSink* sink, gpointer data)
 {
     const BridgePtr bridge = *static_cast<BridgePtr*>(data);
-    return handleVideoSample(bridge, gst_app_sink_pull_sample(sink));
+    GstSample* sample = gst_app_sink_pull_sample(sink);
+    reportTiming(bridge, sink, sample, false);
+    return handleVideoSample(bridge, sample);
 }
 
 // A paused clip shows its preroll frame (first frame, or the frame after a seek).
@@ -785,6 +853,7 @@ GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
     if (!sample) {
         return GST_FLOW_OK;
     }
+    reportTiming(bridge, sink, sample, true);
     bool active = false;
     {
         std::lock_guard lock(bridge->mutex);
@@ -1166,10 +1235,11 @@ void GstInputSource::start()
     // Builders return a floating pipeline; take ownership of it here.
     m_pipeline = GST_ELEMENT(gst_object_ref_sink(built.value().pipeline));
     if (application::canDelayPicture(m_definition) && built.value().appSink) {
-        const int delay = application::pictureDelayMs(m_definition);
+        const int delay = application::pictureHoldMs(m_definition);
         if (insertPictureDelay(m_pipeline, built.value().appSink, delay)) {
             if (delay > 0) {
-                qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms";
+                qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms, of which"
+                                << application::soundLateMs(m_definition) << "ms for its late sound";
             }
         } else {
             qCWarning(lcMedia) << "Input" << m_definition.name << ": the picture delay could not be added";
@@ -1181,6 +1251,9 @@ void GstInputSource::start()
     m_bridge->sampleHub = m_sampleHub;
     m_bridge->audioHub = m_audioHub;
     m_bridge->inputId = inputId();
+    m_bridge->name = m_definition.name;
+    m_bridge->timed = m_definition.type == InputType::Camera || m_definition.type == InputType::IpCamera ||
+                      m_definition.type == InputType::Ndi || m_definition.type == InputType::AudioDevice;
     m_bridge->muteAudio = m_replay && m_replay->rate != 1.0;
     m_bridge->frozen = frozen();
     if (m_definition.type == InputType::Camera) {
@@ -1192,7 +1265,7 @@ void GstInputSource::start()
     if (GstElement* videoSink = built.value().appSink) {
         GstAppSinkCallbacks callbacks{};
         callbacks.new_sample = &onNewSample;
-        if (hasPlayback()) {
+        if (playsFile()) {
             callbacks.new_preroll = &onNewPreroll;
         }
         gst_app_sink_set_callbacks(GST_APP_SINK(videoSink), &callbacks, new BridgePtr(m_bridge),
@@ -1219,7 +1292,7 @@ void GstInputSource::start()
     m_seekBeforePlay = false;
     setStatus(inputs::InputStatus::Starting); // observers may play() from here
     // A clip waits on its first frame until it is played (PlaybackDirector or the operator).
-    const GstState target = hasPlayback() ? GST_STATE_PAUSED : GST_STATE_PLAYING;
+    const GstState target = playsFile() ? GST_STATE_PAUSED : GST_STATE_PLAYING;
     auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
     // A replay clip starts at its IN point, with its speed and OUT point.
     std::function<void(GstElement*)> initialSeek;
@@ -1309,6 +1382,7 @@ void GstInputSource::startPageRenderer()
     connect(m_pageRenderer.get(), &PageRenderer::problem, this,
             [this](const QString& message) { setStatus(status(), message); });
     connect(m_pageRenderer.get(), &PageRenderer::contentBoxChanged, this, &GstInputSource::setContentBox);
+    connect(m_pageRenderer.get(), &PageRenderer::rollChanged, this, &GstInputSource::onRollChanged);
     connect(m_pageRenderer.get(), &PageRenderer::pageCountChanged, this, [this](int count) {
         inputs::PlaybackState next = playback();
         next.pageCount = count;
@@ -1320,6 +1394,15 @@ void GstInputSource::startPageRenderer()
         }
     });
     m_pageRenderer->start();
+    // Credits played before there was a renderer (on air while starting).
+    if (application::isCredits(m_definition)) {
+        if (playback().positionMs > 0) {
+            m_pageRenderer->textSeek(playback().positionMs);
+        }
+        if (playback().playing) {
+            m_pageRenderer->textCommand(TextCommand::Start);
+        }
+    }
 }
 
 void GstInputSource::pushPageFrame(const QImage& frame)
@@ -1433,6 +1516,28 @@ bool GstInputSource::hasPlayback() const
     return application::hasPlayback(m_definition);
 }
 
+bool GstInputSource::playsFile() const
+{
+    return application::playsFile(m_definition);
+}
+
+bool GstInputSource::rollsCredits() const
+{
+    return application::isCredits(m_definition);
+}
+
+void GstInputSource::onRollChanged(qint64 positionMs, qint64 durationMs, bool ended)
+{
+    inputs::PlaybackState next = playback();
+    next.positionMs = positionMs;
+    next.durationMs = durationMs;
+    next.ended = ended;
+    if (ended) {
+        next.playing = false; // the page stops at the end by itself
+    }
+    setPlayback(next);
+}
+
 void GstInputSource::postState(int state)
 {
     if (!m_pipeline) {
@@ -1457,7 +1562,24 @@ void GstInputSource::postState(int state)
 
 void GstInputSource::play()
 {
-    if (!hasPlayback() || !m_pipeline || playback().playing) {
+    if (rollsCredits()) {
+        if (playback().playing) {
+            return;
+        }
+        inputs::PlaybackState next = playback();
+        if (next.ended && m_pageRenderer) { // from the beginning again, like a clip
+            m_pageRenderer->textSeek(0);
+            next.positionMs = 0;
+            next.ended = false;
+        }
+        next.playing = true;
+        if (m_pageRenderer) { // else when the renderer is made (startPageRenderer)
+            m_pageRenderer->textCommand(TextCommand::Start);
+        }
+        setPlayback(next);
+        return;
+    }
+    if (!playsFile() || !m_pipeline || playback().playing) {
         return;
     }
     inputs::PlaybackState next = playback();
@@ -1474,7 +1596,19 @@ void GstInputSource::play()
 
 void GstInputSource::pause()
 {
-    if (!hasPlayback() || !m_pipeline || !playback().playing) {
+    if (rollsCredits()) {
+        if (!playback().playing) {
+            return;
+        }
+        if (m_pageRenderer) {
+            m_pageRenderer->textCommand(TextCommand::Pause);
+        }
+        inputs::PlaybackState next = playback();
+        next.playing = false;
+        setPlayback(next);
+        return;
+    }
+    if (!playsFile() || !m_pipeline || !playback().playing) {
         return;
     }
     postState(GST_STATE_PAUSED);
@@ -1487,7 +1621,17 @@ void GstInputSource::pause()
 
 void GstInputSource::seek(qint64 positionMs)
 {
-    if (!hasPlayback() || !m_pipeline) {
+    if (rollsCredits()) {
+        inputs::PlaybackState next = playback();
+        next.positionMs = std::clamp<qint64>(positionMs, 0, std::max<qint64>(0, next.durationMs));
+        next.ended = false;
+        if (m_pageRenderer) {
+            m_pageRenderer->textSeek(next.positionMs);
+        }
+        setPlayback(next);
+        return;
+    }
+    if (!playsFile() || !m_pipeline) {
         return;
     }
     inputs::PlaybackState next = playback();
@@ -1513,8 +1657,9 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     // needs a new pipeline.
     // The picture delay changes live in its queue (held down, the delay buttons step every
     // 0.2 s: opening the camera again each time broke its sound for seconds).
-    const int delay = application::pictureDelayMs(definition);
-    const bool delayChanged = delay != application::pictureDelayMs(m_definition);
+    // So does the hold for sound that arrives late (the same queue).
+    const int delay = application::pictureHoldMs(definition);
+    const bool delayChanged = delay != application::pictureHoldMs(m_definition);
     std::unique_ptr<GstElement, decltype(&gst_object_unref)> delayQueue(
         delayChanged && m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), kPictureDelayName) : nullptr,
         gst_object_unref);
@@ -1530,6 +1675,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         }
         if (delayLive) {
             settings.remove(QLatin1String(keys::kPictureDelay));
+            settings.remove(QLatin1String(keys::kSoundLate));
         }
         return settings;
     };
@@ -1537,7 +1683,8 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         const bool pageChanged = application::documentPage(definition) != application::documentPage(m_definition);
         if (delayQueue) {
             setPictureDelay(delayQueue.get(), delay);
-            qCInfo(lcMedia) << "Input" << definition.name << "picture delay now" << delay << "ms";
+            qCInfo(lcMedia) << "Input" << definition.name << "picture delay now" << delay << "ms, of which"
+                            << application::soundLateMs(definition) << "ms for its late sound";
         }
         m_definition = definition;
         if (pageChanged && m_pageRenderer) {
@@ -1558,7 +1705,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
 
 void GstInputSource::updatePosition()
 {
-    if (!m_pipeline || !hasPlayback()) {
+    if (!m_pipeline || !playsFile()) {
         return;
     }
     inputs::PlaybackState next = playback();
@@ -1917,7 +2064,7 @@ void GstInputSource::handleBusMessage(GstMessage* message)
             });
             return;
         }
-        if (hasPlayback() && m_pipeline) {
+        if (playsFile() && m_pipeline) {
             // The clip holds its last frame; play() starts it again from the beginning.
             postState(GST_STATE_PAUSED);
             m_seekBeforePlay = true;
@@ -1953,7 +2100,7 @@ void GstInputSource::handleBusMessage(GstMessage* message)
         GstState newState = GST_STATE_NULL;
         gst_message_parse_state_changed(message, nullptr, &newState, nullptr);
         const bool ready = newState == GST_STATE_PLAYING ||
-                           (newState == GST_STATE_PAUSED && hasPlayback());
+                           (newState == GST_STATE_PAUSED && playsFile());
         if (ready && status() == inputs::InputStatus::Starting) {
             setStatus(inputs::InputStatus::Running, pageProblem());
         }
@@ -2198,13 +2345,6 @@ Result<GstInputSource::Pipeline> GstInputSource::buildCamera()
         g_object_set_data_full(G_OBJECT(source), kCameraIdData, g_strdup(device->id.toUtf8().constData()),
                                g_free);
     }
-    auto made = makeElements({"capsfilter", "videoconvert", "capsfilter", "appsink"}, kModule);
-    if (!made) {
-        gst_object_unref(gst_object_ref_sink(source));
-        return made.error();
-    }
-    auto& e = made.value();
-
     GstCaps* deviceCaps = m_deviceMonitor->capabilities(*device);
     std::vector<GstCaps*> choices = cameraCapsChoices(deviceCaps, m_format);
     // Sizes this camera did not deliver before are left out (unless nothing else is left).
@@ -2243,18 +2383,36 @@ Result<GstInputSource::Pipeline> GstInputSource::buildCamera()
     gchar* capsText = gst_caps_to_string(captureCaps);
     qCInfo(lcMedia) << "Camera" << device->displayName << "capture caps:" << capsText;
     g_free(capsText);
+    const bool jpeg = isJpegMode(captureCaps);
+    auto made = jpeg ? makeElements({"capsfilter", "jpegdec", "videoconvert", "capsfilter", "appsink"}, kModule)
+                     : makeElements({"capsfilter", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        gst_caps_unref(captureCaps);
+        gst_object_unref(gst_object_ref_sink(source));
+        return made.error();
+    }
+    std::vector<GstElement*> e = made.value();
     g_object_set(e[0], "caps", captureCaps, nullptr);
     gst_caps_unref(captureCaps);
-    configureConverter(e[1]);
-    configureTail(e[2], e[3], false);
+    m_decodesJpeg = jpeg;
+    const std::size_t convert = jpeg ? 2 : 1;
+    configureConverter(e[convert]);
+    configureTail(e[convert + 1], e[convert + 2], false);
 
     GstElement* pipeline = gst_pipeline_new(nullptr);
-    gst_bin_add_many(GST_BIN(pipeline), source, e[0], e[1], e[2], e[3], nullptr);
-    if (!gst_element_link_many(source, e[0], e[1], e[2], e[3], nullptr)) {
+    gst_bin_add(GST_BIN(pipeline), source);
+    GstElement* previous = source;
+    bool linked = true;
+    for (GstElement* element : e) {
+        gst_bin_add(GST_BIN(pipeline), element);
+        linked = linked && gst_element_link(previous, element);
+        previous = element;
+    }
+    if (!linked) {
         gst_object_unref(gst_object_ref_sink(pipeline));
         return linkFailure(m_definition.name);
     }
-    return Pipeline{pipeline, e[3], addCameraSound(GST_BIN(pipeline))};
+    return Pipeline{pipeline, e.back(), addCameraSound(GST_BIN(pipeline))};
 }
 
 GstElement* GstInputSource::addCameraSound(GstBin* bin)

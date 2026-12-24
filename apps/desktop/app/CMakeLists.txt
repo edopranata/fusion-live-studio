@@ -22,6 +22,10 @@ qt_add_executable(fusion_live_studio
     viewmodels/picture_editor_model.cpp
     viewmodels/clip_controls.h
     viewmodels/clip_controls.cpp
+    viewmodels/credits_document.h
+    viewmodels/credits_document.cpp
+    viewmodels/credits_editor.h
+    viewmodels/credits_editor.cpp
     viewmodels/document_control_model.h
     viewmodels/document_control_model.cpp
     viewmodels/page_keys_model.h
@@ -122,6 +126,7 @@ set(FUSION_QML_FILES
     qml/components/MultiviewView.qml
     qml/components/OutputWindow.qml
     qml/components/ChannelFxDialog.qml
+    qml/components/CreditsArea.qml
     qml/components/PtzControllerWindow.qml
     qml/components/PtzCameraDialog.qml
     qml/components/PreflightDialog.qml

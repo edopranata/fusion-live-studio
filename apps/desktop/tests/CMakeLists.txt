@@ -26,6 +26,7 @@ add_executable(fusion_unit_tests
     unit/core/test_preflight.cpp
     unit/core/test_countdown.cpp
     unit/core/test_folder_usage.cpp
+    unit/core/test_lag_stats.cpp
     unit/storage/test_database.cpp
     unit/storage/test_migrations.cpp
     unit/application/test_project.cpp
@@ -91,8 +92,11 @@ gtest_discover_tests(fusion_unit_tests DISCOVERY_MODE PRE_TEST)
 # FUSION_TEST_CAMERA=1 (hardware validation).
 add_executable(fusion_integration_tests
     integration/test_main.cpp
+    integration/test_camera_mjpeg.cpp
     integration/test_camera_sound.cpp
     integration/test_gstreamer_inputs.cpp
+    integration/test_sample_lag.cpp
+    integration/test_recording_sync.cpp
     integration/test_program_output.cpp
     integration/test_scene_source.cpp
     integration/test_audio_engine.cpp
@@ -105,7 +109,11 @@ add_executable(fusion_integration_tests
     integration/test_ip_camera.cpp
     integration/test_window_input.cpp
     integration/test_performance.cpp
-    integration/test_shared_camera.cpp)
+    integration/test_shared_camera.cpp
+    # The credits editor's text (Qt GUI only), from the application.
+    integration/test_credits_document.cpp
+    ${PROJECT_SOURCE_DIR}/app/viewmodels/credits_document.cpp)
+target_include_directories(fusion_integration_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/viewmodels)
 target_link_libraries(fusion_integration_tests PRIVATE
     fusion_gstreamer
     fusion_audio

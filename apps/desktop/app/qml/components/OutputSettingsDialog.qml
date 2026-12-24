@@ -547,7 +547,23 @@ FlatDialog {
                 wrapMode: Text.WordWrap
                 color: Theme.textDisabled
                 font.pixelSize: 10
-                text: qsTr("Receivers list it as \"COMPUTER (name)\". Sends Program video and master audio, uncompressed: use a wired network. Needs NDI Tools (ndi.video). Start it with the NDI button.")
+                text: qsTr("Receivers list it as \"COMPUTER (name)\". Sends Program video and master audio, uncompressed: use a wired network. Needs the NDI Runtime or NDI Tools (ndi.video). Start it with the NDI button.")
+            }
+            Item { implicitWidth: 1; visible: root.ndi.runtimeMissing }
+            RowLayout {
+                visible: root.ndi.runtimeMissing
+                spacing: 8
+                // The NDI runtime is NDI's own (free, not shipped with this application).
+                FlatButton {
+                    text: qsTr("Get NDI Runtime")
+                    implicitHeight: 26
+                    onClicked: root.ndi.getRuntime()
+                }
+                Text {
+                    color: Theme.warning
+                    font.pixelSize: 10
+                    text: qsTr("Not installed on this computer; restart Fusion Live Studio after installing it.")
+                }
             }
         }
 

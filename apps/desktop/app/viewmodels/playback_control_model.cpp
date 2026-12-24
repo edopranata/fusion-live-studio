@@ -3,6 +3,7 @@
 #include "clip_controls.h"
 
 #include "application/project_manager.h"
+#include "application/text_input.h"
 #include "core/logging.h"
 #include "inputs/input_manager.h"
 #include "inputs/input_source.h"
@@ -136,6 +137,25 @@ bool PlaybackControlModel::onAir() const
 {
     // The director is connected to the switcher before this model, so it is up to date.
     return !m_inputId.isNull() && m_director.isOnAir(m_inputId);
+}
+
+bool PlaybackControlModel::credits() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input && application::isCredits(*input);
+}
+
+int PlaybackControlModel::speed() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input && application::isCredits(*input)
+               ? application::textSettings(*input).value(QLatin1String(application::text_settings::kSpeed)).toInt()
+               : 0;
+}
+
+void PlaybackControlModel::changeSpeed(int steps)
+{
+    report(clip::changeCreditsSpeed(m_projectManager, m_inputId, steps));
 }
 
 void PlaybackControlModel::togglePlay()

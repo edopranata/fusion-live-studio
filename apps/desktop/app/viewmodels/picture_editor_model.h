@@ -66,6 +66,9 @@ class PictureEditorModel : public QObject {
     // Delay of a live source's picture and its sound (application::pictureDelayMs).
     Q_PROPERTY(bool delayAvailable READ delayAvailable NOTIFY changed)
     Q_PROPERTY(int delayMs READ delayMs NOTIFY changed)
+    // How late the source's sound is; holds its picture alone back (application::soundLateMs).
+    Q_PROPERTY(bool soundLateAvailable READ soundLateAvailable NOTIFY changed)
+    Q_PROPERTY(int soundLateMs READ soundLateMs NOTIFY changed)
     Q_PROPERTY(QVariant placement READ placement NOTIFY changed)
     // The frame with its handles is shown on Preview. Ends when Preview changes.
     Q_PROPERTY(bool adjusting READ adjusting WRITE setAdjusting NOTIFY adjustingChanged)
@@ -106,6 +109,9 @@ public:
     [[nodiscard]] int delayMs() const;
     // Restarts the source with the new delay (a moment without picture).
     Q_INVOKABLE void setDelayMs(int ms);
+    [[nodiscard]] bool soundLateAvailable() const;
+    [[nodiscard]] int soundLateMs() const;
+    Q_INVOKABLE void setSoundLateMs(int ms);
     [[nodiscard]] QVariant placement() const;
     [[nodiscard]] bool adjusting() const { return m_adjusting; }
     void setAdjusting(bool adjusting);

@@ -74,6 +74,10 @@ public:
     void stopBlocking() override;
 
     [[nodiscard]] bool hasPlayback() const override;
+    // A video file or replay clip: its pipeline is paused and sought.
+    [[nodiscard]] bool playsFile() const;
+    // A credits roll: play, pause and seek go to its page.
+    [[nodiscard]] bool rollsCredits() const;
     void play() override;
     void pause() override;
     void seek(qint64 positionMs) override;
@@ -99,6 +103,8 @@ public:
     struct Bridge;
     // Told by the page while starting; stays when the input runs.
     [[nodiscard]] QString pageProblem() const;
+    // Cameras: the running mode sends JPEG pictures (MJPEG), decoded here.
+    [[nodiscard]] bool decodesJpeg() const { return m_decodesJpeg; }
     void handleFrame(const QVideoFrame& frame);
     void handleBusMessage(GstMessage* message);
 
@@ -133,6 +139,7 @@ private:
     void startWindowCapture();
     void startPageRenderer();
     void pushPageFrame(const QImage& frame);
+    void onRollChanged(qint64 positionMs, qint64 durationMs, bool ended);
     void pushOpaquePage(const QImage& frame);
     [[nodiscard]] bool retriesWhenUnavailable() const;
     // IP camera or NDI source lost (error or end of its stream): tries again 3 times every
@@ -187,7 +194,8 @@ private:
     int m_captureChoice = 0;    // cameras: which of the capture modes (0 = best; see cameraCapsChoices)
     bool m_lastCaptureChoice = true;
     double m_captureFps = 0.0;  // frame rate of the chosen mode, 0 if open
-    QString m_captureSize;      // size of the chosen mode, "1920x1080"
+    QString m_captureSize;      // size of the chosen mode, "1920x1080" ("1920x1080 MJPEG")
+    bool m_decodesJpeg = false; // cameras: the chosen mode sends JPEG pictures (MJPEG)
     int m_networkRetries = 0;   // IP cameras, NDI: tries since the last picture (or Reconnect)
     int m_errorRetries = 0;     // cameras, audio devices: tries after an error, until a picture
     bool m_modeProven = false;  // the camera ran at its mode's rate for a whole check window

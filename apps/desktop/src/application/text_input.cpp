@@ -39,6 +39,7 @@ const QList<Choice>& choices()
         {t::kBackground,
          {QStringLiteral("none"), QStringLiteral("color"), QStringLiteral("image"), QStringLiteral("video")}},
         {t::kAnimation, {QStringLiteral("none"), QStringLiteral("fade"), QStringLiteral("slide")}},
+        {t::kColumn, {QStringLiteral("left"), QStringLiteral("center"), QStringLiteral("right")}},
     };
     return kChoices;
 }
@@ -52,8 +53,82 @@ struct Range {
 constexpr Range kRanges[] = {
     {t::kSpeed, 20, 1500}, {t::kDuration, 1, kMaxCountdownSeconds}, {t::kSize, 12, 600},
     {t::kMargin, 0, 500},  {t::kOpacity, 0, 100}, {t::kPosX, 0, 10000},
-    {t::kPosY, 0, 10000},
+    {t::kPosY, 0, 10000}, {t::kWidth, 20, 100},
 };
+
+const QRegularExpression& colorPattern()
+{
+    static const QRegularExpression kPattern(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+    return kPattern;
+}
+
+namespace b = credits_blocks;
+
+// One run's text: no control characters (line breaks are blocks), within what is left.
+QString runText(const QString& text, int& left)
+{
+    QString clean;
+    clean.reserve(std::min<qsizetype>(text.size(), left));
+    for (const QChar c : text) {
+        if (clean.size() >= left) {
+            break;
+        }
+        clean.append(c.category() == QChar::Other_Control ? QChar(u' ') : c);
+    }
+    left -= static_cast<int>(clean.size());
+    return clean;
+}
+
+QJsonArray runs(const QJsonValue& stored, int& left)
+{
+    QJsonArray result;
+    for (const QJsonValue& value : stored.toArray()) {
+        const QJsonObject in = value.toObject();
+        const QString text = runText(in.value(key(b::kText)).toString(), left);
+        if (text.isEmpty()) {
+            continue;
+        }
+        QJsonObject run{{key(b::kText), text}};
+        for (const char* flag : {b::kBold, b::kItalic, b::kUnderline}) {
+            if (in.value(key(flag)).toBool(false)) {
+                run.insert(key(flag), true);
+            }
+        }
+        if (in.value(key(b::kSize)).isDouble()) {
+            const int size = std::clamp(in.value(key(b::kSize)).toInt(100), 25, 400);
+            if (size != 100) {
+                run.insert(key(b::kSize), size);
+            }
+        }
+        if (colorPattern().match(in.value(key(b::kColor)).toString()).hasMatch()) {
+            run.insert(key(b::kColor), in.value(key(b::kColor)).toString().toLower());
+        }
+        result.append(run);
+    }
+    return result;
+}
+
+QJsonObject block(const char* type, QJsonArray first, QJsonArray second = {})
+{
+    QJsonObject result{{key(b::kType), QLatin1String(type)}, {key(b::kAlign), QStringLiteral("center")},
+                       {key(b::kRuns), first}};
+    if (QLatin1String(type) == QLatin1String("pair")) {
+        result.insert(key(b::kRuns2), second);
+    }
+    return result;
+}
+
+QJsonArray plain(const QString& text, bool bold = false, int size = 100)
+{
+    QJsonObject run{{key(b::kText), text}};
+    if (bold) {
+        run.insert(key(b::kBold), true);
+    }
+    if (size != 100) {
+        run.insert(key(b::kSize), size);
+    }
+    return {run};
+}
 
 } // namespace
 
@@ -62,7 +137,7 @@ const QStringList& textKinds()
     static const QStringList kKinds = {
         QStringLiteral("ticker"), QStringLiteral("highlight"), QStringLiteral("lower_third"),
         QStringLiteral("plain"),  QStringLiteral("timer"),     QStringLiteral("countdown"),
-        QStringLiteral("clock"),
+        QStringLiteral("clock"),  QStringLiteral("credits"),
     };
     return kKinds;
 }
@@ -99,6 +174,9 @@ QJsonObject defaultTextSettings(const QString& kind)
         {key(t::kOpacity), 85},
         {key(t::kBackFile), QString()},
         {key(t::kAnimation), QStringLiteral("fade")},
+        {key(t::kCredits), QJsonArray()},
+        {key(t::kWidth), 60},
+        {key(t::kColumn), QStringLiteral("center")},
     };
     const auto set = [&s](std::initializer_list<std::pair<const char*, QJsonValue>> values) {
         for (const auto& [name, value] : values) {
@@ -119,6 +197,14 @@ QJsonObject defaultTextSettings(const QString& kind)
              {t::kAccent, QStringLiteral("#3d8bff")}, {t::kAnimation, QStringLiteral("slide")}});
     } else if (kind == QStringLiteral("timer") || kind == QStringLiteral("countdown")) {
         set({{t::kText, QString()}, {t::kSize, 120}});
+    } else if (kind == QStringLiteral("credits")) {
+        set({{t::kText, QString()}, {t::kSize, 44}, {t::kBold, false}, {t::kShadow, true},
+             {t::kSpeed, 60}, {t::kBackground, QStringLiteral("none")}, {t::kOpacity, 60},
+             {t::kAnimation, QStringLiteral("none")},
+             {t::kCredits, QJsonArray{block("heading", plain(QStringLiteral("Thank you"), true, 150)),
+                                      block("line", {}),
+                                      block("pair", plain(QStringLiteral("Director")), plain(QStringLiteral("Name"))),
+                                      block("pair", plain(QStringLiteral("Camera")), plain(QStringLiteral("Name")))}}});
     } else if (kind == QStringLiteral("clock")) {
         set({{t::kText, QString()}, {t::kSize, 64}, {t::kPosition, QStringLiteral("top-right")}});
     }
@@ -129,7 +215,6 @@ QJsonObject textSettings(const InputDefinition& input)
 {
     const QJsonObject& stored = input.settings;
     QJsonObject s = defaultTextSettings(stored.value(key(t::kKind)).toString());
-    static const QRegularExpression kColorPattern(QStringLiteral("^#[0-9a-fA-F]{6}$"));
     static const QRegularExpression kTimePattern(QStringLiteral("^([01][0-9]|2[0-3]):[0-5][0-9]$"));
 
     for (const char* name : {t::kText, t::kSubtitle, t::kEndText, t::kSeparator, t::kFont, t::kBackFile}) {
@@ -143,7 +228,7 @@ QJsonObject textSettings(const InputDefinition& input)
         }
     }
     for (const char* name : {t::kColor, t::kAccent, t::kBackColor}) {
-        if (kColorPattern.match(stored.value(key(name)).toString()).hasMatch()) {
+        if (colorPattern().match(stored.value(key(name)).toString()).hasMatch()) {
             s.insert(key(name), stored.value(key(name)));
         }
     }
@@ -160,7 +245,45 @@ QJsonObject textSettings(const InputDefinition& input)
             s.insert(key(choice.key), stored.value(key(choice.key)));
         }
     }
+    if (stored.value(key(t::kCredits)).isArray()) {
+        s.insert(key(t::kCredits), creditsBlocks(stored.value(key(t::kCredits))));
+    }
     return s;
+}
+
+QJsonArray creditsBlocks(const QJsonValue& stored)
+{
+    static const QStringList kTypes = {QStringLiteral("line"), QStringLiteral("heading"), QStringLiteral("pair")};
+    static const QStringList kAligns = {QStringLiteral("left"), QStringLiteral("center"), QStringLiteral("right")};
+    QJsonArray result;
+    int left = kMaxCreditsLength;
+    for (const QJsonValue& value : stored.toArray()) {
+        if (result.size() >= kMaxCreditsBlocks) {
+            break;
+        }
+        const QJsonObject in = value.toObject();
+        const QString type = in.value(key(b::kType)).toString();
+        if (!kTypes.contains(type)) {
+            continue;
+        }
+        const QString align = in.value(key(b::kAlign)).toString();
+        // A pair is always in two columns about the middle.
+        const bool aligned = kAligns.contains(align) && type != QStringLiteral("pair");
+        QJsonObject out{{key(b::kType), type},
+                        {key(b::kAlign), aligned ? align : QStringLiteral("center")},
+                        {key(b::kRuns), runs(in.value(key(b::kRuns)), left)}};
+        if (type == QStringLiteral("pair")) {
+            out.insert(key(b::kRuns2), runs(in.value(key(b::kRuns2)), left));
+        }
+        result.append(out);
+    }
+    return result;
+}
+
+bool isCredits(const InputDefinition& input)
+{
+    return input.type == InputType::Text &&
+           input.settings.value(key(t::kKind)).toString() == QStringLiteral("credits");
 }
 
 bool hasKnownTextKind(const InputDefinition& input)
