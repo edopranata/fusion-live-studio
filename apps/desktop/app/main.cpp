@@ -204,6 +204,16 @@ int main(int argc, char* argv[])
     media::GstAudioEngine audioEngine(sourceFactory.audioHub(), &audioOutputMonitor);
 
     application::ProjectManager projectManager;
+#if defined(FUSION_HAS_PDF)
+    // Pages of documents change like Preview goes to Program: with its fade, or at once.
+    const auto followTransition = [&projectManager, &documents]() {
+        const auto& project = projectManager.currentProject();
+        const bool fade = project && project->transition.type == application::TransitionType::Fade;
+        documents.setPageFade(fade ? project->transition.durationMs : 0);
+    };
+    QObject::connect(&projectManager, &application::ProjectManager::transitionChanged, &projectManager, followTransition);
+    followTransition();
+#endif
     // Autosave: recovery copies of unsaved changes, offered after a crash. Before any
     // project is opened, so the one opened at start is checked too.
     application::ProjectRecovery projectRecovery(
