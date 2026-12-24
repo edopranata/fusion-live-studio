@@ -226,6 +226,10 @@ live updates). Drawn by one page template on the renderer of M7g.
   step: timing lines in the log (`core::LagStats`, `media::sampleLag`; `SampleLag.*`,
   `LagStats.*`): capture to arrival of pictures and of sound per live input, Program's
   making of pictures, the audio engine's master. The fix follows from what they show.
+  They showed every step in time (pictures 17 ms, sound 11 ms after capture, Program and
+  the mix a few ms), and `RecordingSyncTest` (a white frame and a loud sound marked at the
+  same moment in the hubs, recorded with the hardware and the software encoder) finds them
+  within one frame in the file: the offset arises in the capture itself.
 
 - Projects from newer versions (2026-12-16: the user's project with a Credits input did not
   open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):

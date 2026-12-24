@@ -94,6 +94,7 @@ add_executable(fusion_integration_tests
     integration/test_main.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_sample_lag.cpp
+    integration/test_recording_sync.cpp
     integration/test_program_output.cpp
     integration/test_scene_source.cpp
     integration/test_audio_engine.cpp
