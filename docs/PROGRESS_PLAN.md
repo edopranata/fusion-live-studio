@@ -237,6 +237,18 @@ live updates). Drawn by one page template on the renderer of M7g.
   (`application::sameCamera`), and a follower takes a delay change without a restart.
   Tests: `PictureDelay.InputsOfOneCameraAreKnownByItsDeviceOrName`,
   `SharedCameraTest.DelayOfTheCameraHoldsTheFollowersPicturesTooWithoutOpeningIt`.
+- Master output and monitor separate (user request 2026-12-17: the master to a sound card
+  or a mixing desk over USB, the monitor to the operator): `audio::OutputSettings`,
+  `AudioEngine::setMasterOutput`; in `GstAudioEngine` the master level feeds a tee: one
+  branch to its appsink (encoders) as before, one through a leaky queue (200 ms) and its
+  own volume to the output device ("master-out-" elements; failures retried like the
+  monitor's). Machine setting `master_output` (off by default). Default output follows the
+  system: `DeviceMonitor::defaultDeviceChanged` from the polled providers' `is-default`
+  (macOS) / `device.default` (Windows); outputs on the default rebuild. Tests:
+  `AudioEngineTest.MasterOutputRunsNextToTheMonitorAndKeepsTheMaster`,
+  `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
+  `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
+
 - Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
   inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
   camera once. `GstInputSource` keeps the inputs that opened a camera by camera key

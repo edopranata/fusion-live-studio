@@ -79,6 +79,8 @@ started by a person, and there is no Linux package yet.
 |---|---|---|---|---|
 | Mixer, meters, monitoring on speakers / headphones | 🟢 | 🟡 | 🟡 | Windows: the log shows monitoring on the default output; not reported by the user yet |
 | LUFS meter (master) | 🟢 | 🟡 | 🟡 | |
+| Master output on its own device, next to the monitor | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): master out on the MacBook speakers and the monitor on Bluetooth headphones at the same time (user); the chosen devices were on the default output after a start until chosen again: fixed, waiting for a check |
+| "Default output" follows the system's choice while running | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): the master output on "Default output" moved between Bluetooth headphones and the MacBook speakers with the system's sound settings (log) |
 | Channel filters: gate, EQ, compressor | 🟡 | 🟡 | 🟡 | Needs a check by ear |
 | Buses A/B and routing to a stream or recording | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): tried by the user |
 | Audio follows video (AFV), backsound files | 🟢 | 🟡 | 🟡 | |
@@ -100,7 +102,7 @@ started by a person, and there is no Linux package yet.
 | Display unplugged while the output is open | 🟡 | 🟡 | 🟡 | |
 | NDI output (NDI Virtual Camera in Teams) | 🟢 | 🟡 | 🟡 | Windows needs NDI Tools |
 | FRAMES LOST warning under heavy load | 🟡 | 🟡 | 🟡 | |
-| Closing while streaming and recording | 🟡 | 🟡 | 🟡 | |
+| Closing while streaming and recording | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): closed while recording; the file was finished and plays (13 s, log); streaming at the same time not tried yet |
 
 ## System
 
