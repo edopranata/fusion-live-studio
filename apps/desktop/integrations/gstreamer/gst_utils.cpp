@@ -147,4 +147,30 @@ GstBusSyncReply dropBusMessage(GstMessage* message)
     return GST_BUS_DROP;
 }
 
+std::optional<SampleLag> sampleLag(GstElement* sink, GstSample* sample, bool toItsEnd)
+{
+    GstBuffer* buffer = gst_sample_get_buffer(sample);
+    const GstSegment* segment = gst_sample_get_segment(sample);
+    if (!buffer || !segment || !GST_BUFFER_PTS_IS_VALID(buffer)) {
+        return std::nullopt;
+    }
+    GstClock* clock = gst_element_get_clock(sink);
+    if (!clock) {
+        return std::nullopt;
+    }
+    const GstClockTime clockNow = gst_clock_get_time(clock);
+    gst_object_unref(clock);
+    const GstClockTime base = gst_element_get_base_time(sink);
+    GstClockTime at = GST_BUFFER_PTS(buffer);
+    if (toItsEnd && GST_BUFFER_DURATION_IS_VALID(buffer)) {
+        at += GST_BUFFER_DURATION(buffer);
+    }
+    const GstClockTime running = gst_segment_to_running_time(segment, GST_FORMAT_TIME, at);
+    if (!GST_CLOCK_TIME_IS_VALID(running) || clockNow < base) {
+        return std::nullopt;
+    }
+    const auto now = static_cast<long long>(clockNow - base);
+    return SampleLag{now - static_cast<long long>(running), now};
+}
+
 } // namespace fusion::media

@@ -6,11 +6,13 @@
 #include <gst/gstbus.h>
 
 #include <initializer_list>
+#include <optional>
 #include <vector>
 
 typedef struct _GstElement GstElement;
 typedef struct _GstCaps GstCaps;
 typedef struct _GstPad GstPad;
+typedef struct _GstSample GstSample;
 
 namespace fusion::media {
 
@@ -76,5 +78,15 @@ void configureLiveAppSrc(GstElement* appSrc);
 // dropped message to the handler: a message that is only dropped is never freed, and keeps
 // its sender alive, for the messages of a pipeline the whole pipeline with its buffers.
 [[nodiscard]] GstBusSyncReply dropBusMessage(GstMessage* message);
+
+// How late a sample reaches a sink: the running time of the sink's pipeline now minus the
+// running time the sample's end (its start for pictures) stands for, i.e. when a live
+// source captured it or a mixer made it. With the running time now, for LagStats.
+// Nothing without a clock or a timestamp.
+struct SampleLag {
+    long long lagNs = 0;
+    long long nowNs = 0;
+};
+[[nodiscard]] std::optional<SampleLag> sampleLag(GstElement* sink, GstSample* sample, bool toItsEnd);
 
 } // namespace fusion::media

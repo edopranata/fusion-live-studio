@@ -3,6 +3,7 @@
 #include "application/text_input.h"
 #include "audio/aac_rtp_timestamps.h"
 #include "audio/drift_compensator.h"
+#include "core/lag_stats.h"
 #include "core/logging.h"
 #include "core/secret_store.h"
 #include "core/serial_executor.h"
@@ -55,6 +56,12 @@ struct GstInputSource::Bridge {
     std::atomic<bool> muteAudio{false}; // replay in slow motion: audio is not published
     std::atomic<bool> frozen{false};    // InputSource::setFrozen: no sound is published
     std::atomic<quint64> videoSamples{0}; // frames from the pipeline (cameras: rate check)
+    // Live sources (cameras, IP cameras, NDI, audio devices): how long after their capture
+    // pictures and sound reach the application, in the log every 10 s.
+    bool timed = false;
+    QString name; // for the log
+    core::LagStats pictureLag;
+    core::LagStats soundLag;
 
     // A camera opened once for several inputs (Windows gives a camera to one opener only):
     // the input that opened it is the leader; the others follow it and get each of its
@@ -324,10 +331,32 @@ std::vector<GstCaps*> cameraCapsChoices(GstCaps* deviceCaps, const application::
 
 GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample);
 
+// Timing of a live source's pictures or sound (see Bridge::timed). Pictures are counted from
+// their start, sound from its end (the last sample of a block was captured then).
+void reportTiming(const BridgePtr& bridge, GstAppSink* sink, GstSample* sample, bool sound)
+{
+    if (!bridge->timed || !sample) {
+        return;
+    }
+    const auto lag = sampleLag(GST_ELEMENT(sink), sample, sound);
+    if (!lag) {
+        return;
+    }
+    core::LagStats& stats = sound ? bridge->soundLag : bridge->pictureLag;
+    if (const auto report = stats.add(lag->lagNs, lag->nowNs)) {
+        qCInfo(lcMedia).noquote() << "Timing of input" << bridge->name << ":" << (sound ? "sound" : "pictures")
+                                  << "reach the application" << report->averageMs << "ms after capture (min"
+                                  << report->minMs << ", max" << report->maxMs << "," << report->count
+                                  << (sound ? "blocks)" : "pictures)");
+    }
+}
+
 GstFlowReturn onNewSample(GstAppSink* sink, gpointer data)
 {
     const BridgePtr bridge = *static_cast<BridgePtr*>(data);
-    return handleVideoSample(bridge, gst_app_sink_pull_sample(sink));
+    GstSample* sample = gst_app_sink_pull_sample(sink);
+    reportTiming(bridge, sink, sample, false);
+    return handleVideoSample(bridge, sample);
 }
 
 // A paused clip shows its preroll frame (first frame, or the frame after a seek).
@@ -785,6 +814,7 @@ GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
     if (!sample) {
         return GST_FLOW_OK;
     }
+    reportTiming(bridge, sink, sample, true);
     bool active = false;
     {
         std::lock_guard lock(bridge->mutex);
@@ -1166,10 +1196,11 @@ void GstInputSource::start()
     // Builders return a floating pipeline; take ownership of it here.
     m_pipeline = GST_ELEMENT(gst_object_ref_sink(built.value().pipeline));
     if (application::canDelayPicture(m_definition) && built.value().appSink) {
-        const int delay = application::pictureDelayMs(m_definition);
+        const int delay = application::pictureHoldMs(m_definition);
         if (insertPictureDelay(m_pipeline, built.value().appSink, delay)) {
             if (delay > 0) {
-                qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms";
+                qCInfo(lcMedia) << "Input" << m_definition.name << "picture delayed by" << delay << "ms, of which"
+                                << application::soundLateMs(m_definition) << "ms for its late sound";
             }
         } else {
             qCWarning(lcMedia) << "Input" << m_definition.name << ": the picture delay could not be added";
@@ -1181,6 +1212,9 @@ void GstInputSource::start()
     m_bridge->sampleHub = m_sampleHub;
     m_bridge->audioHub = m_audioHub;
     m_bridge->inputId = inputId();
+    m_bridge->name = m_definition.name;
+    m_bridge->timed = m_definition.type == InputType::Camera || m_definition.type == InputType::IpCamera ||
+                      m_definition.type == InputType::Ndi || m_definition.type == InputType::AudioDevice;
     m_bridge->muteAudio = m_replay && m_replay->rate != 1.0;
     m_bridge->frozen = frozen();
     if (m_definition.type == InputType::Camera) {
@@ -1513,8 +1547,9 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     // needs a new pipeline.
     // The picture delay changes live in its queue (held down, the delay buttons step every
     // 0.2 s: opening the camera again each time broke its sound for seconds).
-    const int delay = application::pictureDelayMs(definition);
-    const bool delayChanged = delay != application::pictureDelayMs(m_definition);
+    // So does the hold for sound that arrives late (the same queue).
+    const int delay = application::pictureHoldMs(definition);
+    const bool delayChanged = delay != application::pictureHoldMs(m_definition);
     std::unique_ptr<GstElement, decltype(&gst_object_unref)> delayQueue(
         delayChanged && m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), kPictureDelayName) : nullptr,
         gst_object_unref);
@@ -1530,6 +1565,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         }
         if (delayLive) {
             settings.remove(QLatin1String(keys::kPictureDelay));
+            settings.remove(QLatin1String(keys::kSoundLate));
         }
         return settings;
     };
@@ -1537,7 +1573,8 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         const bool pageChanged = application::documentPage(definition) != application::documentPage(m_definition);
         if (delayQueue) {
             setPictureDelay(delayQueue.get(), delay);
-            qCInfo(lcMedia) << "Input" << definition.name << "picture delay now" << delay << "ms";
+            qCInfo(lcMedia) << "Input" << definition.name << "picture delay now" << delay << "ms, of which"
+                            << application::soundLateMs(definition) << "ms for its late sound";
         }
         m_definition = definition;
         if (pageChanged && m_pageRenderer) {

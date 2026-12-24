@@ -222,6 +222,17 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Lip sync of a USB camera's own microphone (user's Mac recordings, 2026-12-23): in the
+  application's recordings the OBSBOT's sound came about 170 ms after its picture (finger
+  snaps, three in a row, steady), in a QuickTime recording of the same camera less than one
+  frame. The per-input delay cannot help (it holds picture and sound back together). First
+  step: timing lines in the log (`core::LagStats`, `media::sampleLag`; `SampleLag.*`,
+  `LagStats.*`): capture to arrival of pictures and of sound per live input, Program's
+  making of pictures, the audio engine's master. The fix follows from what they show.
+  They showed every step in time (pictures 17 ms, sound 11 ms after capture, Program and
+  the mix a few ms), and `RecordingSyncTest` (a white frame and a loud sound marked at the
+  same moment in the hubs, recorded with the hardware and the software encoder) finds them
+  within one frame in the file: the offset arises in the capture itself.
 - Delay per input (user's recording 2026-12-16: USB-C ~230 ms ahead of RTSP and HDMI→Cam
   Link): setting `picture_delay_ms` (`application::pictureDelayMs`, live video sources,
   0–500 ms); `GstInputSource` puts a queue ("picture-delay", also at 0 ms) with that
@@ -252,6 +263,16 @@ live updates). Drawn by one page template on the renderer of M7g.
   speakers): a chosen device that leaves the list is waited for and opened when it returns.
   Test: `AudioEngineTest.ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain`.
 
+- Sound late per input (user's recordings 2026-12-23, OBSBOT on a Mac: sound ~160–180 ms
+  behind its picture in Fusion, in time in QuickTime; the timing log and
+  a recording test show the timestamps and the recorder in time, so the offset comes
+  from the capture itself): setting `sound_late_ms` (`application::soundLateMs`, cameras,
+  IP cameras, NDI, 0–500 ms) adds to the "picture-delay" queue
+  (`application::pictureHoldMs`), not to the mix channel delay; set on every input of the
+  camera, like the delay (`PictureEditorModel::setSoundLateMs`). Panel Picture › Timing ›
+  Sound late. Tests: `AudioMixerTest.SoundLateHoldsOnlyThePictureBack`,
+  `SoundLate.LiveSourcesWithSoundOnlyAndWithinItsLimit`. Needs hardware validation (the
+  user's snap recording with about 170 ms).
 - Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
   inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
   camera once. `GstInputSource` keeps the inputs that opened a camera by camera key
