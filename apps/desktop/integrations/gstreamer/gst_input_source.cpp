@@ -55,6 +55,17 @@ struct GstInputSource::Bridge {
     std::atomic<bool> muteAudio{false}; // replay in slow motion: audio is not published
     std::atomic<bool> frozen{false};    // InputSource::setFrozen: no sound is published
     std::atomic<quint64> videoSamples{0}; // frames from the pipeline (cameras: rate check)
+
+    // A camera opened once for several inputs (Windows gives a camera to one opener only):
+    // the input that opened it is the leader; the others follow it and get each of its
+    // pictures, and its sound when they take the same sound, under their own ids.
+    QString sharedCamera;            // leader: the camera's key in cameraShare()
+    struct Follower {
+        std::shared_ptr<Bridge> bridge;
+        bool sound = false;
+    };
+    std::mutex followersMutex;
+    std::vector<Follower> followers; // leader: guarded by followersMutex
 };
 
 namespace {
@@ -67,6 +78,19 @@ constexpr auto kStateChangeFailed = "fusion-state-change-failed";
 void deleteBridge(gpointer data)
 {
     delete static_cast<BridgePtr*>(data);
+}
+
+// Cameras opened by an input, by camera key (UI thread only).
+QHash<QString, std::weak_ptr<GstInputSource::Bridge>>& cameraShare()
+{
+    static QHash<QString, std::weak_ptr<GstInputSource::Bridge>> leaders;
+    return leaders;
+}
+
+std::vector<GstInputSource::Bridge::Follower> followersOf(GstInputSource::Bridge& bridge)
+{
+    std::lock_guard lock(bridge.followersMutex);
+    return bridge.followers;
 }
 
 void configureTail(GstElement* filter, GstElement* sink, bool sync)
@@ -277,6 +301,11 @@ GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample)
 {
     if (!sample) {
         return GST_FLOW_OK;
+    }
+    if (!bridge->sharedCamera.isEmpty()) {
+        for (const auto& follower : followersOf(*bridge)) {
+            handleVideoSample(follower.bridge, gst_sample_ref(sample));
+        }
     }
     bool active = false;
     {
@@ -724,6 +753,18 @@ GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
     if (active && bridge->audioHub && !bridge->muteAudio.load() && !bridge->frozen.load()) {
         bridge->audioHub->publish(bridge->inputId, sample);
     }
+    if (!bridge->sharedCamera.isEmpty() && bridge->audioHub) {
+        for (const auto& follower : followersOf(*bridge)) {
+            bool alive = false;
+            {
+                std::lock_guard lock(follower.bridge->mutex);
+                alive = follower.bridge->owner != nullptr;
+            }
+            if (alive && follower.sound && !follower.bridge->frozen.load()) {
+                bridge->audioHub->publish(follower.bridge->inputId, sample);
+            }
+        }
+    }
     gst_sample_unref(sample);
     return GST_FLOW_OK;
 }
@@ -1018,7 +1059,7 @@ GstInputSource::~GstInputSource()
 void GstInputSource::start()
 {
     m_wantRunning = true;
-    if (m_pipeline) {
+    if (m_pipeline || m_following) {
         return;
     }
     if (m_definition.type == InputType::IpCamera && m_secrets && !m_passwordReady) {
@@ -1065,6 +1106,9 @@ void GstInputSource::start()
                   tr("This text input was made with a newer version of Fusion Live Studio. Update the application to show it."));
         return;
     }
+    if (followSharedCamera()) {
+        return;
+    }
 
     auto built = buildPipeline();
     if (!built) {
@@ -1089,6 +1133,11 @@ void GstInputSource::start()
     m_bridge->inputId = inputId();
     m_bridge->muteAudio = m_replay && m_replay->rate != 1.0;
     m_bridge->frozen = frozen();
+    if (m_definition.type == InputType::Camera) {
+        // Other inputs of this camera follow this one from now on.
+        m_bridge->sharedCamera = cameraKey();
+        cameraShare().insert(m_bridge->sharedCamera, m_bridge);
+    }
 
     if (GstElement* videoSink = built.value().appSink) {
         GstAppSinkCallbacks callbacks{};
@@ -1492,8 +1541,15 @@ void GstInputSource::teardown(bool blocking)
     m_stallTimer.stop();
     m_passwordReady = false; // read again on the next start
     m_password.clear();
+    if (m_following) {
+        unfollowSharedCamera();
+        return;
+    }
     if (!m_pipeline) {
         return;
+    }
+    if (m_bridge && !m_bridge->sharedCamera.isEmpty()) {
+        releaseSharedCamera();
     }
     {
         std::lock_guard lock(m_bridge->mutex);
@@ -1602,6 +1658,111 @@ void GstInputSource::checkCameraPicture()
     teardown(false);
     setStatus(inputs::InputStatus::Disconnected, tr("No picture from the camera; starting it again."));
     start();
+}
+
+QString GstInputSource::cameraKey() const
+{
+    const QString id = m_definition.settings.value(QLatin1String(keys::kDeviceId)).toString();
+    return id.isEmpty() ? QStringLiteral("name:") + m_definition.settings.value(QLatin1String(keys::kDeviceName)).toString()
+                        : QStringLiteral("id:") + id;
+}
+
+bool GstInputSource::followSharedCamera()
+{
+    if (m_definition.type != InputType::Camera) {
+        return false;
+    }
+    const BridgePtr leader = cameraShare().value(cameraKey()).lock();
+    if (!leader || leader == m_bridge) {
+        return false;
+    }
+    QString leaderName;
+    QString leaderSound;
+    {
+        std::lock_guard lock(leader->mutex);
+        if (!leader->owner) {
+            return false;
+        }
+        leaderName = leader->owner->m_definition.name;
+        leaderSound = leader->owner->m_definition.settings.value(QLatin1String(keys::kAudioDeviceId)).toString();
+    }
+    const QString sound = m_definition.settings.value(QLatin1String(keys::kAudioDeviceId)).toString();
+    m_bridge = std::make_shared<Bridge>();
+    m_bridge->owner = this;
+    m_bridge->sampleHub = m_sampleHub;
+    m_bridge->audioHub = m_audioHub;
+    m_bridge->inputId = inputId();
+    m_bridge->frozen = frozen();
+    const bool withSound = !sound.isEmpty() && sound == leaderSound;
+    {
+        std::lock_guard lock(leader->followersMutex);
+        leader->followers.push_back({m_bridge, withSound});
+    }
+    m_following = leader;
+    m_framesSeen = false;
+    qCInfo(lcMedia).noquote() << "Camera input" << m_definition.name << "shares the camera of input" << leaderName
+                              << (withSound ? "with its sound"
+                                            : sound.isEmpty() ? "(no sound)"
+                                                              : "without sound (another sound than that input's)");
+    setStatus(inputs::InputStatus::Starting); // Running with the first picture
+    return true;
+}
+
+void GstInputSource::unfollowSharedCamera()
+{
+    const BridgePtr leader = std::exchange(m_following, nullptr);
+    {
+        std::lock_guard lock(leader->followersMutex);
+        std::erase_if(leader->followers, [this](const Bridge::Follower& f) { return f.bridge == m_bridge; });
+    }
+    {
+        std::lock_guard lock(m_bridge->mutex);
+        m_bridge->owner = nullptr;
+        m_bridge->pendingFrame = QVideoFrame();
+    }
+    m_bridge.reset();
+    if (m_sampleHub) {
+        m_sampleHub->forget(inputId());
+    }
+    if (m_audioHub) {
+        m_audioHub->forget(inputId());
+    }
+}
+
+void GstInputSource::releaseSharedCamera()
+{
+    auto& share = cameraShare();
+    if (share.value(m_bridge->sharedCamera).lock() == m_bridge) {
+        share.remove(m_bridge->sharedCamera);
+    }
+    std::vector<Bridge::Follower> followers;
+    {
+        std::lock_guard lock(m_bridge->followersMutex);
+        followers.swap(m_bridge->followers);
+    }
+    // Each follower starts again: the first opens the camera, the others follow it.
+    for (const auto& follower : followers) {
+        GstInputSource* owner = nullptr;
+        {
+            std::lock_guard lock(follower.bridge->mutex);
+            owner = follower.bridge->owner;
+        }
+        if (owner) {
+            QMetaObject::invokeMethod(owner, [owner]() { owner->restartAfterSharedCamera(); }, Qt::QueuedConnection);
+        }
+    }
+}
+
+void GstInputSource::restartAfterSharedCamera()
+{
+    if (!m_following) {
+        return;
+    }
+    teardown(false);
+    if (m_wantRunning) {
+        setStatus(inputs::InputStatus::Starting);
+        start();
+    }
 }
 
 void GstInputSource::handleFrame(const QVideoFrame& frame)

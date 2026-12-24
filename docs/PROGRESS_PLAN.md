@@ -234,6 +234,15 @@ live updates). Drawn by one page template on the renderer of M7g.
   `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
   `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
 
+- Shared cameras (user's Windows log 2026-12-16, user chose sharing over a block): two
+  inputs of "UHD Camera" took the camera from each other every 3 s, as Windows opens a
+  camera once. `GstInputSource` keeps the inputs that opened a camera by camera key
+  (`cameraShare()`, UI thread); a later input of that camera follows it (no pipeline of its
+  own: the leader's streaming thread hands each sample on under the follower's id, and the
+  sound when both take the same sound device); when the leader stops, its followers start
+  again and the first opens the camera. The capture mode is the leader's.
+  `SharedCameraTest.*` with a device provider made for the tests (test pattern as a camera).
+  Needs a check on Windows.
 - Page transitions of documents (user request 2026-12-16, "follow the Preview to Program
   transition for now"): `DocumentRendererFactory::setPageFade` (set from the project's
   transition in main: Fade and its duration, Cut 0); the documents' worker blends the old

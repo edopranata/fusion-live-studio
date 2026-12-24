@@ -104,7 +104,8 @@ add_executable(fusion_integration_tests
     integration/test_ndi.cpp
     integration/test_ip_camera.cpp
     integration/test_window_input.cpp
-    integration/test_performance.cpp)
+    integration/test_performance.cpp
+    integration/test_shared_camera.cpp)
 target_link_libraries(fusion_integration_tests PRIVATE
     fusion_gstreamer
     fusion_audio
