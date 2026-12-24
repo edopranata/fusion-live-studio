@@ -219,6 +219,13 @@ live updates). Drawn by one page template on the renderer of M7g.
 
 ## M9: Optimization and release: Started (2026-12-13)
 
+- Monitor after a device change (user's Windows logs 2026-12-16, 16:31 and 19:18 WIB): a
+  USB device plugged in or out changed the default output; the monitor sink failed with
+  AUDCLNT_E_DEVICE_INVALIDATED and the engine ran without monitor until a restart.
+  `GstAudioEngine` now tries the monitor again (1, 3, 10, 30 s, then every minute; at once
+  when the output devices change) and logs when it is back
+  (`AudioEngineTest.MonitorComesBackAfterItsDeviceFailed`). Each try rebuilds the mix (a
+  short gap). Needs a check on Windows.
 - Mono microphone on one side only (user, 2026-12-16, MacBook microphone to Bluetooth
   headphones): osxaudiosrc lists the built-in microphone as channels=1 first, then as
   stereo (channel-mask 0x3); the tail asked for stereo and got the stereo one with sound on

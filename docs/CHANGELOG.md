@@ -5,6 +5,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- The monitor (speakers or headphones) stayed silent until a restart after its device
+  failed: on Windows the default output changes when a USB device is plugged in or out,
+  which ends the monitor's sound. The mix goes on without the monitor as before, and the
+  monitor is now tried again after 1, 3, 10 and 30 s, then every minute, and at once when
+  an output device comes or goes.
 - macOS: the MacBook's microphone (and other mono devices, e.g. a USB camera's sound) was
   heard on the right side only. macOS also offers a mono microphone as stereo and then fills
   one side; audio inputs and camera sound now ask a device for the channel count it lists
