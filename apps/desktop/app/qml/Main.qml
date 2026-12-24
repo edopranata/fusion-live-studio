@@ -98,6 +98,13 @@ ApplicationWindow {
         light: Theme.surfaceHover
         toolTipBase: Theme.surfaceRaised
         toolTipText: Theme.textPrimary
+        // Menu items and controls that cannot be used now are drawn muted, so they stand
+        // apart from the ones that can (the palette above is for every state otherwise).
+        disabled {
+            windowText: Theme.textDisabled
+            text: Theme.textDisabled
+            buttonText: Theme.textDisabled
+        }
     }
 
     Component.onCompleted: {

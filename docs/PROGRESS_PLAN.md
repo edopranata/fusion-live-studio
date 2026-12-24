@@ -853,6 +853,10 @@ merged after release 0.2.0.
   440-pixel-high controller window; the window grows to fit it and the form scrolls on low
   screens. Checked by the user.
 - Not covered by this test: the picture on a real display, cameras, NDI, sound devices.
+- Muted disabled items (user request 2026-12-24): the window palette in `Main.qml` had one
+  set of colours for every state, so disabled menu items looked enabled; its `disabled`
+  group now uses `Theme.textDisabled` (menus, Basic-style controls). Checked by rendering
+  menu items offscreen.
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 
