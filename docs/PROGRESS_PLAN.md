@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-14
+Last updated: 2026-12-23
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16. The notes below on M7 parts are from 2026-12-12/13.
@@ -231,6 +231,24 @@ live updates). Drawn by one page template on the renderer of M7g.
   `MasterOutputComesBackAfterItsDeviceFailed`, `OutputsOnTheDefaultFollowANewSystemDefault`,
   `AppSettingsTest.MasterOutputIsOffByDefaultAndKept`. Built on PR #18 (merge after it).
 
+- Windows audio devices plugged in again (user report 2026-12-16): a USB audio device
+  unplugged and plugged in came back only after a restart. The log showed the camera of a
+  USB-C device reported at once, its microphone never. The WASAPI provider
+  (`wasapi2deviceprovider`, `device.api` "wasapi2") is now polled like the macOS
+  providers: its devices are listed every 5 s. Refresh did not help either (the user):
+  the monitor kept the provider's old list even when started again, so the devices of
+  polled providers are now taken from that fresh listing, not from the monitor; inputs
+  start again on `deviceAdded`. First installer check (2026-12-16 19:18 WIB): the camera
+  came back at once, its microphone only on Refresh. Cause: GStreamer keeps one provider
+  instance per factory, and a started one only returns its kept list. WASAPI is now asked
+  through an instance of its own that is never started (each listing enumerates the
+  endpoints). Needs a check on Windows.
+- Windows camera sound (user report 2026-12-16): the Sound of a USB camera was not chosen
+  by itself. `audioOfCamera` now also reads Windows names, "<kind> (<device>)": the part in
+  parentheses (without a last "Audio"/"Microphone") equal to the camera's name or the start
+  of it, at least 5 letters (`CameraSound.WindowsMicrophoneIsFoundByTheNameInParentheses`,
+  names from the user's log). A camera whose microphone has another name ("UHD Camera",
+  "HD Audio") is still chosen by hand.
 - Monitor after a device change (user's Windows logs 2026-12-16, 16:31 and 19:18 WIB): a
   USB device plugged in or out changed the default output; the monitor sink failed with
   AUDCLNT_E_DEVICE_INVALIDATED and the engine ran without monitor until a restart.
@@ -238,6 +256,38 @@ live updates). Drawn by one page template on the renderer of M7g.
   when the output devices change) and logs when it is back
   (`AudioEngineTest.MonitorComesBackAfterItsDeviceFailed`). Each try rebuilds the mix (a
   short gap). Needs a check on Windows.
+- Mono microphone on one side only (user, 2026-12-16, MacBook microphone to Bluetooth
+  headphones): osxaudiosrc lists the built-in microphone as channels=1 first, then as
+  stereo (channel-mask 0x3); the tail asked for stereo and got the stereo one with sound on
+  one side. `addOwnChannels` puts a capsfilter with the first listed channel count between
+  the device and the tail (audio inputs and camera sound); audioconvert spreads mono over
+  both sides. No automated test (audiotestsrc fills both sides either way); needs the
+  user's check.
+- Sound timing after an audio engine restart (user's Mac log, 2026-12-23: "replay buffer
+  audio timing moved by 116699 ms" after choosing another master output). The engine's
+  timestamps begin again at each rebuild; the encoders' `output::TimestampMapper` anchors
+  the sound again at its arrival, so the large number was the time since the previous
+  start, not a jump of the sound. What did move: the first buffers of the new engine
+  arrive about 60 ms late, and the mapping stayed that late for its 2 s window. After a
+  restart it now moves to the shortest delay after 0.5 s (`settleNs`,
+  `TimestampMapper.SettlesSoonAfterTheSourceRestarts`), and the log says "source started
+  again". Needs a check in the user's app (replay of a moment right after changing the
+  master output).
+- Camera sound at the start (user's Mac log, 2026-12-23: after reopening the app the
+  OBSBOT camera had no sound; its microphone was listed 1 ms after the camera opened):
+  `GstInputSource` remembers that the camera's sound device was missing and opens the
+  camera again when the audio device monitor lists it
+  (`CameraSoundTest.SoundListedAfterTheCameraOpenedJoinsIt`, fake camera and microphone
+  providers). Needs a check in the user's app.
+
+- Projects from newer versions (2026-12-16: the user's project with a Credits input did not
+  open in a build without Credits: "The project file is damaged"; 0.2.0 does the same):
+  text inputs of an unknown kind are loaded and saved unchanged
+  (`application::isTextFromNewerVersion`; the repository accepts them, `updateInput`
+  allows renaming and moving), the input source reports "made with a newer version", the
+  Text Editor does not save them. Unknown input types get an "update the application"
+  message (`InputsPersistence.TextKindOfANewerVersionIsKeptAndTheProjectOpens`,
+  `InputTypeOfANewerVersionSaysSo`).
 
 - Windows camera list (user's screenshot and log, 2026-12-16): each camera appeared two or
   three times in *Add Input* and one choice selected all of its rows. GStreamer's Media

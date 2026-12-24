@@ -59,7 +59,6 @@ float samplePeak(GstSample* sample)
 
 // An output device made for the tests: a device provider that lists nothing until the test
 // adds its device (as the device list comes after the outputs were opened at the start).
-// makeFakeOutput() returns a floating reference, as every new GstObject.
 constexpr auto kFakeOutputName = "Fusion Fake Output";
 
 GType fakeOutputDeviceType()
@@ -505,9 +504,7 @@ TEST_F(AudioEngineTest, ChosenOutputListedAfterTheStartIsOpened)
 
     GstDeviceProvider* provider = gst_device_provider_factory_get_by_name("fusionfakeoutputprovider");
     ASSERT_NE(provider, nullptr);
-    // The test keeps its own reference: the provider drops its reference when the device
-    // is removed, and the device must outlive that for the unref at the end.
-    GstDevice* device = GST_DEVICE(gst_object_ref_sink(makeFakeOutput()));
+    GstDevice* device = makeFakeOutput();
     gst_device_provider_device_add(provider, device);
 
     GstElement* after = nullptr;

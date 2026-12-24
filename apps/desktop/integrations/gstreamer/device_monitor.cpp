@@ -13,7 +13,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <map>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -105,11 +107,46 @@ void DeviceMonitor::addOnce(std::vector<Entry>& entries, Entry entry)
 namespace {
 
 // Providers that never report a device plugged in or out (GStreamer 1.28 on macOS: they
-// list the devices once). They are asked again from time to time; a provider asked
+// list the devices once; on Windows the WASAPI provider was seen not to report a USB
+// microphone plugged in). They are asked again from time to time; a provider asked
 // directly lists the devices present at that moment.
-constexpr const char* kPolledProviders[] = {"avfdeviceprovider", "osxaudiodeviceprovider"};
+constexpr const char* kPolledProviders[] = {"avfdeviceprovider", "osxaudiodeviceprovider", "wasapi2deviceprovider"};
 // Properties of the ids these providers give their devices.
 constexpr const char* kPolledIdProperties[] = {"avf.unique_id", "unique-id"};
+// Or their device.api.
+constexpr const char* kPolledApis[] = {"wasapi2"};
+// Polled providers that, once started, only give the list they keep (GStreamer has one
+// shared instance per provider, and the monitor starts it): asked through an instance of
+// their own that is never started, so each listing asks the system (WASAPI enumerates the
+// endpoints on every probe).
+constexpr const char* kOwnInstanceProviders[] = {"wasapi2deviceprovider"};
+
+// The devices a polled provider has now (owned list, as gst_device_provider_get_devices).
+GList* devicesNow(const char* providerName)
+{
+    const bool own = std::any_of(std::begin(kOwnInstanceProviders), std::end(kOwnInstanceProviders),
+                                 [&](const char* name) { return g_strcmp0(name, providerName) == 0; });
+    GstDeviceProvider* shared = gst_device_provider_factory_get_by_name(providerName);
+    if (!shared) {
+        return nullptr;
+    }
+    if (!own) {
+        GList* list = gst_device_provider_get_devices(shared);
+        gst_object_unref(shared);
+        return list;
+    }
+    // Kept for the whole run; one listing at a time (also between the monitors).
+    static std::mutex mutex;
+    static std::map<std::string, GstDeviceProvider*> instances;
+    std::lock_guard lock(mutex);
+    GstDeviceProvider*& instance = instances[providerName];
+    if (!instance) {
+        instance = GST_DEVICE_PROVIDER(g_object_new(G_OBJECT_TYPE(shared), nullptr));
+        gst_object_ref_sink(instance);
+    }
+    gst_object_unref(shared);
+    return gst_device_provider_get_devices(instance);
+}
 constexpr int kCameraPollMs = 2000;
 constexpr int kAudioPollMs = 5000; // listing audio devices takes about 0.1 s
 
@@ -119,8 +156,12 @@ bool fromPolledProvider(GstDevice* device)
     if (!properties) {
         return false;
     }
-    const bool polled = std::any_of(std::begin(kPolledIdProperties), std::end(kPolledIdProperties),
-                                    [&](const char* key) { return gst_structure_has_field(properties, key); });
+    const gchar* api = gst_structure_get_string(properties, "device.api");
+    const bool polled =
+        std::any_of(std::begin(kPolledIdProperties), std::end(kPolledIdProperties),
+                    [&](const char* key) { return gst_structure_has_field(properties, key); }) ||
+        std::any_of(std::begin(kPolledApis), std::end(kPolledApis),
+                    [&](const char* polledApi) { return g_strcmp0(api, polledApi) == 0; });
     gst_structure_free(properties);
     return polled;
 }
@@ -167,6 +208,18 @@ struct DeviceMonitor::Bridge {
     // What the polled providers listed last time (only used by poll tasks, one at a time).
     QStringList lastPresent;
     bool polledOnce = false;
+    // The polled providers' devices as asked last (owned references, under mutex). They are
+    // listed in place of the monitor's own: on Windows the monitor kept an old list of the
+    // WASAPI provider even when started again.
+    std::vector<GstDevice*> fresh;
+    bool haveFresh = false;
+
+    ~Bridge()
+    {
+        for (GstDevice* device : fresh) {
+            gst_object_unref(device);
+        }
+    }
     QString defaultId; // as the polled providers report it (under mutex)
 
     void notifyOwner()
@@ -279,6 +332,7 @@ void DeviceMonitor::poll(bool force)
     QThreadPool::globalInstance()->start([monitor, bridge, deviceClass, label, force]() {
         // The devices of the polled providers now, and as the monitor lists them.
         QStringList present;
+        std::vector<GstDevice*> freshNow;
         QString defaultNow;
         gchar** providers = gst_device_monitor_get_providers(monitor);
         for (gchar** name = providers; name && *name; ++name) {
@@ -286,27 +340,32 @@ void DeviceMonitor::poll(bool force)
                              [&](const char* polled) { return g_strcmp0(*name, polled) == 0; })) {
                 continue;
             }
-            GstDeviceProvider* provider = gst_device_provider_factory_get_by_name(*name);
-            GList* list = provider ? gst_device_provider_get_devices(provider) : nullptr;
+            GList* list = devicesNow(*name);
             for (GList* item = list; item; item = item->next) {
                 auto* device = GST_DEVICE(item->data);
                 if (gst_device_has_classes(device, deviceClass)) {
                     present.append(deviceId(device));
+                    freshNow.push_back(GST_DEVICE(gst_object_ref(device)));
                     if (isSystemDefault(device)) {
                         defaultNow = deviceId(device);
                     }
                 }
             }
             g_list_free_full(list, gst_object_unref);
-            if (provider) {
-                gst_object_unref(provider);
-            }
         }
         const bool anyPolled = providers && *providers;
         g_strfreev(providers);
+        {
+            std::lock_guard lock(bridge->mutex);
+            std::swap(bridge->fresh, freshNow);
+            bridge->haveFresh = true;
+        }
+        for (GstDevice* device : freshNow) { // the previous list
+            gst_object_unref(device);
+        }
 
         bool changed = false;
-        bool newDefaultSeen = false;
+        bool news = false;
         if (anyPolled) {
             std::lock_guard probeLock(bridge->probeMutex);
             QStringList listed;
@@ -331,8 +390,7 @@ void DeviceMonitor::poll(bool force)
                 std::lock_guard lock(bridge->mutex);
                 newDefault = defaultNow != std::exchange(bridge->defaultId, defaultNow);
             }
-            newDefaultSeen = newDefault;
-            const bool news = !bridge->polledOnce || present != bridge->lastPresent || newDefault;
+            news = !bridge->polledOnce || present != bridge->lastPresent || newDefault;
             bridge->lastPresent = present;
             bridge->polledOnce = true;
             changed = alive && (force || (news && present != listed));
@@ -345,7 +403,7 @@ void DeviceMonitor::poll(bool force)
         }
         gst_object_unref(monitor);
         bridge->polling = false;
-        if (changed || force || newDefaultSeen) {
+        if (changed || force || news) {
             bridge->notifyOwner();
         }
     });
@@ -398,12 +456,8 @@ GstDevice* DeviceMonitor::currentDevice(const MediaDevice& device) const
     // now gives the device as it is.
     if (fromPolledProvider(listed)) {
         for (const char* providerName : kPolledProviders) {
-            GstDeviceProvider* provider = gst_device_provider_factory_get_by_name(providerName);
-            if (!provider) {
-                continue;
-            }
             GstDevice* found = nullptr;
-            GList* list = gst_device_provider_get_devices(provider);
+            GList* list = devicesNow(providerName);
             for (GList* item = list; item && !found; item = item->next) {
                 auto* candidate = GST_DEVICE(item->data);
                 if (gst_device_has_classes(candidate, deviceClassOf(m_kind)) &&
@@ -412,7 +466,6 @@ GstDevice* DeviceMonitor::currentDevice(const MediaDevice& device) const
                 }
             }
             g_list_free_full(list, gst_object_unref);
-            gst_object_unref(provider);
             if (found) {
                 return found;
             }
@@ -500,11 +553,30 @@ void DeviceMonitor::refresh()
         std::lock_guard probeLock(m_bridge->probeMutex);
         list = m_provider ? gst_device_provider_get_devices(m_provider) : gst_device_monitor_get_devices(m_monitor);
     }
+    // Devices of the polled providers as they were asked last, in place of the monitor's.
+    std::vector<GstDevice*> fresh;
+    bool haveFresh = false;
+    {
+        std::lock_guard lock(m_bridge->mutex);
+        haveFresh = m_bridge->haveFresh && !m_provider;
+        if (haveFresh) {
+            for (GstDevice* device : m_bridge->fresh) {
+                fresh.push_back(GST_DEVICE(gst_object_ref(device)));
+            }
+        }
+    }
     for (GList* item = list; item; item = item->next) {
         auto* device = GST_DEVICE(item->data); // reference transferred to us
+        if (haveFresh && fromPolledProvider(device)) {
+            gst_object_unref(device);
+            continue;
+        }
         addOnce(current, Entry{describe(device), device});
     }
     g_list_free(list);
+    for (GstDevice* device : fresh) {
+        addOnce(current, Entry{describe(device), device});
+    }
 
     const auto contains = [](const std::vector<Entry>& entries, const MediaDevice& info) {
         for (const Entry& entry : entries) {

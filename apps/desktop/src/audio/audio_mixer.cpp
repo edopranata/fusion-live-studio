@@ -45,9 +45,14 @@ void AudioMixer::setMonitor(const MonitorSettings& monitor)
     if (monitor == m_monitor) {
         return;
     }
+    // Logged when it is switched, moved to another device or bus, not for each step of its volume
+    // slider (dozens a second while it is dragged).
+    if (monitor.enabled != m_monitor.enabled || monitor.deviceId != m_monitor.deviceId
+        || monitor.source != m_monitor.source) {
+        qCInfo(lcAudio) << "Monitor" << (monitor.enabled ? "on" : "off")
+                        << (monitor.deviceId.isEmpty() ? QStringLiteral("(default output)") : monitor.deviceId);
+    }
     m_monitor = monitor;
-    qCInfo(lcAudio) << "Monitor" << (monitor.enabled ? "on" : "off")
-                    << (monitor.deviceId.isEmpty() ? QStringLiteral("(default output)") : monitor.deviceId);
     if (!m_shutDown) {
         m_engine.setMonitor(m_monitor);
     }

@@ -20,11 +20,47 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - A chosen monitor device (and master output device) played on the default output after a
   start, until it was chosen again: the device list comes after the outputs were opened.
   They now move to the chosen device as soon as it is listed.
+### Fixed
+- Windows: a USB microphone or camera sound plugged in again did not come back until the
+  application was restarted (neither in *Add Input* nor as a running input): GStreamer's
+  WASAPI device provider did not report it, and *Refresh* still showed its old list. Audio
+  devices on Windows are now asked for every 5 s, as on macOS, and listed as found then; an
+  audio input whose device returns starts again.
+- Windows: choosing a camera in *Add Input* now also chooses its microphone when Windows
+  names it after the camera, e.g. "Digital Audio Interface (Cam Link 4K)" or "OBSBOT
+  Tiny2 Microphone (OBSBOT Tiny2 Audio)"; until now only macOS names were recognised.
 - The monitor (speakers or headphones) stayed silent until a restart after its device
   failed: on Windows the default output changes when a USB device is plugged in or out,
   which ends the monitor's sound. The mix goes on without the monitor as before, and the
   monitor is now tried again after 1, 3, 10 and 30 s, then every minute, and at once when
   an output device comes or goes.
+- macOS: the MacBook's microphone (and other mono devices, e.g. a USB camera's sound) was
+  heard on the right side only. macOS also offers a mono microphone as stereo and then fills
+  one side; audio inputs and camera sound now ask a device for the channel count it lists
+  first, its own, and a mono sound is heard on both sides.
+- A stopped output (stream, recording, replay buffer) now frees its GStreamer pipeline. The
+  pipeline and the output's shared state held each other, so every stop left the whole
+  pipeline in memory, with its connection; on Windows the SRT socket left open crashed the
+  application on exit (0xc0000409). The SRT test runs on Windows again.
+- Windows development setup (`scripts/ci/windows_install_deps.ps1`) runs on a PC, not only
+  on CI: no longer stops when `RUNNER_TEMP` is not set, finds Ninja in Visual Studio, uses
+  winget when Chocolatey is not installed, and leaves no `aqtinstall.log` in the repository.
+- A project made with a newer version no longer fails to open as "damaged": a text input of
+  a kind this version does not know (e.g. Credits in an older version) is opened and saved
+  as it is, says it needs a newer version, and cannot be edited here; the other inputs work.
+  An input type this version does not know now asks to update the application instead of
+  calling the file damaged.
+- Recordings, streams and the replay buffer: after the audio engine starts again (another
+  output device or the monitor switched on or off), the sound is back in step with the
+  picture after half a second instead of two seconds (it was up to about 60 ms late until
+  then). The log no longer reports such a restart as "audio timing moved by" many seconds:
+  that was the time since the engine's last start, not a move of the sound; it now says
+  "audio source started again". Dragging the monitor volume no longer writes a "Monitor
+  on" line for each step.
+- A camera opened before its microphone was listed (at the start of the application on a
+  Mac the cameras are listed a moment before the audio inputs) stayed without sound until
+  it was started again by hand. The camera is now opened again, once, as soon as its
+  sound device is listed.
 
 ## [0.2.0] - 2026-12-16
 
