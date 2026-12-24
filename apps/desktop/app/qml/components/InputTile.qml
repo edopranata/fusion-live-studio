@@ -394,11 +394,13 @@ Rectangle {
                 id: layerButton
                 visible: root.hasVideo
                 Layout.preferredHeight: 18
-                Layout.minimumWidth: root.programLayer > 0 ? 20 : 15
+                Layout.minimumWidth: root.programLayer > 0 ? 26 : 15
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                implicitWidth: root.programLayer > 0 ? 26 : 22
-                text: root.programLayer > 0 ? "L" + root.programLayer : "L"
+                implicitWidth: root.programLayer > 0 ? 32 : 22
+                iconName: "layers"
+                iconSize: 12
+                text: root.programLayer > 0 ? String(root.programLayer) : ""
                 font.pixelSize: 10
                 font.bold: true
                 glyphColor: root.programLayer > 0 ? "#ffffff" : Theme.textPrimary

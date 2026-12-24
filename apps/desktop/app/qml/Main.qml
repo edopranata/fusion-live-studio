@@ -185,7 +185,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- Menu
 
     menuBar: MenuBar {
-        Menu {
+        FlatMenu {
             title: qsTr("&File")
 
             Action {
@@ -198,14 +198,14 @@ ApplicationWindow {
                 shortcut: StandardKey.Open
                 onTriggered: window.startOpenProject()
             }
-            Menu {
+            FlatMenu {
                 id: recentMenu
                 title: qsTr("Open &Recent")
                 enabled: window.projectViewModel.recentProjects.length > 0
 
                 Instantiator {
                     model: window.projectViewModel.recentProjects
-                    delegate: MenuItem {
+                    delegate: IconMenuItem {
                         required property string modelData
                         text: modelData
                         onTriggered: window.openRecent(modelData)
@@ -249,7 +249,7 @@ ApplicationWindow {
             }
         }
 
-        Menu {
+        FlatMenu {
             title: qsTr("S&ettings")
 
             Action {
@@ -280,7 +280,7 @@ ApplicationWindow {
             }
         }
 
-        Menu {
+        FlatMenu {
             title: qsTr("&View")
 
             Action {
@@ -299,14 +299,14 @@ ApplicationWindow {
                 onTriggered: window.resetPanels()
             }
             MenuSeparator {}
-            Menu {
+            FlatMenu {
                 id: fullscreenProgramMenu
                 title: qsTr("Fullscreen &Program On")
                 enabled: window.projectViewModel.hasProject
 
                 Instantiator {
                     model: window.displayOutputModel.screens
-                    delegate: MenuItem {
+                    delegate: IconMenuItem {
                         required property var modelData
                         text: window.screenMenuText(modelData)
                         checkable: true
@@ -323,14 +323,14 @@ ApplicationWindow {
                     onObjectRemoved: (index, object) => fullscreenProgramMenu.removeItem(object)
                 }
             }
-            Menu {
+            FlatMenu {
                 id: fullscreenMultiviewMenu
                 title: qsTr("Fullscreen &Multiview On")
                 enabled: window.projectViewModel.hasProject
 
                 Instantiator {
                     model: window.displayOutputModel.screens
-                    delegate: MenuItem {
+                    delegate: IconMenuItem {
                         required property var modelData
                         text: window.screenMenuText(modelData)
                         checkable: true
@@ -363,7 +363,7 @@ ApplicationWindow {
                 enabled: window.projectViewModel.hasProject
                 onTriggered: window.displayOutputModel.openWindow("multiview")
             }
-            Menu {
+            FlatMenu {
                 title: qsTr("Multiview &Layout")
 
                 Action {
@@ -413,7 +413,7 @@ ApplicationWindow {
             }
         }
 
-        Menu {
+        FlatMenu {
             title: qsTr("&Help")
 
             Action {

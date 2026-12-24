@@ -159,15 +159,15 @@ Rectangle {
             ToolTip.text: root.control.credits ? qsTr("What the credits do when they go on and off air")
                                                : qsTr("What the clip does when it goes on and off air")
 
-            Menu {
+            FlatMenu {
                 id: autoMenu
-                MenuItem {
+                IconMenuItem {
                     text: root.control.credits ? qsTr("Roll when on air") : qsTr("Auto play when on air")
                     checkable: true
                     checked: root.control.autoPlay
                     onTriggered: root.control.setAutoPlay(checked)
                 }
-                MenuItem {
+                IconMenuItem {
                     text: root.control.credits ? qsTr("Stop and go back to the start when off air")
                                                : qsTr("Pause and rewind when off air")
                     checkable: true

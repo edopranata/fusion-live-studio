@@ -130,7 +130,8 @@ set(FUSION_QML_FILES
     qml/components/IconButton.qml
     qml/components/Icon.qml
     qml/components/ButtonContent.qml
-    qml/components/CheckMenuItem.qml
+    qml/components/IconMenuItem.qml
+    qml/components/FlatMenu.qml
     qml/components/FlatDialog.qml
     qml/components/OutputSettingsDialog.qml
     qml/components/ReplayPanel.qml

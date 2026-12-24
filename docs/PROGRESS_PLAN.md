@@ -856,7 +856,10 @@ merged after release 0.2.0.
 - Lucide icons (user request 2026-12-24): `ui::IconProvider` (`image://icon/<name>/<colour>`)
   draws the SVGs of `app/resources/icons/lucide` with Qt Svg in the wanted colour; `Icon.qml`,
   `ButtonContent.qml` (icon or text of `IconButton`, `FlatButton` and the bars' buttons) and
-  `CheckMenuItem.qml` (check mark of a choice in a menu) use it. Text symbols inside
+  `IconMenuItem.qml` use it. Every menu is a `FlatMenu` of `IconMenuItem`s: a column for an
+  icon before the text (a check mark for a checked or chosen item), so names line up in
+  every menu; submenus show a chevron. The layer button of a tile shows the `layers` icon,
+  with the layer's number while the input is on one. Text symbols inside
   sentences and labels ("PiP ↖", "AUTO ▾", "↑ Mbit/s") stay text. Checked by offscreen
   screenshots of a demo project (test pattern, clip, group) at scale 1 and 2, and of menu
   items rendered in the window.

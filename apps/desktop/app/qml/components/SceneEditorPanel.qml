@@ -330,11 +330,11 @@ Panel {
         }
     }
 
-    Menu {
+    FlatMenu {
         id: sourceMenu
         Instantiator {
             model: root.editor.sources
-            delegate: MenuItem {
+            delegate: IconMenuItem {
                 required property var modelData
                 text: modelData.name
                 onTriggered: root.editor.addLayer(modelData.id)

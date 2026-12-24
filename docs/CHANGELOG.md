@@ -84,7 +84,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Icons of the interface (play, pause, loop, sound, reload, settings, page and PTZ arrows,
   close, warnings, check marks, …) are now Lucide icons drawn as SVG, sharp at every
   interface size and the same on every system, instead of text symbols that each system's
-  fonts drew differently. Freeze shows a snowflake; muted sound a crossed-out speaker.
+  fonts drew differently. Freeze shows a snowflake; muted sound a crossed-out speaker; the
+  layer button a stack of layers (with the layer's number while on air).
+- Menus have a column for an icon before each item, so the names line up in every menu;
+  checked and chosen items show a check mark there.
 - USB cameras that offer MJPEG (most webcams on Windows and Linux) are now opened in that
   mode and decoded by the application. Uncompressed 1080p takes 1–2 Gbit/s of USB; two
   such cameras on one USB controller starved one another (a Cam Link stopped sending

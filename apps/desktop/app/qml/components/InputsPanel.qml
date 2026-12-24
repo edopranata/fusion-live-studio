@@ -496,20 +496,20 @@ Panel {
         inputModel: root.inputModel
     }
 
-    Menu {
+    FlatMenu {
         id: inputMenu
 
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Show in Preview")
             enabled: root.menuInputHasVideo
             onTriggered: root.inputModel.setPreviewInput(root.menuInputId)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Cut to Program")
             enabled: root.menuInputHasVideo
             onTriggered: root.inputModel.cutToProgram(root.menuInputId)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Adjust Picture…")
             enabled: root.menuInputHasVideo
             onTriggered: {
@@ -517,21 +517,21 @@ Panel {
                 root.picture.adjusting = true
             }
         }
-        Menu {
+        FlatMenu {
             id: soundMenu
             title: qsTr("Camera Sound")
             enabled: root.menuInputType === "camera"
             property string current: ""
             onAboutToShow: current = root.inputModel.cameraSound(root.menuInputId)
 
-            CheckMenuItem {
+            IconMenuItem {
                 marked: soundMenu.current === ""
                 text: qsTr("No sound")
                 onTriggered: root.inputModel.setCameraSound(root.menuInputId, "", "")
             }
             Instantiator {
                 model: root.inputModel.audioDevices
-                delegate: CheckMenuItem {
+                delegate: IconMenuItem {
                     required property var modelData
                     marked: soundMenu.current === modelData.id
                     text: modelData.name
@@ -541,7 +541,7 @@ Panel {
                 onObjectRemoved: (index, object) => soundMenu.removeItem(object)
             }
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Test Tone")
             checkable: true
             checked: root.menuInputTone
@@ -549,7 +549,7 @@ Panel {
             height: visible ? implicitHeight : 0
             onTriggered: root.inputModel.setTone(root.menuInputId, !root.menuInputTone)
         }
-        Menu {
+        FlatMenu {
             id: positionMenu
             title: qsTr("Layer Position")
             enabled: root.menuInputHasVideo
@@ -564,7 +564,7 @@ Panel {
                     { value: "bottom-left", text: qsTr("Bottom left") },
                     { value: "bottom-right", text: qsTr("Bottom right") }
                 ]
-                delegate: CheckMenuItem {
+                delegate: IconMenuItem {
                     required property var modelData
                     marked: positionMenu.current === modelData.value
                     text: modelData.text
@@ -574,7 +574,7 @@ Panel {
                 onObjectRemoved: (index, object) => positionMenu.removeItem(object)
             }
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Edit Text…")
             visible: root.menuInputType === "text"
             height: visible ? implicitHeight : 0
@@ -588,7 +588,7 @@ Panel {
                 { command: "pause", text: qsTr("Pause Time"), timed: true },
                 { command: "reset", text: qsTr("Reset Time"), timed: true }
             ]
-            delegate: MenuItem {
+            delegate: IconMenuItem {
                 required property var modelData
                 text: modelData.text
                 visible: root.menuInputType === "text" && (!modelData.timed || root.menuTextTimed)
@@ -600,64 +600,64 @@ Panel {
             onObjectRemoved: (index, object) => inputMenu.removeItem(object)
         }
         // Credits: also on their tile, for credits shown as a layer or in a scene.
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Play / Pause Credits")
             visible: root.menuTextCredits
             height: visible ? implicitHeight : 0
             enabled: root.menuInputEnabled
             onTriggered: root.inputModel.togglePlay(root.menuInputId)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Credits Back to the Start")
             visible: root.menuTextCredits
             height: visible ? implicitHeight : 0
             enabled: root.menuInputEnabled
             onTriggered: root.inputModel.seek(root.menuInputId, 0)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("PTZ Controller…")
             visible: root.menuInputHasPtz
             height: visible ? implicitHeight : 0
             onTriggered: root.ptzRequested(root.menuInputId)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Control Page…")
             visible: root.menuInputType === "browser"
             height: visible ? implicitHeight : 0
             enabled: root.menuInputEnabled
             onTriggered: browserControl.control(root.menuInputId, root.menuInputName)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Browser Settings…")
             visible: root.menuInputType === "browser"
             height: visible ? implicitHeight : 0
             onTriggered: addDialog.openEdit(root.menuInputId, "browser")
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("IP Camera Settings…")
             visible: root.menuInputType === "ip_camera"
             height: visible ? implicitHeight : 0
             onTriggered: addDialog.openEdit(root.menuInputId, "ip_camera")
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Window Settings…")
             visible: root.menuInputType === "window" && root.inputModel.canCaptureWindows
             height: visible ? implicitHeight : 0
             onTriggered: addDialog.openEdit(root.menuInputId, "window")
         }
-        MenuItem {
+        IconMenuItem {
             text: root.menuInputType === "document" ? qsTr("Reload Document") : qsTr("Reload Page")
             visible: root.menuInputType === "browser" || root.menuInputType === "document"
             height: visible ? implicitHeight : 0
             enabled: root.menuInputEnabled
             onTriggered: root.inputModel.reloadPage(root.menuInputId)
         }
-        Menu {
+        FlatMenu {
             id: groupsMenu
             title: qsTr("Groups")
             Instantiator {
                 model: root.inputModel.groups
-                delegate: CheckMenuItem {
+                delegate: IconMenuItem {
                     required property var modelData
                     readonly property bool member: root.menuInputGroups.indexOf(modelData.id) >= 0
                     marked: member
@@ -668,33 +668,33 @@ Panel {
                 onObjectRemoved: (index, object) => groupsMenu.removeItem(object)
             }
             MenuSeparator {}
-            MenuItem {
+            IconMenuItem {
                 text: qsTr("New Group…")
                 onTriggered: groupDialog.ask("", root.menuInputId)
             }
         }
-        MenuItem {
+        IconMenuItem {
             text: root.menuInputMini ? qsTr("Show in Full") : qsTr("Mark as Done (small)")
             onTriggered: root.inputModel.setMini(root.menuInputId, !root.menuInputMini)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Rename…")
             onTriggered: {
                 renameField.text = root.menuInputName
                 renameDialog.open()
             }
         }
-        MenuItem {
+        IconMenuItem {
             text: root.menuInputEnabled ? qsTr("Disable") : qsTr("Enable")
             onTriggered: root.inputModel.setEnabled(root.menuInputId, !root.menuInputEnabled)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Reconnect")
             enabled: root.menuInputEnabled
             onTriggered: root.inputModel.reconnect(root.menuInputId)
         }
         MenuSeparator {}
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Remove…")
             onTriggered: root.confirmRemove(root.menuInputId, root.menuInputName,
                                             root.inputModel.isOnAir(root.menuInputId), 0)
@@ -781,11 +781,11 @@ Panel {
     }
 
     // The tile's ☰ button: groups of the input, ticked; on a group's tab, also "move" out of it.
-    Menu {
+    FlatMenu {
         id: tileGroupMenu
         Instantiator {
             model: root.inputModel.groups
-            delegate: CheckMenuItem {
+            delegate: IconMenuItem {
                 required property var modelData
                 readonly property bool member: root.menuInputGroups.indexOf(modelData.id) >= 0
                 marked: member
@@ -795,13 +795,13 @@ Panel {
             onObjectAdded: (index, object) => tileGroupMenu.insertItem(index, object)
             onObjectRemoved: (index, object) => tileGroupMenu.removeItem(object)
         }
-        Menu {
+        FlatMenu {
             id: moveMenu
             title: qsTr("Move to")
             enabled: root.groupId !== ""
             Instantiator {
                 model: root.inputModel.groups
-                delegate: MenuItem {
+                delegate: IconMenuItem {
                     required property var modelData
                     text: modelData.name
                     enabled: modelData.id !== root.groupId
@@ -815,32 +815,32 @@ Panel {
             }
         }
         MenuSeparator {}
-        MenuItem {
+        IconMenuItem {
             text: qsTr("New Group…")
             onTriggered: groupDialog.ask("", root.menuInputId)
         }
     }
 
-    Menu {
+    FlatMenu {
         id: groupMenu
         property string groupId
         property string groupName
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Rename Group…")
             onTriggered: groupDialog.ask(groupMenu.groupId, "")
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Move Left")
             onTriggered: root.inputModel.moveGroup(groupMenu.groupId,
                 root.inputModel.groups.findIndex(g => g.id === groupMenu.groupId) - 1)
         }
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Move Right")
             onTriggered: root.inputModel.moveGroup(groupMenu.groupId,
                 root.inputModel.groups.findIndex(g => g.id === groupMenu.groupId) + 1)
         }
         MenuSeparator {}
-        MenuItem {
+        IconMenuItem {
             text: qsTr("Remove Group (inputs stay)")
             onTriggered: root.inputModel.removeGroup(groupMenu.groupId)
         }
