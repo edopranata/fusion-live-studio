@@ -121,6 +121,7 @@ private:
         GstElement* audioSink = nullptr; // audio; borrowed, null without audio
         GstElement* pageSrc = nullptr;   // browser, window: appsrc for the frames; borrowed
         GstElement* soundSrc = nullptr;  // window or web page with sound: appsrc for the sound; borrowed
+        GstElement* busSoundSrc = nullptr; // visualizer: appsrc for the bus's sound from the audio hub; borrowed
     };
 
     // Adds an appsrc for sound the application pushes (soundSrc) and its audio tail.
@@ -134,6 +135,9 @@ private:
     [[nodiscard]] GstElement* addCameraSound(GstBin* bin);
     [[nodiscard]] core::Result<Pipeline> buildVideoFile(const QString& path);
     [[nodiscard]] GstElement* makeSoundPictureBin() const;
+    [[nodiscard]] core::Result<Pipeline> buildVisualizer();
+    void followBusSound(GstElement* busSoundSrc); // audio hub → the visualizer's appsrc
+    void stopBusSound();
     void applySoundPicture(); // the definition's SoundPicture to the running picture
     [[nodiscard]] core::Result<Pipeline> buildImage();
     [[nodiscard]] core::Result<Pipeline> buildAudioDevice();
@@ -223,6 +227,7 @@ private:
     WindowCaptureSystem* m_windowSystem = nullptr;
     std::unique_ptr<WindowCapturer> m_windowCapturer; // window input, while running
     GstElement* m_soundSrc = nullptr;                 // window input: owned reference
+    quint64 m_busSoundConsumer = 0;                    // visualizer: audio hub consumer; 0: none
     struct WindowFeed;
     std::shared_ptr<WindowFeed> m_windowFeed; // window input: shared with the capture thread
     QTimer m_windowRepeatTimer;               // repeats the picture of a still window

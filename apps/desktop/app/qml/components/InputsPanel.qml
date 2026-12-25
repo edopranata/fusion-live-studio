@@ -489,6 +489,14 @@ Panel {
         onTextAdded: inputId => textEditor.edit(inputId)
         onSlideshowRequested: slideshowDialog.openAdd()
         onPlaylistRequested: playlistDialog.openAdd()
+        onVisualizerRequested: visualizerDialog.openAdd()
+    }
+
+    VisualizerDialog {
+        id: visualizerDialog
+        inputModel: root.inputModel
+        parent: Overlay.overlay
+        anchors.centerIn: parent
     }
 
     PlaylistDialog {
@@ -665,6 +673,13 @@ Panel {
             onTriggered: playlistDialog.openEdit(root.menuInputId)
         }
         IconMenuItem {
+            text: qsTr("Audio Visualizer Settings…")
+            iconName: "settings"
+            visible: root.menuInputType === "visualizer"
+            height: visible ? implicitHeight : 0
+            onTriggered: visualizerDialog.openEdit(root.menuInputId)
+        }
+        IconMenuItem {
             text: qsTr("Play / Pause Playlist")
             iconName: "play"
             visible: root.menuInputType === "playlist"
@@ -829,6 +844,8 @@ Panel {
             slideshowDialog.openEdit(inputId)
         } else if (type === "playlist") {
             playlistDialog.openEdit(inputId)
+        } else if (type === "visualizer") {
+            visualizerDialog.openEdit(inputId)
         } else {
             root.inputModel.setPreviewInput(inputId)
             root.picture.adjusting = true

@@ -443,7 +443,8 @@ Rectangle {
                               : root.type === "window" ? qsTr("Window settings")
                               : root.type === "text" ? qsTr("Edit the text")
                               : root.type === "slideshow" ? qsTr("Slideshow settings")
-                              : root.type === "playlist" ? qsTr("Playlist settings") : qsTr("Adjust the picture")
+                              : root.type === "playlist" ? qsTr("Playlist settings")
+                              : root.type === "visualizer" ? qsTr("Audio visualizer settings") : qsTr("Adjust the picture")
             }
             // Layers over Program: one click in its list puts the input on air, whatever
             // Program shows. Lit with the layer's number while the input is on one.

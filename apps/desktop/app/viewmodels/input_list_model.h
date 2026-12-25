@@ -200,6 +200,11 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList soundPictures() const;
     [[nodiscard]] Q_INVOKABLE QString soundPicture(const QString& inputId) const;
     Q_INVOKABLE bool setSoundPicture(const QString& inputId, const QString& name);
+    // Audio visualizer (empty id: the defaults of a new one): {name, bus, soundPicture,
+    // transparent}; buses: [{value, text}]. saveVisualizer adds it (empty id) or changes it.
+    [[nodiscard]] Q_INVOKABLE QVariantMap visualizerSettings(const QString& inputId) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList audioBuses() const;
+    Q_INVOKABLE bool saveVisualizer(const QString& inputId, const QVariantMap& values);
     // On Program: directly, on a layer, or as a layer of the Program scene.
     [[nodiscard]] Q_INVOKABLE bool isOnAir(const QString& inputId) const;
     [[nodiscard]] Q_INVOKABLE QString fileFromUrl(const QUrl& url) const;

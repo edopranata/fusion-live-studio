@@ -123,6 +123,7 @@ set(FUSION_QML_FILES
     qml/components/MiniSlider.qml
     qml/components/FlatButton.qml
     qml/components/PlaylistDialog.qml
+    qml/components/VisualizerDialog.qml
     qml/components/SlideshowDialog.qml
     qml/components/SmallCheck.qml
     qml/components/ToggleSwitch.qml

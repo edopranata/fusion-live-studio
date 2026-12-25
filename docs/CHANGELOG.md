@@ -5,6 +5,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Audio visualizer input (*Add Input › Other › Audio Visualizer*): the picture of a mixer
+  bus's sound as it leaves the mixer (Master by default, or Bus A / Bus B), in any of the
+  seven sound picture styles, with a transparent background if wanted (for a layer or a
+  scene over a camera or a picture). It has no sound of its own.
 - Pictures of the sound for playlists and sound-only clips, to choose in the playlist
   dialog or the tile menu (*Sound Picture*): LED bars (the default, a hi-fi spectrum from
   green to red), bars, mirror bars, dots (glowing, purple to blue, with a reflection),
