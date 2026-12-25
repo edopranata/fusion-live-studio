@@ -37,7 +37,9 @@ integrations/gstreamer INTEGRATION  GStreamer pipelines, frame conversion, devic
 integrations/keychain INTEGRATION    SecretStore on the OS credential store (QtKeychain)
 src/ptz               APPLICATION    PtzAdapter abstraction (one per protocol), PtzManager
 integrations/ptz      INTEGRATION    ONVIF adapter (SOAP over HTTP), WS-Discovery
-integrations/…        INTEGRATION    NDI (in gstreamer, M7d); (planned) MIDI
+src/midi              APPLICATION    MIDI messages, mappings to actions, learn mode (MidiController)
+integrations/midi     INTEGRATION    MIDI input ports: CoreMIDI (macOS), winmm (Windows)
+integrations/…        INTEGRATION    NDI (in gstreamer, M7d)
 ```
 
 Dependency direction: `core ← storage ← application ← inputs, switcher ← scenes, audio, playback ← integrations/gstreamer ← app`;

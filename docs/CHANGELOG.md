@@ -5,6 +5,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- MIDI controller (*Settings › MIDI Controller*): choose the controller's port, then Learn:
+  press a button or move a fader to map it to CUT, AUTO, an input on Preview (1–9), the
+  master fader and mute, or the fader and mute of an audio channel (1–8). Buttons can be
+  notes or controls, faders need a control. The port and mappings belong to this computer;
+  a controller plugged in later is used as soon as it is there. Virtual ports work too (IAC
+  Driver on macOS, loopMIDI on Windows), for trying it without a controller. macOS
+  (CoreMIDI) and Windows (winmm); not on Linux yet.
 - Audio visualizer input (*Add Input › Other › Audio Visualizer*): the picture of a mixer
   bus's sound as it leaves the mixer (Master by default, or Bus A / Bus B), in any of the
   seven sound picture styles, with a transparent background if wanted (for a layer or a

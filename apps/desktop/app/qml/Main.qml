@@ -29,6 +29,7 @@ ApplicationWindow {
     required property ClockModel clockModel
     required property SnapshotModel snapshotModel
     required property StorageModel storageModel
+    required property MidiModel midiModel
 
     // Interface size of the main window (Application Settings): the header, the workspace,
     // the status bar and the overlay (popups, dialogs, menus, tooltips) are drawn larger
@@ -1141,6 +1142,7 @@ ApplicationWindow {
         ndi: window.ndiOutputModel
         storage: window.storageModel
         preflight: window.preflightModel
+        midi: window.midiModel
         onWindowModeChosen: mode => window.showAs(mode)
     }
 
@@ -1351,6 +1353,14 @@ ApplicationWindow {
 
     Connections {
         target: window.storageModel
+        function onErrorOccurred(message) {
+            window.errorText = message
+            errorDialog.open()
+        }
+    }
+
+    Connections {
+        target: window.midiModel
         function onErrorOccurred(message) {
             window.errorText = message
             errorDialog.open()

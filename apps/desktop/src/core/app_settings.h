@@ -3,6 +3,7 @@
 #include "core/result.h"
 
 #include <QDateTime>
+#include <QJsonArray>
 #include <QString>
 #include <QStringList>
 
@@ -78,6 +79,10 @@ struct AppSettingsData {
     // NDI output (Milestone 7d): source name on the network ("MACHINE (name)"). The output
     // is never started automatically.
     QString ndiOutputName = QStringLiteral("Fusion Live Studio");
+    // MIDI controller of this machine (user request, 2026-12-25): the input port chosen
+    // (empty: none) and the mappings of its buttons and faders (midi::mappingsToJson).
+    QString midiPort;
+    QJsonArray midiMappings;
 
     bool operator==(const AppSettingsData&) const = default;
 };
@@ -146,6 +151,8 @@ public:
     void setPtzPadStyle(const QString& style);
     // An empty name falls back to the default.
     void setNdiOutputName(const QString& name);
+    void setMidiPort(const QString& port) { m_data.midiPort = port; }
+    void setMidiMappings(const QJsonArray& mappings) { m_data.midiMappings = mappings; }
 
 private:
     QString m_filePath;
