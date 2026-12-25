@@ -895,8 +895,11 @@ merged after release 0.2.0.
 - Timing tests on the macOS CI runner (user approval 2026-12-25): `RecordingSyncTest` failed
   on three pull requests in a row there (55-138 ms, limit 45 ms) and joins the real-time
   tests left out on the macOS runner (`-E` in `desktop.yml`; the full suite runs on a Mac);
-  `BrowserInputTest.LinksAndNavigationStayInThePage` waits 40 s for the link to a new window
-  (just over 20 s on the runner). Both pass on the Mac (local run).
+  `BrowserInputTest.LinksAndNavigationStayInThePage`: first given 40 s for the link (#45), but
+  the failing step was Back (the line number had been misread): Back right after the second
+  page appeared was ignored there while it was still loading. The test now sends Back and
+  Forward again every 2 s until the page shows (within 20 s). Both pass on the Mac (local
+  runs, the browser tests three times in a row and on Metal).
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 
