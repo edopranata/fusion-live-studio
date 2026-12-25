@@ -20,6 +20,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   file playing on the tile, under the monitors and in the tile menu. Files that are not
   found are skipped (marked in the dialog). Changes apply while it plays: the file playing
   goes on when it is still in the list.
+- One application at a time: starting it again (its icon, a project file opened from the
+  desktop) brings the running window to the front instead of opening a second application;
+  a project file given that way is opened there, after the question about unsaved changes.
+  On macOS a project file opened from Finder while the application runs is opened too.
 - The first line of the log names the build: version, build number (the number of commits),
   commit, *with local changes* when built from uncommitted code, Debug or Release, and the
   Qt version, system and processor, e.g. `Fusion Live Studio 0.3.0 build 46 (8449a80 with

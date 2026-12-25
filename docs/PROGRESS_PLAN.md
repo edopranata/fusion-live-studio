@@ -257,6 +257,18 @@ one after the other. Its own input type, like the slideshow.
 | Pictures of the sound (asked by the user after a first try, like a hi-fi LED spectrum): seven styles (LED bars, bars, mirror bars, dots, circle, neon waves, waves; a glowing line of the wave was dropped after the user's try: at 35 ms a frame it held up the sound) for playlists and sound-only clips; spectrum from 40 Hz to 16 kHz, rises at once, falls slowly, peaks hold | Done | `SoundPicture.*` (unit 2, integration 6: LED colours, silence, fall, every style, drawing time under 15 ms a 1280×720 frame, element frame size) |
 | The picture in the program's shape (at most 720 lines, 30 fps); the style changes while it plays, without a restart | Done | `PlaylistInputTest.SoundPictureHasTheProgramShapeAndChangesWhilePlaying`; needs a look in the native app |
 
+## One application at a time (2026-12-25): Implemented (needs a check on Windows)
+
+Asked by the user (2026-12-25): when the application is open, starting it again shows the
+open window instead of a second application.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| A second start finds the running application (local socket per user and data folder), hands over its project file (if any) and ends, before writing a log | Done | `SingleInstance.SecondStartHandsItsProjectToTheRunningOne`, `PlainSecondStartOnlyBringsTheWindowToTheFront`; app run on macOS (second start ended at once, the first came to the front) |
+| The running window comes to the front (restored if minimised, its full screen kept); a project file is opened as File › Open Recent (unsaved changes asked first; the open project is not opened again) | Implemented | App run on macOS (offscreen); Windows: `AllowSetForegroundWindow` from the second start, needs a check on the Windows laptop |
+| A name left by a crashed application is taken over; screenshots, the endurance test and test runs with their own data folder run beside it | Done | `SingleInstance.NameLeftByACrashedApplicationIsTakenOver`, `FirstStartFindsNobodyAndOtherFoldersAreOtherApplications` |
+| macOS: a project file opened from Finder while the application runs (file open event) | Implemented | Needs a check with the installed package |
+
 ## Image slideshow (2026-12-25): Implemented (needs a check in the native app)
 
 Asked by the user (2026-12-25): a new input with pictures one after the other, with a
