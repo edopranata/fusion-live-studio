@@ -127,9 +127,11 @@ TEST(SoundPicture, EveryStyleDrawsFarFasterThanItsFrames)
         GTEST_SKIP() << "Qt is a debug build: drawing times are measured with a release Qt";
     }
     constexpr int kFrames = 30;
+    // Opaque, transparent (drawn premultiplied by the element)
+    for (const auto format : {QImage::Format_RGB32, QImage::Format_ARGB32_Premultiplied})
     for (const auto style : application::soundPictures()) {
         SoundPictureDrawer drawer;
-        QImage frame(1280, 720, QImage::Format_RGB32);
+        QImage frame(1280, 720, format);
         int phase = 0;
         QElapsedTimer clock;
         clock.start();
@@ -138,9 +140,34 @@ TEST(SoundPicture, EveryStyleDrawsFarFasterThanItsFrames)
             drawer.draw(frame, style, block.data(), kRate / 30, 2, kRate);
         }
         const double perFrameMs = static_cast<double>(clock.nsecsElapsed()) / 1e6 / kFrames;
-        std::printf("%s: %.2f ms a frame\n", qPrintable(application::soundPictureName(style)), perFrameMs);
+        std::printf("%s%s: %.2f ms a frame\n", qPrintable(application::soundPictureName(style)),
+                    format == QImage::Format_RGB32 ? "" : " (transparent)", perFrameMs);
         EXPECT_LT(perFrameMs, 25.0) << application::soundPictureName(style).toStdString()
                                     << " needs three quarters of a 30 fps frame at most";
+    }
+}
+
+TEST(SoundPicture, TransparentFrameKeepsOnlyThePicture)
+{
+    for (const auto style : application::soundPictures()) {
+        SoundPictureDrawer drawer;
+        QImage frame(640, 360, QImage::Format_ARGB32_Premultiplied);
+        frame.fill(Qt::white); // whatever was there before: cleared
+        int phase = 0;
+        for (int b = 0; b < 8; ++b) {
+            const auto block = sine(440.0F, 0.8F, kRate / 25, phase);
+            drawer.draw(frame, style, block.data(), kRate / 25, 2, kRate);
+        }
+        int clear = 0;
+        int painted = 0;
+        for (int y = 0; y < frame.height(); y += 2) {
+            for (int x = 0; x < frame.width(); x += 2) {
+                (qAlpha(frame.pixel(x, y)) == 0 ? clear : painted)++;
+            }
+        }
+        EXPECT_GT(clear, painted) << application::soundPictureName(style).toStdString() << ": mostly see-through";
+        EXPECT_GT(painted, 100) << application::soundPictureName(style).toStdString();
+        EXPECT_EQ(qAlpha(frame.pixel(1, 1)), 0) << application::soundPictureName(style).toStdString();
     }
 }
 

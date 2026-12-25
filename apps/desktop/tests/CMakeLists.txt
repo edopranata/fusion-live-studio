@@ -42,6 +42,7 @@ add_executable(fusion_unit_tests
     unit/application/test_audio_settings.cpp
     unit/application/test_playlist.cpp
     unit/application/test_slideshow.cpp
+    unit/application/test_visualizer.cpp
     unit/inputs/test_input_manager.cpp
     unit/inputs/test_page_keys.cpp
     unit/switcher/test_switcher.cpp
@@ -100,6 +101,7 @@ add_executable(fusion_integration_tests
     integration/test_gstreamer_inputs.cpp
     integration/test_playlist.cpp
     integration/test_sound_picture.cpp
+    integration/test_visualizer.cpp
     integration/test_sample_lag.cpp
     integration/test_recording_sync.cpp
     integration/test_program_output.cpp

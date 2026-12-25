@@ -72,6 +72,8 @@ QString typeLabel(InputType type)
         return QObject::tr("Slideshow");
     case InputType::Playlist:
         return QObject::tr("Playlist");
+    case InputType::Visualizer:
+        return QObject::tr("Audio Visualizer");
     }
     return {};
 }
@@ -753,6 +755,49 @@ bool InputListModel::setSoundPicture(const QString& inputId, const QString& name
     changed.settings.insert(QLatin1String(keys::kSoundPicture), name);
     const auto result = m_projectManager.updateInput(changed);
     return report(static_cast<bool>(result), result ? QString() : result.error().userMessage());
+}
+
+QVariantMap InputListModel::visualizerSettings(const QString& inputId) const
+{
+    const InputDefinition* found = m_projectManager.findInput(parseId(inputId));
+    const InputDefinition input = found && found->type == InputType::Visualizer
+                                      ? *found
+                                      : application::makeInputDefinition(InputType::Visualizer, tr("Audio Visualizer"));
+    return {
+        {QStringLiteral("name"), found ? input.name : uniqueName(tr("Audio Visualizer"))},
+        {QStringLiteral("bus"), application::audioBusName(application::visualizerBus(input))},
+        {QStringLiteral("soundPicture"), application::soundPictureName(application::soundPicture(input))},
+        {QStringLiteral("transparent"), application::hasAlpha(input)},
+    };
+}
+
+QVariantList InputListModel::audioBuses() const
+{
+    QVariantList list;
+    for (const auto bus : application::kAudioBuses) {
+        list.append(QVariantMap{{QStringLiteral("value"), application::audioBusName(bus)},
+                                {QStringLiteral("text"), application::audioBusLabel(bus)}});
+    }
+    return list;
+}
+
+bool InputListModel::saveVisualizer(const QString& inputId, const QVariantMap& values)
+{
+    const auto bus = application::audioBusFromName(values.value(QStringLiteral("bus")).toString())
+                         .value_or(application::AudioBus::Master);
+    const auto picture = application::soundPictureFromName(values.value(QStringLiteral("soundPicture")).toString())
+                             .value_or(application::SoundPicture::LedBars);
+    const QJsonObject settings{
+        {QLatin1String(keys::kAudioBus), application::audioBusName(bus)},
+        {QLatin1String(keys::kSoundPicture), application::soundPictureName(picture)},
+        {QLatin1String(keys::kTransparent), values.value(QStringLiteral("transparent"), false).toBool()},
+    };
+    const QString name = values.value(QStringLiteral("name")).toString().trimmed();
+    if (inputId.isEmpty()) {
+        return addInput(static_cast<int>(InputType::Visualizer), name.isEmpty() ? tr("Audio Visualizer") : name,
+                        settings);
+    }
+    return changeInput(inputId, InputType::Visualizer, name, settings);
 }
 
 QString InputListModel::fileFromUrl(const QUrl& url) const

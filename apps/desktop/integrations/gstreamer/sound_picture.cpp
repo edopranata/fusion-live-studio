@@ -89,8 +89,21 @@ QColor ledColour(float height)
     return {255, 42, 42};
 }
 
+bool isTransparent(const QPaintDevice* device)
+{
+    return device && device->devType() == QInternal::Image && static_cast<const QImage*>(device)->hasAlphaChannel();
+}
+
+// A frame with alpha (a transparent visualizer) is cleared instead: only the picture shows.
 void fillBackground(QPainter& painter, const QRectF& area, const QColor& top, const QColor& bottom)
 {
+    if (isTransparent(painter.device())) {
+        const auto mode = painter.compositionMode();
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(area, Qt::transparent);
+        painter.setCompositionMode(mode);
+        return;
+    }
     QLinearGradient gradient(area.topLeft(), area.bottomLeft());
     gradient.setColorAt(0, top);
     gradient.setColorAt(1, bottom);
@@ -300,7 +313,7 @@ void SoundPictureDrawer::drawCircle(QImage& frame)
     QPainter painter(&frame);
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF all(0, 0, frame.width(), frame.height());
-    painter.fillRect(all, QColor(4, 4, 12));
+    fillBackground(painter, all, QColor(4, 4, 12), QColor(4, 4, 12));
     const QPointF centre = all.center();
     const int bands = static_cast<int>(m_levels.size());
     float bass = 0;
@@ -493,13 +506,13 @@ void SoundPictureDrawer::drawNeonWaves(QImage& frame)
 void SoundPictureDrawer::drawWaves(QImage& frame)
 {
     // The last picture, faded and drifting up, under the new spectrum: trails of colour.
-    if (m_trail.size() != frame.size()) {
-        m_trail = QImage(frame.size(), QImage::Format_RGB32);
-        m_trail.fill(Qt::black);
+    if (m_trail.size() != frame.size() || m_trail.format() != frame.format()) {
+        m_trail = QImage(frame.size(), frame.format());
+        m_trail.fill(frame.hasAlphaChannel() ? Qt::transparent : Qt::black);
     }
     {
         QPainter painter(&frame);
-        painter.fillRect(frame.rect(), Qt::black);
+        fillBackground(painter, frame.rect(), Qt::black, Qt::black);
         painter.setOpacity(0.86);
         painter.drawImage(QPointF(0, -frame.height() * 0.012), m_trail);
     }
@@ -537,7 +550,8 @@ namespace {
 struct Pacing {
     double averageMs = 0;
     guint64 frames = 0;
-    QImage last; // the last frame drawn, while it may be needed
+    QImage last;   // the last frame drawn, while it may be needed
+    QImage canvas; // transparent frames: drawn premultiplied (Qt's fast way), then converted
 };
 
 struct FusionSoundPicture {
@@ -581,8 +595,12 @@ gboolean renderSoundPicture(GstAudioVisualizer* scope, GstBuffer* audio, GstVide
             static_cast<guint64>(frames), gst_util_uint64_scale_int(pts - self->lastPts, rate, GST_SECOND)));
     }
     fresh = std::max(fresh, 1);
+    // BGRx / BGRA bytes are Qt's (A)RGB32 words on little-endian machines; BGRA is straight
+    // alpha, as GStreamer's.
+    const bool alpha = GST_VIDEO_FRAME_FORMAT(video) == GST_VIDEO_FORMAT_BGRA;
     QImage frame(static_cast<uchar*>(GST_VIDEO_FRAME_PLANE_DATA(video, 0)), GST_VIDEO_FRAME_WIDTH(video),
-                 GST_VIDEO_FRAME_HEIGHT(video), GST_VIDEO_FRAME_PLANE_STRIDE(video, 0), QImage::Format_RGB32);
+                 GST_VIDEO_FRAME_HEIGHT(video), GST_VIDEO_FRAME_PLANE_STRIDE(video, 0),
+                 alpha ? QImage::Format_ARGB32 : QImage::Format_RGB32);
 
     Pacing& pacing = *self->pacing;
     const int fpsN = GST_VIDEO_INFO_FPS_N(&scope->vinfo);
@@ -602,7 +620,18 @@ gboolean renderSoundPicture(GstAudioVisualizer* scope, GstBuffer* audio, GstVide
     const auto* samples = reinterpret_cast<const float*>(map.data) +
                           static_cast<std::size_t>(frames - fresh) * static_cast<std::size_t>(channels);
     const qint64 started = g_get_monotonic_time();
-    self->drawer->draw(frame, style, samples, fresh, channels, rate);
+    if (alpha) {
+        if (pacing.canvas.size() != frame.size()) {
+            pacing.canvas = QImage(frame.size(), QImage::Format_ARGB32_Premultiplied);
+        }
+        self->drawer->draw(pacing.canvas, style, samples, fresh, channels, rate);
+        const QImage straight = pacing.canvas.convertToFormat(QImage::Format_ARGB32);
+        for (int y = 0; y < frame.height(); ++y) {
+            std::memcpy(frame.scanLine(y), straight.constScanLine(y), static_cast<std::size_t>(frame.width()) * 4);
+        }
+    } else {
+        self->drawer->draw(frame, style, samples, fresh, channels, rate);
+    }
     gst_buffer_unmap(audio, &map);
     const double tookMs = static_cast<double>(g_get_monotonic_time() - started) / 1000.0;
     pacing.averageMs = pacing.averageMs == 0 ? tookMs : pacing.averageMs * 0.9 + tookMs * 0.1;
@@ -673,7 +702,7 @@ void initSoundPictureClass(gpointer klass, gpointer /*data*/)
         GST_STATIC_CAPS("audio/x-raw, format = (string) " GST_AUDIO_NE(F32) ", layout = (string) interleaved, "
                         "rate = (int) [ 8000, 192000 ], channels = (int) [ 1, 2 ]"));
     static GstStaticPadTemplate srcTemplate =
-        GST_STATIC_PAD_TEMPLATE("src", GST_PAD_SRC, GST_PAD_ALWAYS, GST_STATIC_CAPS(GST_VIDEO_CAPS_MAKE("BGRx")));
+        GST_STATIC_PAD_TEMPLATE("src", GST_PAD_SRC, GST_PAD_ALWAYS, GST_STATIC_CAPS(GST_VIDEO_CAPS_MAKE("{ BGRx, BGRA }")));
     gst_element_class_add_static_pad_template(elementClass, &sinkTemplate);
     gst_element_class_add_static_pad_template(elementClass, &srcTemplate);
     gst_element_class_set_static_metadata(elementClass, "Fusion sound picture", "Visualization",
