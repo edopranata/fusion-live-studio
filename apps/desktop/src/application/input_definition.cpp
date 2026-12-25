@@ -1,6 +1,7 @@
 #include "application/input_definition.h"
 
 #include "application/project.h"
+#include "application/playlist.h"
 #include "application/slideshow.h"
 #include "application/text_input.h"
 
@@ -49,6 +50,8 @@ QString inputTypeName(InputType type)
         return QStringLiteral("document");
     case InputType::Slideshow:
         return QStringLiteral("slideshow");
+    case InputType::Playlist:
+        return QStringLiteral("playlist");
     }
     return QStringLiteral("test_pattern");
 }
@@ -59,7 +62,7 @@ std::optional<InputType> inputTypeFromName(const QString& name)
          {InputType::TestPattern, InputType::Camera, InputType::VideoFile, InputType::Image,
           InputType::AudioDevice, InputType::Replay, InputType::Ndi, InputType::IpCamera,
           InputType::Browser, InputType::Text, InputType::Window,
-          InputType::Document, InputType::Slideshow}) {
+          InputType::Document, InputType::Slideshow, InputType::Playlist}) {
         if (inputTypeName(type) == name) {
             return type;
         }
@@ -127,6 +130,13 @@ core::Result<void> validateInputDefinition(const InputDefinition& input)
             return makeError(ErrorCode::InvalidArgument, kModule,
                              QStringLiteral("Slideshow '%1' has no pictures.").arg(name),
                              QStringLiteral("Add at least one picture to the slideshow."));
+        }
+        return {};
+    case InputType::Playlist:
+        if (playlistTracks(input).isEmpty()) {
+            return makeError(ErrorCode::InvalidArgument, kModule,
+                             QStringLiteral("Playlist '%1' has no sound files.").arg(name),
+                             QStringLiteral("Add at least one sound file to the playlist."));
         }
         return {};
     case InputType::Ndi:
@@ -271,7 +281,8 @@ InputDefinition makeInputDefinition(InputType type, const QString& name,
     const bool soundOnlyFile =
         type == InputType::VideoFile &&
         isAudioFile(settings.value(QLatin1String(input_settings::kFilePath)).toString());
-    input.audio.followsVideo = type != InputType::AudioDevice && !soundOnlyFile;
+    // Sound without a picture of its own (a microphone, music) does not follow Program.
+    input.audio.followsVideo = type != InputType::AudioDevice && type != InputType::Playlist && !soundOnlyFile;
     return input;
 }
 
@@ -356,6 +367,7 @@ bool hasAudio(const InputDefinition& input)
     case InputType::Replay:
     case InputType::Ndi:
     case InputType::IpCamera:
+    case InputType::Playlist:
         return true;
     case InputType::TestPattern:
         return input.settings.value(QLatin1String(input_settings::kTone)).toBool(false);
@@ -384,7 +396,52 @@ bool hasVideo(const InputDefinition& input)
 
 bool playsFile(const InputDefinition& input)
 {
-    return input.type == InputType::VideoFile || input.type == InputType::Replay;
+    return input.type == InputType::VideoFile || input.type == InputType::Replay || input.type == InputType::Playlist;
+}
+
+QString soundPictureName(SoundPicture picture)
+{
+    switch (picture) {
+    case SoundPicture::LedBars: return QStringLiteral("led_bars");
+    case SoundPicture::Bars: return QStringLiteral("bars");
+    case SoundPicture::MirrorBars: return QStringLiteral("mirror_bars");
+    case SoundPicture::Dots: return QStringLiteral("dots");
+    case SoundPicture::Circle: return QStringLiteral("circle");
+    case SoundPicture::NeonWaves: return QStringLiteral("neon_waves");
+    case SoundPicture::Waves: return QStringLiteral("waves");
+    }
+    return QStringLiteral("led_bars");
+}
+
+std::optional<SoundPicture> soundPictureFromName(const QString& name)
+{
+    for (const SoundPicture picture : soundPictures()) {
+        if (soundPictureName(picture) == name) {
+            return picture;
+        }
+    }
+    return std::nullopt;
+}
+
+const std::vector<SoundPicture>& soundPictures()
+{
+    static const std::vector<SoundPicture> all{SoundPicture::LedBars, SoundPicture::Bars,      SoundPicture::MirrorBars,
+                                               SoundPicture::Dots,    SoundPicture::Circle,    SoundPicture::NeonWaves,
+                                               SoundPicture::Waves};
+    return all;
+}
+
+bool showsSoundPicture(const InputDefinition& input)
+{
+    return input.type == InputType::Playlist ||
+           (input.type == InputType::VideoFile &&
+            isAudioFile(input.settings.value(QLatin1String(input_settings::kFilePath)).toString()));
+}
+
+SoundPicture soundPicture(const InputDefinition& input)
+{
+    return soundPictureFromName(input.settings.value(QLatin1String(input_settings::kSoundPicture)).toString())
+        .value_or(SoundPicture::LedBars);
 }
 
 bool hasPlayback(const InputDefinition& input)
@@ -394,7 +451,8 @@ bool hasPlayback(const InputDefinition& input)
 
 bool loops(const InputDefinition& input)
 {
-    return (input.type == InputType::VideoFile || input.type == InputType::Slideshow) &&
+    return (input.type == InputType::VideoFile || input.type == InputType::Slideshow ||
+            input.type == InputType::Playlist) &&
            input.settings.value(QLatin1String(input_settings::kLoop)).toBool(true);
 }
 

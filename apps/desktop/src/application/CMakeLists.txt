@@ -16,6 +16,8 @@ add_library(fusion_application STATIC
     transition_settings.cpp
     text_input.h
     text_input.cpp
+    playlist.h
+    playlist.cpp
     slideshow.h
     slideshow.cpp
     project.cpp

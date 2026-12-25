@@ -30,6 +30,8 @@ Rectangle {
     // Documents: page shown and number of pages (0: not a document, or not known yet).
     required property int page
     required property int pageCount
+    property string trackTitle // playlist: name of the file playing
+    readonly property bool stepped: type === "slideshow" || type === "playlist"
     required property int programLayer // Program layer 1–8, 0: none
     required property bool frozen // on air: Program holds its picture, sound out; the tile stays live
     required property bool hasPtz // a PTZ camera shows its picture through this input
@@ -117,6 +119,28 @@ Rectangle {
                 }
             }
 
+            // Playlist: the name of the file playing, above the transport.
+            Rectangle {
+                visible: root.type === "playlist" && root.status === "running" && root.trackTitle.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 22
+                height: 18
+                color: "#80000000"
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
+                    verticalAlignment: Text.AlignVCenter
+                    text: "♪ " + root.trackTitle
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.textPrimary
+                    font.pixelSize: 10
+                }
+            }
+
             // Clip transport: play/pause, remaining time, audio and loop.
             Rectangle {
                 visible: root.hasPlayback && root.status === "running"
@@ -151,7 +175,7 @@ Rectangle {
                         ToolTip.text: root.playing ? qsTr("Pause") : qsTr("Play")
                     }
                     IconButton {
-                        visible: root.type === "slideshow"
+                        visible: root.stepped
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 20
                         iconName: "chevron-left"
@@ -159,16 +183,16 @@ Rectangle {
                         onClicked: root.inputModel.pageBack(root.inputId)
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
-                        ToolTip.text: qsTr("Previous picture")
+                        ToolTip.text: root.type === "playlist" ? qsTr("Previous file") : qsTr("Previous picture")
                     }
                     Text {
-                        visible: root.type === "slideshow"
+                        visible: root.stepped
                         text: root.page + " / " + root.pageCount
                         color: Theme.textPrimary
                         font.pixelSize: 10
                     }
                     IconButton {
-                        visible: root.type === "slideshow"
+                        visible: root.stepped
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 20
                         iconName: "chevron-right"
@@ -176,11 +200,11 @@ Rectangle {
                         onClicked: root.inputModel.pageForward(root.inputId)
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
-                        ToolTip.text: qsTr("Next picture")
+                        ToolTip.text: root.type === "playlist" ? qsTr("Next file") : qsTr("Next picture")
                     }
                     Text {
                         Layout.fillWidth: true
-                        horizontalAlignment: root.type === "slideshow" ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: root.stepped ? Text.AlignRight : Text.AlignLeft
                         text: {
                             const left = Math.max(0, Math.round((root.durationMs - root.positionMs) / 1000))
                             const s = left % 60
@@ -216,7 +240,7 @@ Rectangle {
             }
 
             // Document: previous and next page, also while it is on a Program layer.
-            // (A slideshow has its picture buttons in the clip transport above.)
+            // (A slideshow or playlist has its buttons in the clip transport above.)
             Rectangle {
                 visible: root.type === "document" && root.pageCount > 0 && root.status === "running"
                 anchors.left: parent.left
@@ -418,7 +442,8 @@ Rectangle {
                 ToolTip.text: root.type === "browser" ? qsTr("Page settings")
                               : root.type === "window" ? qsTr("Window settings")
                               : root.type === "text" ? qsTr("Edit the text")
-                              : root.type === "slideshow" ? qsTr("Slideshow settings") : qsTr("Adjust the picture")
+                              : root.type === "slideshow" ? qsTr("Slideshow settings")
+                              : root.type === "playlist" ? qsTr("Playlist settings") : qsTr("Adjust the picture")
             }
             // Layers over Program: one click in its list puts the input on air, whatever
             // Program shows. Lit with the layer's number while the input is on one.

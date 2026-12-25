@@ -39,7 +39,9 @@ add_library(fusion_gstreamer STATIC
     picture_style.h
     picture_style.cpp
     overlay_picture.h
-    overlay_picture.cpp)
+    overlay_picture.cpp
+    sound_picture.h
+    sound_picture.cpp)
 
 target_include_directories(fusion_gstreamer PUBLIC ${PROJECT_SOURCE_DIR}/integrations)
 target_link_libraries(fusion_gstreamer
@@ -59,5 +61,5 @@ endif()
 
 # Per-pixel loops for every video frame: fast in debug builds too.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-    set_source_files_properties(bgra_to_nv12.cpp PROPERTIES COMPILE_OPTIONS "-O3")
+    set_source_files_properties(bgra_to_nv12.cpp sound_picture.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 endif()

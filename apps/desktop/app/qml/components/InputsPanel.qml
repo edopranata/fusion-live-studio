@@ -20,6 +20,7 @@ Panel {
     property bool menuInputHasVideo
     property bool menuInputTone
     property bool menuTextTimed // text input that counts time
+    property string menuSoundPicture // playlist, sound-only clip: its picture; else empty
     property bool menuTextCredits // credits roll
     property var menuInputGroups: [] // ids of the groups the input is in
     property bool menuInputMini
@@ -69,6 +70,7 @@ Panel {
         const textKind = model.type === "text" ? root.inputModel.textSettings(model.inputId).kind : ""
         root.menuTextTimed = ["timer", "countdown"].indexOf(textKind) >= 0
         root.menuTextCredits = textKind === "credits"
+        root.menuSoundPicture = root.inputModel.soundPicture(model.inputId)
         inputMenu.popup()
     }
 
@@ -235,6 +237,7 @@ Panel {
                     programLayer: cell.model.programLayer ?? 0
                     page: cell.model.page
                     pageCount: cell.model.pageCount
+                    trackTitle: cell.model.trackTitle ?? ""
                     frozen: cell.model.frozen
                     hasPtz: cell.model.hasPtz
                     onSettingsRequested: root.openSettings(inputId, type)
@@ -485,8 +488,16 @@ Panel {
         anchors.centerIn: parent
         onTextAdded: inputId => textEditor.edit(inputId)
         onSlideshowRequested: slideshowDialog.openAdd()
+        onPlaylistRequested: playlistDialog.openAdd()
     }
 
+    PlaylistDialog {
+        id: playlistDialog
+        inputModel: root.inputModel
+        defaultFolder: root.defaultFolder
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+    }
     SlideshowDialog {
         id: slideshowDialog
         inputModel: root.inputModel
@@ -586,6 +597,22 @@ Panel {
                 onObjectRemoved: (index, object) => positionMenu.removeItem(object)
             }
         }
+        FlatMenu {
+            id: soundPictureMenu
+            title: qsTr("Sound Picture")
+            enabled: root.menuSoundPicture !== ""
+            Instantiator {
+                model: root.inputModel.soundPictures()
+                delegate: IconMenuItem {
+                    required property var modelData
+                    marked: root.menuSoundPicture === modelData.value
+                    text: modelData.text
+                    onTriggered: root.inputModel.setSoundPicture(root.menuInputId, modelData.value)
+                }
+                onObjectAdded: (index, object) => soundPictureMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => soundPictureMenu.removeItem(object)
+            }
+        }
         IconMenuItem {
             text: qsTr("Edit Text…")
             iconName: "pencil"
@@ -628,6 +655,38 @@ Panel {
             height: visible ? implicitHeight : 0
             enabled: root.menuInputEnabled
             onTriggered: root.inputModel.seek(root.menuInputId, 0)
+        }
+        // Playlist: also on its tile.
+        IconMenuItem {
+            text: qsTr("Playlist Settings…")
+            iconName: "settings"
+            visible: root.menuInputType === "playlist"
+            height: visible ? implicitHeight : 0
+            onTriggered: playlistDialog.openEdit(root.menuInputId)
+        }
+        IconMenuItem {
+            text: qsTr("Play / Pause Playlist")
+            iconName: "play"
+            visible: root.menuInputType === "playlist"
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.togglePlay(root.menuInputId)
+        }
+        IconMenuItem {
+            text: qsTr("Next File")
+            iconName: "chevron-right"
+            visible: root.menuInputType === "playlist"
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.pageForward(root.menuInputId)
+        }
+        IconMenuItem {
+            text: qsTr("Previous File")
+            iconName: "chevron-left"
+            visible: root.menuInputType === "playlist"
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.pageBack(root.menuInputId)
         }
         // Slideshow: also on its tile, for a slideshow shown as a layer or in a scene.
         IconMenuItem {
@@ -768,6 +827,8 @@ Panel {
             textEditor.edit(inputId)
         } else if (type === "slideshow") {
             slideshowDialog.openEdit(inputId)
+        } else if (type === "playlist") {
+            playlistDialog.openEdit(inputId)
         } else {
             root.inputModel.setPreviewInput(inputId)
             root.picture.adjusting = true

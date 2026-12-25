@@ -16,6 +16,8 @@ FlatDialog {
     signal textAdded(string inputId)
     // Image Slideshow was chosen: its own dialog adds it.
     signal slideshowRequested()
+    // Audio Playlist was chosen: its own dialog adds it.
+    signal playlistRequested()
 
     property string category: "camera"
     property string lastCategory: "camera" // opened again on it while the app runs
@@ -560,6 +562,14 @@ FlatDialog {
                                 onActivated: {
                                     root.close()
                                     root.slideshowRequested()
+                                }
+                            }
+                            Card {
+                                heading: qsTr("Audio Playlist")
+                                detail: qsTr("Sound files one after the other, for music under the show")
+                                onActivated: {
+                                    root.close()
+                                    root.playlistRequested()
                                 }
                             }
                             Card {

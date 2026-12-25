@@ -14,11 +14,14 @@
 #include "gstreamer/gst_runtime.h"
 #include "gstreamer/gst_utils.h"
 #include "gstreamer/sample_hub.h"
+#include "gstreamer/sound_picture.h"
 
+#include <QByteArray>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QRandomGenerator>
 
 #include <gst/app/gstappsink.h>
 #include <gst/app/gstappsrc.h>
@@ -73,6 +76,12 @@ struct GstInputSource::Bridge {
     };
     std::mutex followersMutex;
     std::vector<Follower> followers; // leader: guarded by followersMutex
+
+    // Playlist: address of the file that follows the playing one ("about-to-finish" gives
+    // it to playbin; empty at the end), and whether playbin took it (the next stream start
+    // is then the next file). Guarded by mutex.
+    QByteArray nextUri;
+    bool advanced = false;
 };
 
 namespace {
@@ -87,7 +96,68 @@ void deleteBridge(gpointer data)
     delete static_cast<BridgePtr*>(data);
 }
 
+void deleteBridgeClosure(gpointer data, GClosure*)
+{
+    delete static_cast<BridgePtr*>(data);
+}
+
+// Playlist: playbin has read the playing file to its end; given the next address now, it
+// plays that file right after this one, without a gap. Streaming thread.
+void onAboutToFinish(GstElement* playbin, gpointer data)
+{
+    const BridgePtr& bridge = *static_cast<BridgePtr*>(data);
+    std::lock_guard lock(bridge->mutex);
+    if (!bridge->owner || bridge->nextUri.isEmpty()) {
+        return; // the end of the list: playbin ends the stream
+    }
+    g_object_set(playbin, "uri", bridge->nextUri.constData(), nullptr);
+    bridge->advanced = true;
+}
+
+// Playlist: the next file's sound reaches the audio sink, which takes it at its time to be
+// heard (synced to the clock), so the track number changes with the sound. (The bus's
+// stream-start comes earlier: playbin reads short files ahead.) Streaming thread.
+GstPadProbeReturn onPlaylistSinkEvent(GstPad*, GstPadProbeInfo* info, gpointer data)
+{
+    GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+    if (!event || GST_EVENT_TYPE(event) != GST_EVENT_STREAM_START) {
+        return GST_PAD_PROBE_OK;
+    }
+    const BridgePtr bridge = *static_cast<BridgePtr*>(data);
+    std::lock_guard lock(bridge->mutex);
+    if (bridge->owner && std::exchange(bridge->advanced, false)) {
+        QMetaObject::invokeMethod(
+            bridge->owner,
+            [bridge]() {
+                GstInputSource* owner = nullptr;
+                {
+                    std::lock_guard innerLock(bridge->mutex);
+                    owner = bridge->owner;
+                }
+                if (owner) {
+                    owner->onTrackStarted();
+                }
+            },
+            Qt::QueuedConnection);
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+QByteArray fileUri(const QString& path)
+{
+    GError* error = nullptr;
+    gchar* uri = gst_filename_to_uri(path.toUtf8().constData(), &error);
+    if (!uri) {
+        g_clear_error(&error);
+        return {};
+    }
+    QByteArray result(uri);
+    g_free(uri);
+    return result;
+}
+
 constexpr auto kPictureDelayName = "picture-delay";
+constexpr auto kSoundPictureName = "fusion-sound-picture";
 
 // The delay of a picture-delay queue; changed while running, the picture holds still for
 // the added time (or catches up), without opening the source again.
@@ -1219,6 +1289,19 @@ void GstInputSource::start()
         return;
     }
 
+    if (m_definition.type == InputType::Playlist) {
+        const application::PlaylistCursor fresh(application::playlistTracks(m_definition),
+                                                application::playlistShuffles(m_definition),
+                                                application::loops(m_definition), QRandomGenerator::global()->generate());
+        const auto first = playable(fresh, [](application::PlaylistCursor& c) { return c.step(1); });
+        if (!first) {
+            setStatus(inputs::InputStatus::Error, tr("None of the sound files of the playlist was found."));
+            return;
+        }
+        m_playlist = *first;
+        m_playlistNext.reset();
+    }
+
     auto built = buildPipeline();
     if (!built) {
         const core::Error& error = built.error();
@@ -1277,6 +1360,16 @@ void GstInputSource::start()
         gst_app_sink_set_callbacks(GST_APP_SINK(audioSink), &callbacks, new BridgePtr(m_bridge),
                                    &deleteBridge);
     }
+    if (m_definition.type == InputType::Playlist) {
+        g_signal_connect_data(m_pipeline, "about-to-finish", G_CALLBACK(&onAboutToFinish), new BridgePtr(m_bridge),
+                              &deleteBridgeClosure, static_cast<GConnectFlags>(0));
+        if (GstElement* audioSink = built.value().audioSink) {
+            GstPad* pad = gst_element_get_static_pad(audioSink, "sink");
+            gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, &onPlaylistSinkEvent, new BridgePtr(m_bridge),
+                              &deleteBridge);
+            gst_object_unref(pad);
+        }
+    }
     GstBus* bus = gst_element_get_bus(m_pipeline);
     gst_bus_set_sync_handler(bus, &onBusMessage, new BridgePtr(m_bridge), &deleteBridge);
     gst_object_unref(bus);
@@ -1290,6 +1383,10 @@ void GstInputSource::start()
 
     setPlayback({});
     m_seekBeforePlay = false;
+    if (m_definition.type == InputType::Playlist) {
+        showTrack(true);
+        preparePlaylistNext();
+    }
     setStatus(inputs::InputStatus::Starting); // observers may play() from here
     // A clip waits on its first frame until it is played (PlaybackDirector or the operator).
     const GstState target = playsFile() ? GST_STATE_PAUSED : GST_STATE_PLAYING;
@@ -1473,6 +1570,27 @@ void GstInputSource::interact(QEvent& event)
 
 void GstInputSource::pageCommand(PageCommand command)
 {
+    if (m_definition.type == InputType::Playlist) {
+        if (!m_pipeline) {
+            return;
+        }
+        const int delta = command == PageCommand::Back ? -1 : 1;
+        std::optional<application::PlaylistCursor> target;
+        if (command == PageCommand::Home) {
+            application::PlaylistCursor first = m_playlist;
+            first.goTo(0);
+            target = playable(first, [](application::PlaylistCursor& c) { return c.step(1); });
+        } else {
+            application::PlaylistCursor moved = m_playlist;
+            if (moved.step(delta)) {
+                target = playable(moved, [delta](application::PlaylistCursor& c) { return c.step(delta); });
+            }
+        }
+        if (target && !(*target == m_playlist)) {
+            selectTrack(*target, playback().playing);
+        }
+        return;
+    }
     if (m_pageRenderer) {
         m_pageRenderer->pageCommand(command);
     }
@@ -1587,6 +1705,15 @@ void GstInputSource::play()
     if (!playsFile() || !m_pipeline || playback().playing) {
         return;
     }
+    if (m_definition.type == InputType::Playlist && playback().ended) {
+        // From the first file again, like a clip from its beginning.
+        application::PlaylistCursor first = m_playlist;
+        first.goTo(0);
+        if (const auto target = playable(first, [](application::PlaylistCursor& c) { return c.step(1); })) {
+            selectTrack(*target, true);
+        }
+        return;
+    }
     inputs::PlaybackState next = playback();
     if (next.ended) {
         m_seekBeforePlay = true;
@@ -1657,6 +1784,27 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     if (definition.type != m_definition.type) {
         return false;
     }
+    // A playlist takes changed files and options while it plays: the file playing goes on
+    // when it is still in the list, else the first file is played.
+    if (definition.type == InputType::Playlist && m_pipeline) {
+        const QStringList tracks = application::playlistTracks(definition);
+        if (tracks.isEmpty()) {
+            return false;
+        }
+        m_definition = definition;
+        applySoundPicture();
+        application::PlaylistCursor changed = m_playlist;
+        if (changed.update(tracks, application::playlistShuffles(definition), application::loops(definition))) {
+            m_playlist = changed;
+            showTrack(false);
+            preparePlaylistNext();
+        } else if (const auto first = playable(changed, [](application::PlaylistCursor& c) { return c.step(1); })) {
+            selectTrack(*first, playback().playing);
+        } else {
+            return false;
+        }
+        return true;
+    }
     // A slideshow takes changed pictures and options in its running renderer: the picture
     // shown stays, Program does not flicker.
     if (definition.type == InputType::Slideshow && m_pageRenderer) {
@@ -1682,7 +1830,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     const auto withoutOptions = [delayLive](QJsonObject settings) {
         for (const char* key : {keys::kLoop, keys::kAutoPlay, keys::kAutoPause, keys::kIsoRecord,
                                 keys::kBufferSeconds, keys::kReplaySeconds, keys::kLayerPosition, keys::kPicture,
-                                keys::kPage, keys::kMini}) {
+                                keys::kPage, keys::kMini, keys::kSoundPicture}) {
             settings.remove(QLatin1String(key));
         }
         if (delayLive) {
@@ -1699,6 +1847,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
                             << application::soundLateMs(definition) << "ms for its late sound";
         }
         m_definition = definition;
+        applySoundPicture();
         if (pageChanged && m_pageRenderer) {
             m_pageRenderer->updateInput(definition);
         }
@@ -1713,6 +1862,113 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         return true;
     }
     return false;
+}
+
+void GstInputSource::onTrackStarted()
+{
+    if (m_definition.type != InputType::Playlist || !m_playlistNext) {
+        return;
+    }
+    m_playlist = *m_playlistNext;
+    qCInfo(lcMedia) << "Playlist" << m_definition.name << "plays file" << m_playlist.position() + 1 << "of"
+                    << m_playlist.count();
+    showTrack(true);
+    preparePlaylistNext();
+    updatePosition();
+}
+
+template <typename Move>
+std::optional<application::PlaylistCursor> GstInputSource::playable(application::PlaylistCursor cursor,
+                                                                    Move move) const
+{
+    for (int tried = 0; tried < cursor.count(); ++tried) {
+        if (QFileInfo(cursor.current()).isFile()) {
+            return cursor;
+        }
+        qCWarning(lcMedia) << "Playlist" << m_definition.name << ": file" << cursor.position() + 1
+                           << "was not found; skipped";
+        if (!move(cursor)) {
+            break;
+        }
+    }
+    return std::nullopt;
+}
+
+void GstInputSource::preparePlaylistNext()
+{
+    application::PlaylistCursor next = m_playlist;
+    m_playlistNext.reset();
+    if (next.advance()) {
+        m_playlistNext = playable(next, [](application::PlaylistCursor& c) { return c.advance(); });
+    }
+    if (m_bridge) {
+        std::lock_guard lock(m_bridge->mutex);
+        m_bridge->nextUri = m_playlistNext ? fileUri(m_playlistNext->current()) : QByteArray();
+    }
+}
+
+void GstInputSource::selectTrack(const application::PlaylistCursor& cursor, bool play)
+{
+    if (!m_pipeline || !m_bridge) {
+        return;
+    }
+    m_playlist = cursor;
+    m_seekBeforePlay = false;
+    {
+        // Nothing follows the old file any more: a change it asks for now is not taken.
+        std::lock_guard lock(m_bridge->mutex);
+        m_bridge->nextUri.clear();
+        m_bridge->advanced = false;
+    }
+    application::PlaylistCursor following = m_playlist;
+    m_playlistNext.reset();
+    if (following.advance()) {
+        m_playlistNext = playable(following, [](application::PlaylistCursor& c) { return c.advance(); });
+    }
+    const QByteArray uri = fileUri(m_playlist.current());
+    const QByteArray nextUri = m_playlistNext ? fileUri(m_playlistNext->current()) : QByteArray();
+    auto* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    const GstState target = play ? GST_STATE_PLAYING : GST_STATE_PAUSED;
+    m_executor.post([pipeline, uri, nextUri, target, bridge = m_bridge]() {
+        gst_element_set_state(pipeline, GST_STATE_READY);
+        g_object_set(pipeline, "uri", uri.constData(), nullptr);
+        {
+            std::lock_guard lock(bridge->mutex);
+            bridge->nextUri = nextUri;
+            bridge->advanced = false;
+        }
+        if (gst_element_set_state(pipeline, target) == GST_STATE_CHANGE_FAILURE) {
+            gst_element_post_message(
+                pipeline, gst_message_new_application(GST_OBJECT(pipeline),
+                                                      gst_structure_new_empty(kStateChangeFailed)));
+        }
+        gst_object_unref(pipeline);
+    });
+    qCInfo(lcMedia) << "Playlist" << m_definition.name << "goes to file" << m_playlist.position() + 1 << "of"
+                    << m_playlist.count();
+    inputs::PlaybackState next = playback();
+    next.playing = play;
+    setPlayback(next);
+    showTrack(true);
+    if (play) {
+        m_positionTimer.start();
+    } else {
+        m_positionTimer.stop();
+    }
+}
+
+void GstInputSource::showTrack(bool newFile)
+{
+    inputs::PlaybackState next = playback();
+    next.page = m_playlist.count() > 0 ? m_playlist.position() + 1 : 0;
+    next.pageCount = m_playlist.count();
+    next.title = application::trackTitle(m_playlist.current());
+    if (newFile) {
+        next.positionMs = 0;
+        next.durationMs = 0;
+        next.ended = false;
+    }
+    setPlayback(next);
 }
 
 void GstInputSource::updatePosition()
@@ -2250,6 +2506,8 @@ Result<GstInputSource::Pipeline> GstInputSource::buildPipeline()
         return buildVideoFile(m_definition.settings.value(QLatin1String(keys::kFilePath)).toString());
     case InputType::Replay:
         return buildVideoFile(m_replay ? m_replay->path : QString());
+    case InputType::Playlist:
+        return buildVideoFile(m_playlist.current());
     case InputType::Image:
         return buildImage();
     case InputType::AudioDevice:
@@ -2471,6 +2729,61 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
     return tail.sink;
 }
 
+// fusionsoundpicture ! capsfilter (the frame size and rate) ! videorate in a bin, for
+// playbin's vis-plugin; null when the element cannot be made. The visualizer base class makes
+// a frame for every buffer of sound (an MP3's 24 ms: 41.7 a second): videorate keeps the rate.
+GstElement* GstInputSource::makeSoundPictureBin() const
+{
+    GstElement* picture = makeSoundPicture(application::soundPicture(m_definition));
+    GstElement* filter = picture ? gst_element_factory_make("capsfilter", nullptr) : nullptr;
+    GstElement* rateKeeper = filter ? gst_element_factory_make("videorate", nullptr) : nullptr;
+    if (!rateKeeper) {
+        for (GstElement* element : {picture, filter}) {
+            if (element) {
+                gst_object_unref(gst_object_ref_sink(element));
+            }
+        }
+        return nullptr;
+    }
+    g_object_set(rateKeeper, "drop-only", TRUE, nullptr);
+    gst_element_set_name(picture, kSoundPictureName);
+    const int height = std::clamp(m_format.height, 2, 720) / 2 * 2;
+    const int width = std::max(2, m_format.width * height / std::max(m_format.height, 1) / 2 * 2);
+    application::FrameRate rate = m_format.frameRate;
+    if (rate.numerator <= 0 || rate.denominator <= 0 || rate.numerator > 30 * rate.denominator) {
+        rate = {30, 1};
+    }
+    GstCaps* caps = rawCaps(width, height, rate);
+    g_object_set(filter, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    GstElement* bin = gst_bin_new("fusion-sound-picture-bin");
+    gst_bin_add_many(GST_BIN(bin), picture, filter, rateKeeper, nullptr);
+    if (!gst_element_link_many(picture, filter, rateKeeper, nullptr)) {
+        gst_object_unref(gst_object_ref_sink(bin));
+        return nullptr;
+    }
+    GstPad* sink = gst_element_get_static_pad(picture, "sink");
+    gst_element_add_pad(bin, gst_ghost_pad_new("sink", sink));
+    gst_object_unref(sink);
+    GstPad* src = gst_element_get_static_pad(rateKeeper, "src");
+    gst_element_add_pad(bin, gst_ghost_pad_new("src", src));
+    gst_object_unref(src);
+    return bin;
+}
+
+void GstInputSource::applySoundPicture()
+{
+    if (!m_pipeline || !application::showsSoundPicture(m_definition)) {
+        return;
+    }
+    GstElement* picture = gst_bin_get_by_name(GST_BIN(m_pipeline), kSoundPictureName);
+    if (!picture) {
+        return;
+    }
+    setSoundPictureStyle(picture, application::soundPicture(m_definition));
+    gst_object_unref(picture);
+}
+
 Result<GstInputSource::Pipeline> GstInputSource::buildVideoFile(const QString& path)
 {
     if (!QFileInfo(path).isFile()) {
@@ -2498,11 +2811,17 @@ Result<GstInputSource::Pipeline> GstInputSource::buildVideoFile(const QString& p
     // A file without video (music for a backsound: MP3, WAV, AAC…) gets a picture from
     // its sound: playbin feeds a visualisation to the video sink only when the file has no
     // video stream, so the clip shows on Preview, tiles and compositors like any clip.
-    GstElement* visualizer = gst_element_factory_make("wavescope", nullptr);
-    if (visualizer) {
-        gst_util_set_object_arg(G_OBJECT(visualizer), "style", "color-lines");
-    } else {
-        visualizer = gst_element_factory_make("goom", nullptr);
+    // The picture is the input's SoundPicture (spectrum bars by default), drawn in the
+    // program's shape (at most 720 lines, 30 frames a second); wavescope or goom only when
+    // it cannot be made.
+    GstElement* visualizer = makeSoundPictureBin();
+    if (!visualizer) {
+        visualizer = gst_element_factory_make("wavescope", nullptr);
+        if (visualizer) {
+            gst_util_set_object_arg(G_OBJECT(visualizer), "style", "color-lines");
+        } else {
+            visualizer = gst_element_factory_make("goom", nullptr);
+        }
     }
     if (visualizer) {
         g_object_set(playbin, "vis-plugin", visualizer, nullptr);

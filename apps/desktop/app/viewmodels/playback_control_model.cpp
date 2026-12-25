@@ -159,26 +159,37 @@ bool PlaybackControlModel::slideshow() const
     return input && input->type == application::InputType::Slideshow;
 }
 
+bool PlaybackControlModel::playlist() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input && input->type == application::InputType::Playlist;
+}
+
+QString PlaybackControlModel::title() const
+{
+    return playlist() && source() ? source()->playback().title : QString();
+}
+
 int PlaybackControlModel::page() const
 {
-    return slideshow() && source() ? source()->playback().page : 0;
+    return (slideshow() || playlist()) && source() ? source()->playback().page : 0;
 }
 
 int PlaybackControlModel::pageCount() const
 {
-    return slideshow() && source() ? source()->playback().pageCount : 0;
+    return (slideshow() || playlist()) && source() ? source()->playback().pageCount : 0;
 }
 
 void PlaybackControlModel::previousPicture()
 {
-    if (inputs::InputSource* s = source(); s && slideshow()) {
+    if (inputs::InputSource* s = source(); s && (slideshow() || playlist())) {
         s->pageCommand(inputs::InputSource::PageCommand::Back);
     }
 }
 
 void PlaybackControlModel::nextPicture()
 {
-    if (inputs::InputSource* s = source(); s && slideshow()) {
+    if (inputs::InputSource* s = source(); s && (slideshow() || playlist())) {
         s->pageCommand(inputs::InputSource::PageCommand::Forward);
     }
 }

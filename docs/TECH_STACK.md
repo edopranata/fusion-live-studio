@@ -16,7 +16,7 @@
 | Unit tests | GoogleTest (+ `QSignalSpy` from Qt Test) | 1.18.0 (fallback: fetches 1.17.0) | M1 |
 | Web pages (browser input) | Qt WebEngine Quick (Chromium) | 6.140.0 (Homebrew); optional | M7g |
 | PDF pages (document input) | Qt PDF (PDFium) | 6.140.0 (Homebrew); optional | M7l |
-| Multimedia pipeline | GStreamer (core, app, video, audio; via pkg-config) | 1.28.9 (minimum 1.20) | M2 (audio library: M5) |
+| Multimedia pipeline | GStreamer (core, app, video, audio, pbutils; via pkg-config) | 1.28.9 (minimum 1.20) | M2 (audio library: M5) |
 | Media processing | FFmpeg | 9.0.2; used only through GStreamer's gst-libav (`avenc_aac`), not linked directly; the `ffmpeg` command-line tool also makes media for and checks the endurance test (`scripts/endurance`, not shipped) | M6 |
 | Encoding / streaming | GStreamer elements: `vtenc_h264_hw` (macOS), `x264enc` (fallback), `avenc_aac`, `h264parse`, `aacparse`, `flvmux`, `mpegtsmux`, `matroskamux`, `mp4mux`, `rtmp2sink`, `srtsink`, `filesink` | 1.28.9 | M6 |
 | Credential store | QtKeychain (macOS Keychain, Windows Credential Manager, Linux Secret Service / KWallet) | 0.18.0 (Homebrew); CI builds 0.15.0 from source | M6 |
