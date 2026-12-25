@@ -12,7 +12,10 @@
 #include "gstreamer/device_in_use.h"
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_ndi.h"
+#include "gstreamer/webrtc_guest.h"
 #include "gstreamer/window_capture.h"
+#include "guest/guest_link.h"
+#include "guest/guest_server.h"
 #include "inputs/input_manager.h"
 #include "inputs/input_source.h"
 #include "inputs/page_keys.h"
@@ -22,7 +25,9 @@
 #include <QCollator>
 #include <QDesktopServices>
 #include <QDir>
+#include <QClipboard>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -74,6 +79,8 @@ QString typeLabel(InputType type)
         return QObject::tr("Playlist");
     case InputType::Visualizer:
         return QObject::tr("Audio Visualizer");
+    case InputType::RemoteGuest:
+        return QObject::tr("Remote Guest");
     }
     return {};
 }
@@ -798,6 +805,53 @@ bool InputListModel::saveVisualizer(const QString& inputId, const QVariantMap& v
                         settings);
     }
     return changeInput(inputId, InputType::Visualizer, name, settings);
+}
+
+QVariantMap InputListModel::remoteGuestSettings(const QString& inputId) const
+{
+    const InputDefinition* found = m_projectManager.findInput(parseId(inputId));
+    const bool known = found && found->type == InputType::RemoteGuest;
+    const QString token = known ? found->settings.value(QLatin1String(keys::kGuestToken)).toString() : QString();
+    const inputs::InputSource* s = known ? source(inputId) : nullptr;
+    const auto available = media::webrtcAvailability();
+    return {
+        {QStringLiteral("name"), known ? found->name : uniqueName(tr("Guest"))},
+        {QStringLiteral("links"), m_guestServer && !token.isEmpty() ? m_guestServer->links(token) : QStringList()},
+        {QStringLiteral("port"), m_guestServer ? m_guestServer->port() : guest::GuestServer::kDefaultPort},
+        {QStringLiteral("connected"), s && s->status() == inputs::InputStatus::Running},
+        {QStringLiteral("waiting"), s && s->status() == inputs::InputStatus::Disconnected},
+        {QStringLiteral("status"), s ? s->statusMessage() : QString()},
+        {QStringLiteral("guestName"), s ? s->guestName() : QString()},
+        {QStringLiteral("problem"), available ? QString() : available.error().userMessage()},
+    };
+}
+
+QString InputListModel::saveRemoteGuest(const QString& inputId, const QVariantMap& values)
+{
+    const QString name = values.value(QStringLiteral("name")).toString().trimmed();
+    if (!inputId.isEmpty()) {
+        return changeInput(inputId, InputType::RemoteGuest, name, {}) ? inputId : QString();
+    }
+    const InputDefinition input = application::makeInputDefinition(
+        InputType::RemoteGuest, uniqueName(name.isEmpty() ? tr("Guest") : name),
+        QJsonObject{{QLatin1String(keys::kGuestToken), guest::makeGuestToken()}});
+    const auto added = m_projectManager.addInput(input);
+    report(static_cast<bool>(added), added ? QString() : added.error().userMessage());
+    return added ? idText(added.value().id) : QString();
+}
+
+void InputListModel::disconnectGuest(const QString& inputId)
+{
+    if (inputs::InputSource* s = source(inputId)) {
+        s->disconnectGuest();
+    }
+}
+
+void InputListModel::copyText(const QString& text) const
+{
+    if (QClipboard* clipboard = QGuiApplication::clipboard()) {
+        clipboard->setText(text);
+    }
 }
 
 QString InputListModel::fileFromUrl(const QUrl& url) const

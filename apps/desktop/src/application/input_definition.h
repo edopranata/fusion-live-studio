@@ -32,6 +32,7 @@ enum class InputType {
     Slideshow,   // pictures one after the other with transitions (video; see slideshow.h)
     Playlist,    // sound files one after the other (audio, picture from the sound; see playlist.h)
     Visualizer,  // picture of the sound of a mixer bus (video only; transparent if wanted)
+    RemoteGuest, // a guest's camera and microphone from a browser (WebRTC; video and audio)
 };
 
 [[nodiscard]] QString inputTypeName(InputType type);
@@ -59,6 +60,7 @@ inline constexpr auto kPageWidth = "page_width";   // Browser: page width in pix
 inline constexpr auto kPageHeight = "page_height"; // Browser: page height in pixels, 0 = project height
 inline constexpr auto kPageFps = "page_fps";       // Browser, Text: frames per second, default 30
 inline constexpr auto kTransparent = "transparent"; // Browser, Visualizer: bool, clear the background (overlays), default false
+inline constexpr auto kGuestToken = "guest_token";  // RemoteGuest: secret part of the guest link (guest::makeGuestToken)
 inline constexpr auto kAudioBus = "audio_bus";      // Visualizer: name of the AudioBus it shows, default master
 inline constexpr auto kCustomCss = "custom_css";   // Browser: CSS added to the page
 inline constexpr auto kPageAudio = "page_audio";   // Browser: bool, the page's sound as a mixer channel, default false

@@ -20,13 +20,15 @@ FlatDialog {
     signal playlistRequested()
     // Audio Visualizer was chosen: its own dialog adds it.
     signal visualizerRequested()
+    // Remote Guest was chosen: its own dialog adds it and shows the link.
+    signal remoteGuestRequested()
 
     property string category: "camera"
     property string lastCategory: "camera" // opened again on it while the app runs
     property string editId // empty: adding
     property string editType // type of the input changed: browser, window or ip_camera
     property string webPage: "page"   // page | window
-    property string networkPage: "ndi" // ndi | ip
+    property string networkPage: "ndi" // ndi | ip | guest
     property bool windowsLoaded: false // listing windows only once that page is shown
 
     property string cameraId
@@ -54,7 +56,7 @@ FlatDialog {
         case "camera": return cameraId.length > 0 && busy.indexOf(cameraId) < 0
         case "audio": return audioId.length > 0
         case "web": return true
-        case "network": return networkPage === "ip" || ndiName.length > 0
+        case "network": return networkPage === "ip" || (networkPage === "ndi" && ndiName.length > 0)
         default: return false
         }
     }
@@ -697,6 +699,14 @@ FlatDialog {
                                     root.show("network")
                                 }
                             }
+                            PageTab {
+                                text: qsTr("Remote Guest")
+                                current: root.networkPage === "guest"
+                                onClicked: {
+                                    root.networkPage = "guest"
+                                    root.show("network")
+                                }
+                            }
                             Item { Layout.fillWidth: true }
                             FlatButton {
                                 visible: root.networkPage === "ndi"
@@ -708,7 +718,7 @@ FlatDialog {
                         StackLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            currentIndex: root.networkPage === "ip" ? 1 : 0
+                            currentIndex: root.networkPage === "ip" ? 1 : root.networkPage === "guest" ? 2 : 0
                             ColumnLayout {
                                 spacing: 10
                                 DeviceList {
@@ -740,6 +750,20 @@ FlatDialog {
                                     inputModel: root.inputModel
                                     onSubmitRequested: root.tryAccept()
                                 }
+                                Item { Layout.fillHeight: true }
+                            }
+                            ColumnLayout {
+                                spacing: 10
+                                Card {
+                                    Layout.fillWidth: true
+                                    heading: qsTr("Remote Guest")
+                                    detail: qsTr("A guest joins from a browser (phone or computer) with camera and microphone, by a link")
+                                    onActivated: {
+                                        root.close()
+                                        root.remoteGuestRequested()
+                                    }
+                                }
+                                Hint { text: qsTr("The guest and this computer are on the same network (Wi-Fi or Ethernet). Guests over the internet come in a later version.") }
                                 Item { Layout.fillHeight: true }
                             }
                         }

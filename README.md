@@ -49,7 +49,7 @@ See [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ```bash
 # macOS
-brew install cmake ninja pkg-config qt gstreamer googletest qtkeychain
+brew install cmake ninja pkg-config qt gstreamer libnice-gstreamer googletest qtkeychain
 cd apps/desktop
 cmake --preset debug
 cmake --build --preset debug

@@ -41,6 +41,8 @@ Not in this repository; installed on the build machine and linked dynamically.
 | [GLib, GObject](https://gitlab.gnome.org/GNOME/glib), gettext (libintl) | 2.90.2 | LGPL-2.1-or-later | needed by GStreamer | yes |
 | GIO (part of GLib), [glib-networking](https://gitlab.gnome.org/GNOME/glib-networking) with [GnuTLS](https://gnutls.org) | with GLib; GnuTLS 3.8 | LGPL-2.1-or-later | TLS of RTMPS streams; the macOS package sets the CA certificates through GIO | macOS package |
 | [Mozilla CA certificates](https://curl.se/docs/caextract.html) (`cert.pem`) | from Homebrew `ca-certificates` | MPL-2.0 | trusted certificates for RTMPS, inside the macOS package | macOS package |
+| GStreamer WebRTC and SDP libraries (gst-plugins-bad, gst-plugins-base) | 1.28.9 | LGPL-2.1-or-later | remote guests | no |
+| [OpenSSL](https://www.openssl.org) (libcrypto) | 3 or later (4.1.1 on the Mac) | Apache-2.0 | the guest server's certificate | no |
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | 0.18.0 (0.15.0 when built from source) | BSD-3-Clause | stream keys and camera passwords | no |
 
 ## GStreamer plugins
@@ -55,6 +57,8 @@ Loaded at run time. "Optional" ones are used only where they are installed.
 | gst-plugins-bad, optional encoders | mfh264enc, amfh264enc, nvh264enc, qsvh264enc, vah264enc, voaacenc (Apache-2.0 library), fdkaacenc (Fraunhofer FDK license) | LGPL plugins |
 | gst-plugins-ugly, optional | **x264enc** with [x264](https://www.videolan.org/developers/x264.html) | **GPL-2.0-or-later** |
 | gst-libav | avenc_aac with [FFmpeg](https://ffmpeg.org) | LGPL plugin; FFmpeg LGPL-2.1-or-later, **Homebrew's build GPL-3.0-or-later** |
+| gst-plugins-bad, gst-plugins-good, remote guests | webrtcbin, dtlssrtpdec/-enc, srtpdec/-enc, rtpvp8depay, vp8dec (libvpx, BSD-3-Clause), opusdec (libopus, BSD-3-Clause), rtpmanager | LGPL plugins |
+| [libnice](https://libnice.freedesktop.org) GStreamer plugin (`libnice-gstreamer` on macOS) | nicesrc, nicesink (ICE of webrtcbin) | LGPL-2.1 or MPL-1.1 |
 | [gst-plugin-ndi](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs), optional | ndisrc, ndisrcdemux, ndisink, ndisinkcombiner, ndideviceprovider | MPL-2.0 |
 
 ## Software and services of the user (never shipped, not linked by the application)

@@ -29,6 +29,7 @@ by the user on 2026-12-12 ("sudah berhasil").
 the remaining M7 parts. They will be developed on Windows first, later (see "Deferred M7
 parts" below). No code for them yet. **MIDI controller** started on 2026-12-25 on the Mac,
 in parts, after the user asked to go on with the rest of M7 ("M7m: MIDI controller" below).
+**Remote guest** started on 2026-12-25 on the Mac, in parts ("M7n: Remote guest" below).
 
 ## M0: Development environment: Done
 
@@ -1394,6 +1395,34 @@ port and the mappings belong to the machine (application settings), not to a pro
 | Windows: winmm ports | Implemented | Builds on CI; needs a check with loopMIDI or a controller |
 | Commands work the switcher and the mixer | Implemented | Needs a check in the native app (IAC Driver) |
 
+## M7n: Remote guest, part 1: local network (2026-12-25): Implemented (needs a check with a phone or a second computer)
+
+Asked by the user (2026-12-25, "lanjut kerjakan remote guest bertahap"). Parts agreed: 1.
+local network (this part); 2. the guest page chooses camera and microphone, and the guest
+sees and hears Program (mix-minus); 3. guests over the internet (needs a TURN/relay
+server: hosting and cost to decide first). Decisions: GStreamer's `webrtcbin` (ICE by
+libnice: `libnice-gstreamer` on macOS, installed with the user's consent); the app's own
+small HTTPS server (Qt `QSslServer`) serves the guest page and takes its offer by POST,
+without WebSocket (non-trickle: both sides send all their candidates at once); browsers
+open the camera only on secure pages, so the server has a self-signed certificate made
+with OpenSSL (kept in the app's data folder, readable only by the user, made again before
+it expires); the guest confirms it once. One guest per input; the link's secret part is the
+input's `guest_token` (16 random bytes); the server listens only while a remote guest input
+runs. The guest's name is not logged.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Guest page served at the input's link only; unknown links, bad requests refused | Done | `RemoteGuestTest.WaitingInputServesItsPageOnlyAtItsLink`, `HttpRequestTest.*` |
+| Certificate made once and kept (readable only by the user); used again when it cannot be made | Done | `RemoteGuestTest.CertificateIsKeptForTheNextStart` |
+| A guest's picture and sound reach the input (video and audio hubs), Running with the guest's name | Done | `RemoteGuestTest.GuestCallBringsPictureAndSoundUntilTheHostDisconnects` (GStreamer guest, VP8 and Opus) |
+| A real browser joins from the guest page (camera and microphone, its own offer) and leaves | Done | `RemoteGuestTest.BrowserGuestJoinsAndLeavesFromTheGuestPage` (Chromium of Qt WebEngine with its test devices) |
+| Disconnect by the host; the guest's page learns it; the input waits again | Done | `RemoteGuestTest.GuestCallBringsPictureAndSoundUntilTheHostDisconnects` |
+| A guest who leaves can join again; joining again during the call takes its place | Done | `RemoteGuestTest.GuestWhoLeavesCanJoinAgain` |
+| A lost connection ends the call after 10 s unless it comes back | Implemented | Needs a check with a phone (Wi-Fi off and on) |
+| Add Input › Network › Remote Guest, the dialog with the links and Copy, tile menu (Guest Link…, Disconnect Guest) | Implemented | Needs a check in the native app |
+| Phone (Safari, Chrome) and second computer on the same network | Not checked | User check |
+| Windows and Linux | Implemented | Builds on CI (OpenSSL and GStreamer WebRTC optional: without them the input says why) |
+
 ## Deferred M7 parts (2026-12-12)
 
 Decided with the user after M7f ("Tunda dan catat dulu ketiganya, nanti akan
@@ -1403,7 +1432,7 @@ signing identity and only the Command Line Tools (no Xcode).
 | Part | Specification | Notes for the Windows work |
 |---|---|---|
 | Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
-| Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | GStreamer `webrtcbin`; guest joins from a browser link; LAN first, internet needs a TURN/relay server (decide hosting and cost first) |
+| Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | Part 1 (local network) built on 2026-12-25 on the Mac (see "M7n: Remote guest"); internet needs a TURN/relay server (decide hosting and cost first) |
 | MIDI controller | Integration list, `midi_mappings` table | Built on 2026-12-25 (see "M7m: MIDI controller"): system APIs instead of a library (CoreMIDI, winmm), mappings in the application settings |
 
 ## Open items carried forward

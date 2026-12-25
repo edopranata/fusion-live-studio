@@ -488,7 +488,9 @@ Requirements:
 
 WebRTC integration is an advanced milestone.
 
-Status: deferred (2026-12-12); to be developed on Windows first.
+Status: in parts since 2026-12-25. Part 1 (local network: guest page by a link, picture and
+sound as an input, disconnect) is implemented; the guest seeing and hearing the show, and
+guests over the internet (TURN/relay server), follow.
 
 ## 4.13 Automation
 
@@ -740,7 +742,7 @@ Status on 2026-12-14 (details in `docs/PROGRESS_PLAN.md`):
 | M4 Scene and compositing | Done |
 | M5 Audio engine | Done (more microphones need hardware validation) |
 | M6 Streaming and recording | Done |
-| M7 Advanced broadcasting | NDI, PTZ (ONVIF), instant replay, slow motion, ISO recording, advanced audio routing: implemented, partly needing hardware validation. Added on the way: multiple stream destinations, fullscreen output and multiview, browser, text, window capture and document inputs. Virtual camera, remote guest and MIDI controller: deferred, to be developed on Windows first |
+| M7 Advanced broadcasting | NDI, PTZ (ONVIF), instant replay, slow motion, ISO recording, advanced audio routing: implemented, partly needing hardware validation. Added on the way: multiple stream destinations, fullscreen output and multiview, browser, text, window capture and document inputs. Virtual camera: deferred, to be developed on Windows first. MIDI controller (2026-12-25) and remote guest part 1, local network (2026-12-25): implemented on the Mac |
 | M8 AI production | Not started |
 | M9 Optimization and release | In progress: endurance tests, macOS package, Windows installer, Windows and Linux CI, public releases 0.1.0 and 0.2.0 |
 

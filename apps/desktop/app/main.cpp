@@ -23,6 +23,8 @@
 #include "core/resource_monitor.h"
 #include "core/shutdown_watchdog.h"
 #include "core/secret_store.h"
+#include "guest/guest_server.h"
+#include "guest/self_signed_certificate.h"
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_input_source_factory.h"
@@ -205,6 +207,12 @@ int main(int argc, char* argv[])
 #endif
     media::GstInputSourceFactory sourceFactory(&cameraMonitor, &audioInputMonitor);
     sourceFactory.setSecretStore(&secretStore); // IP camera passwords
+    // Remote guests: the guest server listens only while a remote guest input runs.
+    guest::GuestServer guestServer(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                                       .filePath(QStringLiteral("guest/certificate.pem")),
+                                   &guest::makeSelfSignedPem);
+    guestServer.setPort(settings.data().guestPort);
+    sourceFactory.setGuestServer(&guestServer);
 #if defined(FUSION_HAS_WEBENGINE)
     browser::WebPageRendererFactory webPages; // outlives the inputs that use it
     sourceFactory.setPageRendererFactory(webPages.function());
@@ -279,6 +287,7 @@ int main(int argc, char* argv[])
     inputListModel.setWindowCaptureSystem(&windowCapture);
 #endif
     inputListModel.setSecretStore(&secretStore);
+    inputListModel.setGuestServer(&guestServer);
     ui::SwitcherViewModel switcherViewModel(projectManager, inputManager, sceneManager,
                                             liveSwitcher, programOutput);
     ui::SceneListModel sceneListModel(projectManager, liveSwitcher);

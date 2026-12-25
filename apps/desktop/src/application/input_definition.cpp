@@ -54,6 +54,8 @@ QString inputTypeName(InputType type)
         return QStringLiteral("playlist");
     case InputType::Visualizer:
         return QStringLiteral("visualizer");
+    case InputType::RemoteGuest:
+        return QStringLiteral("remote_guest");
     }
     return QStringLiteral("test_pattern");
 }
@@ -64,7 +66,8 @@ std::optional<InputType> inputTypeFromName(const QString& name)
          {InputType::TestPattern, InputType::Camera, InputType::VideoFile, InputType::Image,
           InputType::AudioDevice, InputType::Replay, InputType::Ndi, InputType::IpCamera,
           InputType::Browser, InputType::Text, InputType::Window,
-          InputType::Document, InputType::Slideshow, InputType::Playlist, InputType::Visualizer}) {
+          InputType::Document, InputType::Slideshow, InputType::Playlist, InputType::Visualizer,
+          InputType::RemoteGuest}) {
         if (inputTypeName(type) == name) {
             return type;
         }
@@ -144,6 +147,8 @@ core::Result<void> validateInputDefinition(const InputDefinition& input)
         return {};
     case InputType::Ndi:
         return requireString(input_settings::kNdiName, QStringLiteral("NDI source"));
+    case InputType::RemoteGuest:
+        return requireString(input_settings::kGuestToken, QStringLiteral("guest link"));
     case InputType::IpCamera: {
         const QUrl url(input.settings.value(QLatin1String(input_settings::kUrl)).toString().trimmed());
         const QString scheme = url.scheme().toLower();
@@ -371,6 +376,7 @@ bool hasAudio(const InputDefinition& input)
     case InputType::Ndi:
     case InputType::IpCamera:
     case InputType::Playlist:
+    case InputType::RemoteGuest:
         return true;
     case InputType::TestPattern:
         return input.settings.value(QLatin1String(input_settings::kTone)).toBool(false);
@@ -538,7 +544,8 @@ bool canRecordIso(const InputDefinition& input)
 {
     return input.type == InputType::Camera || input.type == InputType::VideoFile ||
            input.type == InputType::TestPattern || input.type == InputType::Ndi ||
-           input.type == InputType::IpCamera || input.type == InputType::Window;
+           input.type == InputType::IpCamera || input.type == InputType::Window ||
+           input.type == InputType::RemoteGuest;
 }
 
 bool recordsIso(const InputDefinition& input)

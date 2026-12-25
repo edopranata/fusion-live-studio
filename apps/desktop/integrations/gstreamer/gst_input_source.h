@@ -7,6 +7,7 @@
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/page_renderer.h"
 #include "gstreamer/window_capture.h"
+#include "guest/guest_server.h"
 #include "inputs/input_source.h"
 
 #include <QElapsedTimer>
@@ -60,7 +61,12 @@ class SampleHub;
 //   loaded the input is Disconnected; the renderer tries again by itself.
 // - Document inputs use the same way for the page of a PDF; frames have the shape of the page,
 //   and another page (setting `page`) is drawn without a restart.
-class GstInputSource : public inputs::InputSource {
+// - Remote guest inputs register their link (setting guest_token) with the GuestServer
+//   while they run and wait for the guest (Disconnected). The guest's offer builds a
+//   pipeline with webrtcbin; its streams are decoded like an IP camera's. When the guest
+//   leaves, the connection is lost or the operator disconnects the guest, the pipeline goes
+//   and the input waits again.
+class GstInputSource : public inputs::InputSource, public guest::GuestEndpoint {
     Q_OBJECT
 
 public:
@@ -92,6 +98,13 @@ public:
     void setPageRendererFactory(PageRendererFactory factory) { m_pageRenderers = std::move(factory); }
     // Captures the windows of window inputs; not owned, must outlive this source.
     void setWindowCaptureSystem(WindowCaptureSystem* system) { m_windowSystem = system; }
+    // Guest server of remote guest inputs; not owned, must outlive this source.
+    void setGuestServer(guest::GuestServer* server) { m_guestServer = server; }
+    void disconnectGuest() override;
+    void offerFromGuest(const QString& sdp, const QString& guestName, AnswerCallback done) override;
+    [[nodiscard]] bool guestSessionLive(const QString& session) const override;
+    void guestLeft(const QString& session) override;
+    [[nodiscard]] QString guestName() const override;
     // Audio inputs, for the sound of a camera (setting audio_device_id); not owned.
     void setAudioMonitor(DeviceMonitor* monitor);
     void reload() override;
@@ -122,6 +135,7 @@ private:
         GstElement* pageSrc = nullptr;   // browser, window: appsrc for the frames; borrowed
         GstElement* soundSrc = nullptr;  // window or web page with sound: appsrc for the sound; borrowed
         GstElement* busSoundSrc = nullptr; // visualizer: appsrc for the bus's sound from the audio hub; borrowed
+        GstElement* webrtc = nullptr;      // remote guest: webrtcbin; borrowed
     };
 
     // Adds an appsrc for sound the application pushes (soundSrc) and its audio tail.
@@ -148,6 +162,14 @@ private:
     [[nodiscard]] core::Result<Pipeline> buildIpCamera();
     [[nodiscard]] core::Result<Pipeline> buildBrowser();
     [[nodiscard]] core::Result<Pipeline> buildWindow();
+    [[nodiscard]] core::Result<Pipeline> buildRemoteGuest();
+    // Remote guest: registers the link and waits for the guest; answers the guest's offer
+    // (pipeline executor); ends the call and waits again (or not, when stopped).
+    void waitForGuest();
+    void answerGuest();
+    void endGuestCall(const QString& reason);
+    void unregisterGuest();
+    void onGuestConnection(int state); // GuestConnection, from webrtcbin
     void startWindowCapture();
     void startPageRenderer();
     void pushPageFrame(const QImage& frame);
@@ -231,6 +253,15 @@ private:
     std::unique_ptr<WindowCapturer> m_windowCapturer; // window input, while running
     GstElement* m_soundSrc = nullptr;                 // window input: owned reference
     quint64 m_busSoundConsumer = 0;                    // visualizer: audio hub consumer; 0: none
+    QPointer<guest::GuestServer> m_guestServer;        // remote guest
+    QString m_guestToken;      // remote guest: the token registered with the server; empty: none
+    QString m_guestSession;    // the guest's call (offer taken); empty: waiting
+    QByteArray m_guestOffer;   // the guest's offer, until the call ends
+    QString m_guestName;       // as the guest entered it (may be empty)
+    AnswerCallback m_guestAnswer; // the guest's page waits for the answer
+    bool m_guestConnected = false; // the guest's connection was up
+    GstElement* m_webrtc = nullptr; // remote guest: webrtcbin while the call runs (owned reference)
+    QTimer m_guestLostTimer;   // the guest's connection dropped: ends the call unless it comes back
     struct WindowFeed;
     std::shared_ptr<WindowFeed> m_windowFeed; // window input: shared with the capture thread
     QTimer m_windowRepeatTimer;               // repeats the picture of a still window

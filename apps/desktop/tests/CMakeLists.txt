@@ -67,9 +67,11 @@ add_executable(fusion_unit_tests
     unit/application/test_picture_placement.cpp
     unit/ptz/test_ptz_manager.cpp
     unit/ptz/test_onvif.cpp
-    unit/midi/test_midi.cpp)
+    unit/midi/test_midi.cpp
+    unit/guest/test_guest.cpp)
 
 target_link_libraries(fusion_unit_tests PRIVATE
+    fusion_guest
     fusion_midi
     fusion_ptz_onvif
     fusion_ptz
@@ -163,6 +165,15 @@ if(FUSION_HAS_PDF)
     target_sources(fusion_integration_tests PRIVATE integration/test_document_input.cpp)
     target_link_libraries(fusion_integration_tests PRIVATE fusion_document Qt6::Pdf)
     target_compile_definitions(fusion_integration_tests PRIVATE FUSION_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+endif()
+if(FUSION_HAS_WEBRTC)
+    # The guest's side of a call is a webrtcbin of the test.
+    target_sources(fusion_integration_tests PRIVATE integration/test_remote_guest.cpp)
+    target_link_libraries(fusion_integration_tests PRIVATE PkgConfig::GST_WEBRTC)
+    if(FUSION_HAS_WEBENGINE)
+        # A real browser as the guest: Chromium of Qt WebEngine, with its test devices.
+        target_link_libraries(fusion_integration_tests PRIVATE Qt6::WebEngineCore)
+    endif()
 endif()
 # Optional, tests only: an RTSP server on localhost for the IP camera input test (LGPL,
 # part of GStreamer; libgstrtspserver-1.0-dev on Ubuntu). Without it that test is skipped.

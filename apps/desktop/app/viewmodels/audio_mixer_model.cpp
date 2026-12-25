@@ -45,6 +45,8 @@ QString typeLabel(application::InputType type)
         return QObject::tr("Playlist");
     case application::InputType::Visualizer:
         return QObject::tr("Audio Visualizer");
+    case application::InputType::RemoteGuest:
+        return QObject::tr("Guest");
     case application::InputType::Camera:
     case application::InputType::Image:
     case application::InputType::Browser:

@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install dependencies
-        run: brew install cmake ninja pkg-config qt gstreamer googletest qtkeychain
+        run: brew install cmake ninja pkg-config qt gstreamer libnice-gstreamer googletest qtkeychain
 
       - name: Configure
         run: cmake --preset debug -DFUSION_WARNINGS_AS_ERRORS=ON
