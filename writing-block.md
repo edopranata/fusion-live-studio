@@ -53,7 +53,7 @@ Windows status in `docs/WINDOWS_PORT.md`).
 - Seminars and conferences.
 - Webinars.
 - Event production.
-- Church broadcasting.
+- Event and community broadcasting.
 - Concert production.
 - Multi-camera production.
 - Online broadcasting.

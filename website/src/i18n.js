@@ -38,7 +38,7 @@ const messages = {
     ],
     features: {
       title: 'Everything a small production team needs',
-      lead: 'Made for churches, schools, events, webinars and streamers who run a show with one or two people.',
+      lead: 'Made for events, online classes, webinars and streamers who run a show with one or two people.',
       groups: [
         {
           tone: 'green',
@@ -170,7 +170,7 @@ const messages = {
     ],
     features: {
       title: 'Semua yang dibutuhkan tim produksi kecil',
-      lead: 'Dibuat untuk gereja, sekolah, acara, webinar dan streamer yang menjalankan siaran dengan satu atau dua orang.',
+      lead: 'Dibuat untuk acara, kelas online, webinar, dan streamer yang menjalankan siaran dengan satu atau dua orang.',
       groups: [
         {
           tone: 'green',
