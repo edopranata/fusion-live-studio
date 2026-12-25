@@ -23,8 +23,8 @@ No proprietary source code, branding or assets from other products are used.
 
 ## Use cases
 
-Live streaming, seminars and conferences, webinars, event, church and concert production,
-multi-camera production, online broadcasting, recording.
+Live streaming, seminars and conferences, webinars, online classes, event and concert
+production, multi-camera production, online broadcasting, recording.
 
 ## Output formats
 
