@@ -887,6 +887,11 @@ merged after release 0.2.0.
   Lucide icons, WebP) and texts for credits, shared cameras, window capture on Windows,
   master output, delay and sound offset per input (English, Indonesian). The tag
   `desktop-v0.3.0` follows after the user's approval.
+- CI off Node.js 20 (user request 2026-12-25, after GitHub's deprecation warnings): newest
+  majors of the official actions (all Node.js 24), website on Node.js 24, MSVC environment by
+  `scripts/ci/windows_msvc_env.ps1` instead of `ilammy/msvc-dev-cmd`. Checked by the
+  pull request's Desktop and Desktop release runs (both packages built as artifacts); the
+  website workflow runs after the merge.
 - Timing tests on the macOS CI runner (user approval 2026-12-25): `RecordingSyncTest` failed
   on three pull requests in a row there (55-138 ms, limit 45 ms) and joins the real-time
   tests left out on the macOS runner (`-E` in `desktop.yml`; the full suite runs on a Mac);

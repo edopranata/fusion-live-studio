@@ -28,7 +28,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install dependencies
         run: brew install cmake ninja pkg-config qt gstreamer googletest qtkeychain
@@ -61,11 +61,11 @@ jobs:
       QT_VERSION: 6.8.3
       LANG: C.UTF-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Ubuntu 24.04 ships Qt 6.4; Qt >= 6.5 comes from the Qt archives via aqtinstall.
       - name: Cache Qt
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/Qt/${{ env.QT_VERSION }}
           key: qt-${{ runner.os }}-${{ runner.arch }}-${{ env.QT_VERSION }}-multimedia
@@ -87,16 +87,16 @@ jobs:
       GST_VERSION: 1.28.9
       GST_ROOT: C:\gstreamer\1.0\msvc_x86_64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache Qt
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\Qt\${{ env.QT_VERSION }}
           key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-msvc2022_64-multimedia-webengine-pdf
 
       - name: Cache GStreamer
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.GST_ROOT }}
           key: gstreamer-${{ runner.os }}-${{ env.GST_VERSION }}-msvc-x86_64-devel
@@ -106,7 +106,8 @@ jobs:
         run: scripts/ci/windows_install_deps.ps1 -QtVersion $env:QT_VERSION -GstVersion $env:GST_VERSION -GstRoot $env:GST_ROOT
 
       - name: MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        shell: pwsh
+        run: scripts/ci/windows_msvc_env.ps1
 
       # The runner has no GPU: Chromium (Qt WebEngine) cannot create its GPU context and draws
       # web pages without transparency, and some page tests miss their time there (Chromium's

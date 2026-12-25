@@ -78,7 +78,6 @@ CoreFoundation, VideoToolbox, Keychain), Windows and Linux desktops carry no obl
 | [aqtinstall](https://github.com/miurahr/aqtinstall), actions/checkout, actions/cache (CI) | MIT |
 | Website (`website/`, built by CI, not part of the application): [Vue](https://vuejs.org) 3.5, [Vite](https://vite.dev) 8, @vitejs/plugin-vue 6 | MIT |
 | actions/setup-node, actions/configure-pages, actions/upload-pages-artifact, actions/deploy-pages (website CI) | MIT |
-| [ilammy/msvc-dev-cmd](https://github.com/ilammy/msvc-dev-cmd) (Windows CI) | MIT |
 | [Chocolatey](https://chocolatey.org) with pkgconfiglite, Ninja (Windows CI, when missing) | Apache-2.0; GPL-2.0-or-later; Apache-2.0 |
 | GStreamer official Windows installer (MSVC, runtime and development files) | LGPL-2.1-or-later, plugins as listed above |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) 6 (builds the Windows installer; its setup program is part of the installer) | Inno Setup License (free, also for commercial use) |
