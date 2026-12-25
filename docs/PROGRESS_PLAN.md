@@ -240,6 +240,23 @@ merged after release 0.2.0.
 | Rich text editor (bold, italic, underline, size, colour, alignment, heading, role — name), paste cleaned | Done (editor text) | `CreditsDocument.*` (3 tests); the editor window itself needs a check in the native app |
 | Controls: transport and speed −/+ under Preview and Program, play/pause and time left on the tile | Implemented | Needs a check in the native app |
 
+## Audio playlist (2026-12-25): Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-25, after the slideshow): an input that plays several sound files
+one after the other. Its own input type, like the slideshow.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| New input type "playlist": list of sound files; at least one; sound, a picture from the sound; does not follow Program by default | Done | `Playlist.*` (3 tests) |
+| Files play one after the other without a gap; at the end it stops, or starts again with loop | Done | `PlaylistInputTest.PlaysTheFilesOneAfterTheOtherAndStopsAtTheEnd`, `LoopPlaysTheFirstFileAgainAfterTheLast` |
+| Shuffle: a new order every round, never the same file twice in a row | Done | `PlaylistCursor.ShufflePlaysEveryFileOnceARoundAndNotTwiceInARow` |
+| Previous, next, from the start; file number and name | Done | `PlaylistInputTest.PreviousNextAndFromTheStart`, `PlaylistCursor.*` |
+| Missing files skipped | Done | `PlaylistInputTest.MissingFileIsSkipped` |
+| Changes apply while it plays; the file playing goes on when still listed | Done | `PlaylistInputTest.ChangedListKeepsTheFilePlaying` |
+| Dialog (add files or a folder, order, loop, shuffle), tile, monitor bar and tile menu | Implemented | Offscreen screenshots; needs a check in the native app (by ear) |
+| Pictures of the sound (asked by the user after a first try, like a hi-fi LED spectrum): seven styles (LED bars, bars, mirror bars, dots, circle, neon waves, waves; a glowing line of the wave was dropped after the user's try: at 35 ms a frame it held up the sound) for playlists and sound-only clips; spectrum from 40 Hz to 16 kHz, rises at once, falls slowly, peaks hold | Done | `SoundPicture.*` (unit 2, integration 6: LED colours, silence, fall, every style, drawing time under 15 ms a 1280×720 frame, element frame size) |
+| The picture in the program's shape (at most 720 lines, 30 fps); the style changes while it plays, without a restart | Done | `PlaylistInputTest.SoundPictureHasTheProgramShapeAndChangesWhilePlaying`; needs a look in the native app |
+
 ## Image slideshow (2026-12-25): Implemented (needs a check in the native app)
 
 Asked by the user (2026-12-25): a new input with pictures one after the other, with a

@@ -94,8 +94,9 @@ public:
         AutoPlayRole,
         AutoPauseRole,
         AudioMutedRole,
-        PageRole,      // document: page shown, from 1; 0 for other inputs
-        PageCountRole, // document: 0 while unknown
+        PageRole,      // document: page shown, from 1; slideshow: picture; playlist: file; 0 for other inputs
+        PageCountRole, // document: 0 while unknown; slideshow: pictures; playlist: files
+        TrackTitleRole, // playlist: name of the file playing; empty for other inputs
         LayerRole, // Program layer 1–8, 0: none
         FrozenRole, // frozen on air (switcher::Switcher::setHeld); not saved
         MiniRole,   // shown small in the Inputs panel (marked as done)
@@ -194,6 +195,11 @@ public:
     // auto, full, top-left, top-right, bottom-left, bottom-right.
     [[nodiscard]] Q_INVOKABLE QString layerPosition(const QString& inputId) const;
     Q_INVOKABLE bool setLayerPosition(const QString& inputId, const QString& position);
+    // The pictures of a sound (playlist, sound-only clip): [{value, text}], the input's
+    // value (empty when it shows no such picture) and a change of it.
+    [[nodiscard]] Q_INVOKABLE QVariantList soundPictures() const;
+    [[nodiscard]] Q_INVOKABLE QString soundPicture(const QString& inputId) const;
+    Q_INVOKABLE bool setSoundPicture(const QString& inputId, const QString& name);
     // On Program: directly, on a layer, or as a layer of the Program scene.
     [[nodiscard]] Q_INVOKABLE bool isOnAir(const QString& inputId) const;
     [[nodiscard]] Q_INVOKABLE QString fileFromUrl(const QUrl& url) const;
@@ -228,6 +234,16 @@ public:
     // pictures of a folder in the order of their names (2 before 10).
     [[nodiscard]] Q_INVOKABLE QVariantList slidesFromFiles(const QList<QUrl>& fileUrls) const;
     [[nodiscard]] Q_INVOKABLE QVariantList slidesFromFolder(const QUrl& folderUrl) const;
+    // Playlist: its files and options for the playlist dialog ({name, tracks: [{file, name,
+    // found}], loop, shuffle}); the defaults for an empty id (a new playlist).
+    [[nodiscard]] Q_INVOKABLE QVariantMap playlistSettings(const QString& inputId) const;
+    // Adds a playlist (empty id) or changes one; a playing one goes on with its file when it
+    // is still in the list. Needs at least one file.
+    Q_INVOKABLE bool savePlaylist(const QString& inputId, const QVariantMap& values);
+    // Entries for the playlist dialog from chosen files (sound files only) or a folder (its
+    // sound files, sorted by name).
+    [[nodiscard]] Q_INVOKABLE QVariantList tracksFromFiles(const QList<QUrl>& fileUrls) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList tracksFromFolder(const QUrl& folderUrl) const;
     // Slideshow dialog, one picture's place in the frame. picture: its own placement as JSON
     // text, empty for the slideshow's default (defaultFit: "fit", "fill", "custom").
     // {own, fit ("fit", "fill", "custom"), x, y, width, height (the box it gets in the frame,

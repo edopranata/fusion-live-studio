@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/input_definition.h"
+#include "application/playlist.h"
 #include "application/project.h"
 #include "core/result.h"
 #include "gstreamer/device_monitor.h"
@@ -107,6 +108,8 @@ public:
     [[nodiscard]] bool decodesJpeg() const { return m_decodesJpeg; }
     void handleFrame(const QVideoFrame& frame);
     void handleBusMessage(GstMessage* message);
+    // Playlist: the file prepared to follow is heard now.
+    void onTrackStarted();
 
 protected:
     void applyFrozen(bool frozen) override;
@@ -130,6 +133,8 @@ private:
     // or null without sound.
     [[nodiscard]] GstElement* addCameraSound(GstBin* bin);
     [[nodiscard]] core::Result<Pipeline> buildVideoFile(const QString& path);
+    [[nodiscard]] GstElement* makeSoundPictureBin() const;
+    void applySoundPicture(); // the definition's SoundPicture to the running picture
     [[nodiscard]] core::Result<Pipeline> buildImage();
     [[nodiscard]] core::Result<Pipeline> buildAudioDevice();
     [[nodiscard]] core::Result<Pipeline> buildNdi();
@@ -156,6 +161,18 @@ private:
     void restartAfterSharedCamera();
     void postState(int state);
     void updatePosition();
+    // Playlist: the cursor moved to the first playable file from where it is (moving with
+    // move while the file is missing); none if no file of the list is there.
+    template <typename Move>
+    [[nodiscard]] std::optional<application::PlaylistCursor> playable(application::PlaylistCursor cursor,
+                                                                      Move move) const;
+    // Playlist: prepares the file that follows the playing one (m_playlistNext and the
+    // bridge's next address).
+    void preparePlaylistNext();
+    // Playlist: plays the cursor's file at once (previous, next, from the start).
+    void selectTrack(const application::PlaylistCursor& cursor, bool play);
+    // Playlist: track number, count and name in the playback state; position 0 for a new file.
+    void showTrack(bool newFile);
     void checkCameraPicture();
     // Remembers that the chosen mode's size gives at most maxFps (frames per second).
     void markCaptureModeSlow(double maxFps);
@@ -220,6 +237,10 @@ private:
     bool m_passwordReady = false;   // IP camera: m_password holds the stored password
     QString m_password;             // IP camera; never logged
     bool m_seekBeforePlay = false; // the clip ended: play() starts from the beginning
+    // Playlist: the file playing, and the cursor at the file prepared to follow it without a
+    // gap (given to playbin on "about-to-finish"); none at the end of a list that does not loop.
+    application::PlaylistCursor m_playlist;
+    std::optional<application::PlaylistCursor> m_playlistNext;
     std::optional<inputs::ReplayClip> m_replay; // replay input: the loaded clip
 
     // Seeks a clip to a position of its transport (replay: relative to the clip start,

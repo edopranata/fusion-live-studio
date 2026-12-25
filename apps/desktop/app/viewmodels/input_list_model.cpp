@@ -3,6 +3,7 @@
 #include "clip_controls.h"
 
 #include "application/project_manager.h"
+#include "application/playlist.h"
 #include "application/slideshow.h"
 #include "application/text_input.h"
 #include "core/logging.h"
@@ -69,6 +70,8 @@ QString typeLabel(InputType type)
         return QObject::tr("PDF");
     case InputType::Slideshow:
         return QObject::tr("Slideshow");
+    case InputType::Playlist:
+        return QObject::tr("Playlist");
     }
     return {};
 }
@@ -237,9 +240,13 @@ QVariant InputListModel::data(const QModelIndex& index, int role) const
         if (input->type == InputType::Document) {
             return clip::shownPage(*input, source);
         }
-        return input->type == InputType::Slideshow && source ? source->playback().page : 0;
+        return (input->type == InputType::Slideshow || input->type == InputType::Playlist) && source
+                   ? source->playback().page
+                   : 0;
     case PageCountRole:
         return source ? source->playback().pageCount : 0;
+    case TrackTitleRole:
+        return input->type == InputType::Playlist && source ? source->playback().title : QString();
     default:
         return {};
     }
@@ -277,6 +284,7 @@ QHash<int, QByteArray> InputListModel::roleNames() const
         {AudioMutedRole, "audioMuted"},
         {PageRole, "page"},
         {PageCountRole, "pageCount"},
+        {TrackTitleRole, "trackTitle"},
     };
 }
 
@@ -707,6 +715,46 @@ bool InputListModel::setLayerPosition(const QString& inputId, const QString& pos
     return report(static_cast<bool>(result), result ? QString() : result.error().userMessage());
 }
 
+QVariantList InputListModel::soundPictures() const
+{
+    QVariantList list;
+    for (const auto picture : application::soundPictures()) {
+        QString text;
+        switch (picture) {
+        case application::SoundPicture::LedBars: text = tr("LED Bars"); break;
+        case application::SoundPicture::Bars: text = tr("Bars"); break;
+        case application::SoundPicture::MirrorBars: text = tr("Mirror Bars"); break;
+        case application::SoundPicture::Circle: text = tr("Circle"); break;
+        case application::SoundPicture::Dots: text = tr("Dots"); break;
+        case application::SoundPicture::NeonWaves: text = tr("Neon Waves"); break;
+        case application::SoundPicture::Waves: text = tr("Waves"); break;
+        }
+        list.append(QVariantMap{{QStringLiteral("value"), application::soundPictureName(picture)},
+                                {QStringLiteral("text"), text}});
+    }
+    return list;
+}
+
+QString InputListModel::soundPicture(const QString& inputId) const
+{
+    const InputDefinition* input = m_projectManager.findInput(parseId(inputId));
+    return input && application::showsSoundPicture(*input)
+               ? application::soundPictureName(application::soundPicture(*input))
+               : QString();
+}
+
+bool InputListModel::setSoundPicture(const QString& inputId, const QString& name)
+{
+    const InputDefinition* input = m_projectManager.findInput(parseId(inputId));
+    if (!input || !application::showsSoundPicture(*input) || !application::soundPictureFromName(name)) {
+        return false;
+    }
+    InputDefinition changed = *input;
+    changed.settings.insert(QLatin1String(keys::kSoundPicture), name);
+    const auto result = m_projectManager.updateInput(changed);
+    return report(static_cast<bool>(result), result ? QString() : result.error().userMessage());
+}
+
 QString InputListModel::fileFromUrl(const QUrl& url) const
 {
     return localPath(url);
@@ -950,6 +998,30 @@ bool isPictureFile(const QFileInfo& info)
     return info.isFile() && application::imageFileExtensions().contains(info.suffix().toLower());
 }
 
+bool isSoundFile(const QFileInfo& info)
+{
+    return info.isFile() && application::isAudioFile(info.filePath());
+}
+
+QVariantMap trackEntry(const QString& file)
+{
+    return {{QStringLiteral("file"), file},
+            {QStringLiteral("name"), QFileInfo(file).fileName()},
+            {QStringLiteral("found"), QFileInfo(file).isFile()}};
+}
+
+// The files of a folder sorted by name as people sort them ("2" before "10").
+QFileInfoList filesInNameOrder(const QString& folder)
+{
+    QFileInfoList files = QDir(folder).entryInfoList(QDir::Files | QDir::Readable, QDir::NoSort);
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(files.begin(), files.end(),
+              [&collator](const QFileInfo& a, const QFileInfo& b) { return collator.compare(a.fileName(), b.fileName()) < 0; });
+    return files;
+}
+
 } // namespace
 
 QVariantMap InputListModel::slideshowSettings(const QString& inputId) const
@@ -1114,6 +1186,10 @@ bool InputListModel::saveSlideshow(const QString& inputId, const QVariantMap& va
         {QLatin1String(show::kFit), application::pictureFitName(fitOfName(values.value(QStringLiteral("fit")).toString()))},
         {QLatin1String(show::kShuffle), values.value(QStringLiteral("shuffle"), false).toBool()},
         {QLatin1String(keys::kLoop), values.value(QStringLiteral("loop"), true).toBool()},
+        {QLatin1String(keys::kSoundPicture),
+         application::soundPictureName(
+             application::soundPictureFromName(values.value(QStringLiteral("soundPicture")).toString())
+                 .value_or(application::SoundPicture::LedBars))},
     };
     const QString name = values.value(QStringLiteral("name")).toString().trimmed();
     if (inputId.isEmpty()) {
@@ -1136,19 +1212,84 @@ QVariantList InputListModel::slidesFromFiles(const QList<QUrl>& fileUrls) const
 
 QVariantList InputListModel::slidesFromFolder(const QUrl& folderUrl) const
 {
-    QFileInfoList files = QDir(localPath(folderUrl)).entryInfoList(QDir::Files | QDir::Readable, QDir::NoSort);
-    QCollator collator;
-    collator.setNumericMode(true);
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(files.begin(), files.end(),
-              [&collator](const QFileInfo& a, const QFileInfo& b) { return collator.compare(a.fileName(), b.fileName()) < 0; });
     QVariantList slides;
-    for (const QFileInfo& info : std::as_const(files)) {
+    for (const QFileInfo& info : filesInNameOrder(localPath(folderUrl))) {
         if (isPictureFile(info) && slides.size() < application::kMaxSlides) {
             slides.append(slideEntry(info.absoluteFilePath(), 0));
         }
     }
     return slides;
+}
+
+QVariantMap InputListModel::playlistSettings(const QString& inputId) const
+{
+    const InputDefinition* found = m_projectManager.findInput(parseId(inputId));
+    const InputDefinition input = found && found->type == InputType::Playlist
+                                      ? *found
+                                      : application::makeInputDefinition(InputType::Playlist, tr("Playlist"));
+    QVariantList tracks;
+    for (const QString& file : application::playlistTracks(input)) {
+        tracks.append(trackEntry(file));
+    }
+    return {
+        {QStringLiteral("name"), found ? input.name : uniqueName(tr("Playlist"))},
+        {QStringLiteral("tracks"), tracks},
+        {QStringLiteral("loop"), application::loops(input)},
+        {QStringLiteral("shuffle"), application::playlistShuffles(input)},
+        {QStringLiteral("soundPicture"), application::soundPictureName(application::soundPicture(input))},
+    };
+}
+
+bool InputListModel::savePlaylist(const QString& inputId, const QVariantMap& values)
+{
+    namespace list = application::playlist_settings;
+    QJsonArray tracks;
+    for (const QVariant& value : values.value(QStringLiteral("tracks")).toList()) {
+        const QString file = value.toMap().value(QStringLiteral("file")).toString();
+        if (!file.isEmpty() && tracks.size() < application::kMaxTracks) {
+            tracks.append(QJsonObject{{QLatin1String(list::kTrackFile), file}});
+        }
+    }
+    if (tracks.isEmpty()) {
+        return report(false, tr("Add at least one sound file to the playlist."));
+    }
+    const QJsonObject settings{
+        {QLatin1String(list::kTracks), tracks},
+        {QLatin1String(list::kShuffle), values.value(QStringLiteral("shuffle"), false).toBool()},
+        {QLatin1String(keys::kLoop), values.value(QStringLiteral("loop"), true).toBool()},
+        {QLatin1String(keys::kSoundPicture),
+         application::soundPictureName(
+             application::soundPictureFromName(values.value(QStringLiteral("soundPicture")).toString())
+                 .value_or(application::SoundPicture::LedBars))},
+    };
+    const QString name = values.value(QStringLiteral("name")).toString().trimmed();
+    if (inputId.isEmpty()) {
+        return addInput(static_cast<int>(InputType::Playlist), name.isEmpty() ? tr("Playlist") : name, settings);
+    }
+    return changeInput(inputId, InputType::Playlist, name, settings);
+}
+
+QVariantList InputListModel::tracksFromFiles(const QList<QUrl>& fileUrls) const
+{
+    QVariantList tracks;
+    for (const QUrl& url : fileUrls) {
+        const QFileInfo info(localPath(url));
+        if (isSoundFile(info)) {
+            tracks.append(trackEntry(info.absoluteFilePath()));
+        }
+    }
+    return tracks;
+}
+
+QVariantList InputListModel::tracksFromFolder(const QUrl& folderUrl) const
+{
+    QVariantList tracks;
+    for (const QFileInfo& info : filesInNameOrder(localPath(folderUrl))) {
+        if (isSoundFile(info) && tracks.size() < application::kMaxTracks) {
+            tracks.append(trackEntry(info.absoluteFilePath()));
+        }
+    }
+    return tracks;
 }
 
 bool InputListModel::showPage(const QString& inputId, int page)
@@ -1529,7 +1670,7 @@ void InputListModel::onSourcePlaybackChanged(const QUuid& inputId)
     const int row = rowOf(inputId);
     if (row >= 0) {
         emit dataChanged(index(row), index(row),
-                         {PlayingRole, EndedRole, PositionMsRole, DurationMsRole, PageRole, PageCountRole});
+                         {PlayingRole, EndedRole, PositionMsRole, DurationMsRole, PageRole, PageCountRole, TrackTitleRole});
     }
 }
 

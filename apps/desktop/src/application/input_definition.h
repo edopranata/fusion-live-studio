@@ -10,6 +10,7 @@
 #include <QUuid>
 
 #include <optional>
+#include <vector>
 #include <utility>
 
 namespace fusion::application {
@@ -29,6 +30,7 @@ enum class InputType {
     Window,      // window of another application, captured also while covered (video and audio)
     Document,    // PDF: one page is the picture, chosen by the operator (video)
     Slideshow,   // pictures one after the other with transitions (video; see slideshow.h)
+    Playlist,    // sound files one after the other (audio, picture from the sound; see playlist.h)
 };
 
 [[nodiscard]] QString inputTypeName(InputType type);
@@ -41,7 +43,7 @@ inline constexpr auto kDeviceName = "device_name"; // Camera, AudioDevice: displ
 inline constexpr auto kAudioDeviceId = "audio_device_id";     // Camera: sound from this audio input (id); none when empty
 inline constexpr auto kAudioDeviceName = "audio_device_name"; // Camera: display name of that audio input (fallback match)
 inline constexpr auto kFilePath = "file_path";     // VideoFile, Image, Document
-inline constexpr auto kLoop = "loop";              // VideoFile: bool, default true
+inline constexpr auto kLoop = "loop";              // VideoFile, Slideshow, Playlist: bool, default true
 inline constexpr auto kAutoPlay = "auto_play";     // VideoFile: bool, default true; play when on air
 inline constexpr auto kAutoPause = "auto_pause";   // VideoFile: bool, default true; pause and rewind off air
 inline constexpr auto kPattern = "pattern";        // TestPattern: GStreamer pattern nick
@@ -70,6 +72,7 @@ inline constexpr auto kBufferSeconds = "buffer_seconds"; // Replay: length of th
 inline constexpr auto kReplaySeconds = "replay_seconds"; // Replay: length of an instant replay
 inline constexpr auto kReturnAfterReplay = "return_after_replay"; // Replay: bool, default true; Program goes back to the source it came from when a replay ends
 inline constexpr auto kMini = "mini"; // any input: bool, shown small in the Inputs panel (done), default false
+inline constexpr auto kSoundPicture = "sound_picture"; // Playlist, sound-only VideoFile: name of a SoundPicture
 } // namespace input_settings
 
 // Persistent description of an input source. Runtime state (status, frames) lives in
@@ -99,6 +102,25 @@ struct InputDefinition {
 // Of those, the ones whose pipeline plays a file (paused and sought in GStreamer); a credits
 // roll is moved by its page, a slideshow by its renderer.
 [[nodiscard]] bool playsFile(const InputDefinition& input);
+
+// The picture made from the sound of a playlist or a sound-only clip (a file without video).
+enum class SoundPicture {
+    LedBars,    // spectrum in lit segments, green to red, like an equalizer display (default)
+    Bars,       // spectrum in smooth bars with falling peaks
+    MirrorBars, // spectrum bars mirrored up and down from the middle
+    Dots,       // spectrum in glowing dots, purple to blue, with a reflection
+    Circle,     // spectrum around a circle
+    NeonWaves,  // glowing curves that swing with the low, middle and high sound
+    Waves,      // spectrum in colour, with trails
+};
+[[nodiscard]] QString soundPictureName(SoundPicture picture);
+[[nodiscard]] std::optional<SoundPicture> soundPictureFromName(const QString& name);
+// Every picture, in the order the menus list them.
+[[nodiscard]] const std::vector<SoundPicture>& soundPictures();
+// Whether the input's picture is made from its sound (a playlist, or a clip whose file is a
+// sound file), and which one.
+[[nodiscard]] bool showsSoundPicture(const InputDefinition& input);
+[[nodiscard]] SoundPicture soundPicture(const InputDefinition& input);
 // Playback options of a clip (settings with defaults).
 [[nodiscard]] bool loops(const InputDefinition& input);
 [[nodiscard]] bool autoPlays(const InputDefinition& input);

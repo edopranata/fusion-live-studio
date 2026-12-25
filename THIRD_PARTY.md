@@ -49,7 +49,7 @@ Loaded at run time. "Optional" ones are used only where they are installed.
 
 | Package | Plugins and elements used | License |
 |---|---|---|
-| gstreamer, gst-plugins-base | queue, filesink, appsrc, appsink, playbin, decodebin, uridecodebin, compositor, videoconvert, videoscale, videotestsrc, audioconvert, audioresample, audiomixer, audiotestsrc, volume | LGPL |
+| gstreamer, gst-plugins-base | queue, filesink, appsrc, appsink, playbin, decodebin, uridecodebin, compositor, videoconvert, videoscale, videotestsrc, audioconvert, audioresample, audiomixer, audiotestsrc, volume; the pbutils library (base class of the app's sound picture element) | LGPL |
 | gst-plugins-good | alpha, level, videocrop, imagefreeze, autoaudiosink, osxaudiosrc/-sink, aacparse, matroskamux, mp4mux, flvmux, splitmuxsink, rtspsrc; avimux, jpegenc (tests) | LGPL |
 | gst-plugins-bad | h264parse, h265parse, mpegtsmux, rtmp2sink, wavescope, avfvideosrc, vtenc_h264_hw; srtsink (with [libsrt](https://github.com/Haivision/srt), MPL-2.0) | LGPL |
 | gst-plugins-bad, optional encoders | mfh264enc, amfh264enc, nvh264enc, qsvh264enc, vah264enc, voaacenc (Apache-2.0 library), fdkaacenc (Fraunhofer FDK license) | LGPL plugins |

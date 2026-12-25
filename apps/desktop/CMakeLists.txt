@@ -39,6 +39,7 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
     gstreamer-app-1.0>=1.20
     gstreamer-video-1.0>=1.20
     gstreamer-audio-1.0>=1.20
+    gstreamer-pbutils-1.0>=1.20
     gio-2.0)
 qt_standard_project_setup(REQUIRES 6.5)
 if(WIN32)

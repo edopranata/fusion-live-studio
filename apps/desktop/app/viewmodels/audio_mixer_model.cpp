@@ -41,6 +41,8 @@ QString typeLabel(application::InputType type)
         return QObject::tr("Window");
     case application::InputType::TestPattern:
         return QObject::tr("Tone");
+    case application::InputType::Playlist:
+        return QObject::tr("Playlist");
     case application::InputType::Camera:
     case application::InputType::Image:
     case application::InputType::Browser:

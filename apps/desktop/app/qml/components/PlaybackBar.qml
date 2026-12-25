@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 // Transport of the clip on a monitor (Preview or Program): restart, play/pause, position
 // with seek, remaining time, audio, loop and the auto play / auto pause options; for
-// credits their speed in place of audio and loop; for a slideshow the previous and next
+// credits their speed in place of audio and loop; for a slideshow or playlist the previous and next
 // picture and which one is shown. Without
 // a clip the bar stays, empty, so the Preview and Program pictures keep the same size.
 Rectangle {
@@ -144,28 +144,37 @@ Rectangle {
             onClicked: root.control.changeSpeed(1)
             ToolTip.text: qsTr("Faster")
         }
-        // Slideshow: previous and next picture, and which one is shown.
+        // Slideshow or playlist: previous and next picture or file, and which one is shown.
         TransportButton {
-            visible: root.control.slideshow
+            visible: root.control.slideshow || root.control.playlist
             iconName: "chevron-left"
             onClicked: root.control.previousPicture()
-            ToolTip.text: qsTr("Previous picture")
+            ToolTip.text: root.control.playlist ? qsTr("Previous file") : qsTr("Previous picture")
         }
         Text {
-            visible: root.control.slideshow
+            visible: root.control.slideshow || root.control.playlist
             text: root.control.page + " / " + root.control.pageCount
             color: Theme.textPrimary
             font.pixelSize: Theme.fontSmall
             font.family: "Menlo"
             ToolTip.visible: pageHover.hovered
-            ToolTip.text: qsTr("Picture shown, of all pictures")
+            ToolTip.text: root.control.playlist ? qsTr("File playing, of all files") : qsTr("Picture shown, of all pictures")
             HoverHandler { id: pageHover }
         }
         TransportButton {
-            visible: root.control.slideshow
+            visible: root.control.slideshow || root.control.playlist
             iconName: "chevron-right"
             onClicked: root.control.nextPicture()
-            ToolTip.text: qsTr("Next picture")
+            ToolTip.text: root.control.playlist ? qsTr("Next file") : qsTr("Next picture")
+        }
+        Text {
+            visible: root.control.playlist && root.control.title.length > 0
+            Layout.maximumWidth: 160
+            text: root.control.title
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.textSecondary
+            font.pixelSize: Theme.fontSmall
         }
         TransportButton {
             visible: !root.control.credits
@@ -182,6 +191,7 @@ Rectangle {
             onClicked: autoMenu.popup(autoButton, 0, autoButton.height)
             ToolTip.text: root.control.credits ? qsTr("What the credits do when they go on and off air")
                         : root.control.slideshow ? qsTr("What the slideshow does when it goes on and off air")
+                        : root.control.playlist ? qsTr("What the playlist does when it goes on and off air")
                                                  : qsTr("What the clip does when it goes on and off air")
 
             FlatMenu {

@@ -5,6 +5,21 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Pictures of the sound for playlists and sound-only clips, to choose in the playlist
+  dialog or the tile menu (*Sound Picture*): LED bars (the default, a hi-fi spectrum from
+  green to red), bars, mirror bars, dots (glowing, purple to blue, with a reflection),
+  circle, neon waves (glowing curves swinging with the low, middle and high sound) and
+  waves (a spectrum with trails of colour). Drawn by the application's own GStreamer element in the program's
+  shape (at most 720 lines, 30 frames a second), sharp instead of the 320×200 wavescope
+  picture; a change applies while it plays.
+- Audio playlist input (*Add Input › Audio Playlist*): sound files played one after the
+  other without a gap, added as files or a whole folder (in name order) and moved up and
+  down; loop over the whole list and shuffle (a new order every round, never the same file
+  twice in a row). Its sound does not follow Program by default (music under the show):
+  it is played from its tile. Previous and next file, the file number and the name of the
+  file playing on the tile, under the monitors and in the tile menu. Files that are not
+  found are skipped (marked in the dialog). Changes apply while it plays: the file playing
+  goes on when it is still in the list.
 - The first line of the log names the build: version, build number (the number of commits),
   commit, *with local changes* when built from uncommitted code, Debug or Release, and the
   Qt version, system and processor, e.g. `Fusion Live Studio 0.3.0 build 46 (8449a80 with
