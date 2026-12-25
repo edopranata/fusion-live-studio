@@ -39,6 +39,7 @@ src/ptz               APPLICATION    PtzAdapter abstraction (one per protocol), 
 integrations/ptz      INTEGRATION    ONVIF adapter (SOAP over HTTP), WS-Discovery
 src/midi              APPLICATION    MIDI messages, mappings to actions, learn mode (MidiController)
 integrations/midi     INTEGRATION    MIDI input ports: CoreMIDI (macOS), winmm (Windows)
+src/guest             APPLICATION    Remote guests: HTTPS guest server (page, offers), links, certificate
 integrations/…        INTEGRATION    NDI (in gstreamer, M7d)
 ```
 
@@ -614,6 +615,21 @@ matches the camera and microphone monitors. Its rank is set to `GST_RANK_NONE` a
 directly. NDI discovery browses the local network (macOS may ask for local-network
 access), so it starts only when the user opens *Add Input › NDI Source*. NDI inputs need
 no discovery: `ndisrc` looks the source up by name.
+
+## Remote guest (Milestone 7n, part 1: local network)
+
+| Component | Location | Role |
+|---|---|---|
+| `GuestServer`, `GuestEndpoint` | `src/guest/guest_server.*` | HTTPS on port 7443 (`remote_guest.port`), listening only while a remote guest input runs. `GET /guest/<token>`: the guest page; `POST …/offer` {sdp, name} → {sdp, session}; `GET …/status?session=`; `POST …/leave`. Minimal HTTP/1.1 (`http_request.*`), one request per connection |
+| `makeSelfSignedPem` | `src/guest/self_signed_certificate.*` | ECDSA P-256 certificate for a year (OpenSSL), kept in `<app data>/guest/certificate.pem` (0600) and made again 30 days before it expires |
+| `guest_page.html` | `src/guest` (Qt resource) | `getUserMedia`, `RTCPeerConnection` (send only, VP8 and Opus first), waits for ICE gathering, posts the offer, polls the status every 3 s, Leave |
+| `InputType::RemoteGuest` (`guest_token`) | `src/application/input_definition.*` | Video and audio, ISO-recordable |
+| `GstInputSource` (remote guest), `webrtc_guest.*` | `integrations/gstreamer` | Registers the token while it runs (Disconnected: waiting). An offer builds `webrtcbin` (max-bundle, receive only) with a `decodebin` per stream into the IP camera's branches; `answerGuestOffer` runs on the pipeline executor and answers with all candidates. Connection states come as application messages on the bus: Failed ends the call, Disconnected after 10 s |
+| `InputListModel` (remote guest), `RemoteGuestDialog.qml` | `app` | Links with Copy, status, *Disconnect Guest* |
+
+No STUN or TURN server yet: guests on the same network only (host candidates). Tests
+bind the server to the loopback address and limit ICE to 127.0.0.1
+(`add-local-ip-address`), so nothing leaves the computer.
 
 ## Picture of an input (Milestone 7k)
 

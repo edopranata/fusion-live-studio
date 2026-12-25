@@ -25,6 +25,7 @@ Q_LOGGING_CATEGORY(lcAudio, "fusion.audio")
 Q_LOGGING_CATEGORY(lcOutput, "fusion.output")
 Q_LOGGING_CATEGORY(lcPtz, "fusion.ptz")
 Q_LOGGING_CATEGORY(lcMidi, "fusion.midi")
+Q_LOGGING_CATEGORY(lcGuest, "fusion.guest")
 
 } // namespace fusion
 

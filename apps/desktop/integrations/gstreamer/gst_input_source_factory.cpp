@@ -31,6 +31,7 @@ GstInputSourceFactory::create(const application::InputDefinition& input,
                                                                                      : m_pageRenderers);
     source->setWindowCaptureSystem(m_windowSystem);
     source->setAudioMonitor(m_audioMonitor);
+    source->setGuestServer(m_guestServer);
     return source;
 }
 

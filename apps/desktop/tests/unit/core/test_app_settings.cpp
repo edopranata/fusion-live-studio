@@ -216,6 +216,21 @@ TEST_F(AppSettingsTest, MidiPortAndMappingsAreKept)
     EXPECT_EQ(reloaded.data().midiMappings, mappings);
 }
 
+TEST_F(AppSettingsTest, GuestPortIsKeptWithinRange)
+{
+    {
+        AppSettings settings(settingsPath());
+        EXPECT_EQ(settings.data().guestPort, 7443);
+        settings.setGuestPort(80); // a privileged port: the default stays
+        EXPECT_EQ(settings.data().guestPort, 7443);
+        settings.setGuestPort(9443);
+        ASSERT_TRUE(settings.save());
+    }
+    AppSettings reloaded(settingsPath());
+    ASSERT_TRUE(reloaded.load());
+    EXPECT_EQ(reloaded.data().guestPort, 9443);
+}
+
 TEST_F(AppSettingsTest, RecentProjectsAreMostRecentFirstAndUnique)
 {
     AppSettings settings(settingsPath());

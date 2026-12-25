@@ -22,6 +22,9 @@ class ProjectManager;
 namespace fusion::core {
 class SecretStore;
 }
+namespace fusion::guest {
+class GuestServer;
+}
 namespace fusion::inputs {
 class InputManager;
 class InputSource;
@@ -127,6 +130,8 @@ public:
     void setWindowCaptureSystem(media::WindowCaptureSystem* system) { m_windowSystem = system; }
     // Credential store for IP camera passwords (not owned).
     void setSecretStore(core::SecretStore* secrets) { m_secrets = secrets; }
+    // Guest server of remote guest inputs, for their links (not owned).
+    void setGuestServer(guest::GuestServer* server) { m_guestServer = server; }
     [[nodiscard]] int layersInUse() const;
     [[nodiscard]] bool canRestoreLayers() const;
     [[nodiscard]] int savedLayerCount() const;
@@ -205,6 +210,14 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap visualizerSettings(const QString& inputId) const;
     [[nodiscard]] Q_INVOKABLE QVariantList audioBuses() const;
     Q_INVOKABLE bool saveVisualizer(const QString& inputId, const QVariantMap& values);
+    // Remote guest (empty id: the defaults of a new one): {name, links (one per address of
+    // this computer), port, connected, waiting, status, problem (this build or system cannot receive
+    // guests)}. saveRemoteGuest adds one with a new link (empty id) or renames it; returns
+    // its id, empty on failure.
+    [[nodiscard]] Q_INVOKABLE QVariantMap remoteGuestSettings(const QString& inputId) const;
+    Q_INVOKABLE QString saveRemoteGuest(const QString& inputId, const QVariantMap& values);
+    Q_INVOKABLE void disconnectGuest(const QString& inputId);
+    Q_INVOKABLE void copyText(const QString& text) const;
     // On Program: directly, on a layer, or as a layer of the Program scene.
     [[nodiscard]] Q_INVOKABLE bool isOnAir(const QString& inputId) const;
     [[nodiscard]] Q_INVOKABLE QString fileFromUrl(const QUrl& url) const;
@@ -350,6 +363,7 @@ private:
     QPointer<media::DeviceMonitor> m_audioMonitor;
     QPointer<media::DeviceMonitor> m_ndiMonitor;
     core::SecretStore* m_secrets = nullptr;
+    guest::GuestServer* m_guestServer = nullptr;
     media::WindowCaptureSystem* m_windowSystem = nullptr;
     QVariantList m_windows;
     QString m_windowStatus;

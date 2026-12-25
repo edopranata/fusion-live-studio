@@ -22,6 +22,8 @@ Q_DECLARE_LOGGING_CATEGORY(lcOutput)
 Q_DECLARE_LOGGING_CATEGORY(lcPtz)
 // MIDI controllers.
 Q_DECLARE_LOGGING_CATEGORY(lcMidi)
+// Remote guests (guest server and calls).
+Q_DECLARE_LOGGING_CATEGORY(lcGuest)
 
 } // namespace fusion
 

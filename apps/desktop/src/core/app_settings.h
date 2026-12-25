@@ -83,6 +83,8 @@ struct AppSettingsData {
     // (empty: none) and the mappings of its buttons and faders (midi::mappingsToJson).
     QString midiPort;
     QJsonArray midiMappings;
+    // Remote guests (M7): port of the guest server (HTTPS) on this machine.
+    int guestPort = 7443;
 
     bool operator==(const AppSettingsData&) const = default;
 };
@@ -152,6 +154,8 @@ public:
     // An empty name falls back to the default.
     void setNdiOutputName(const QString& name);
     void setMidiPort(const QString& port) { m_data.midiPort = port; }
+    // 1024-65535; anything else keeps the default.
+    void setGuestPort(int port) { m_data.guestPort = port >= 1024 && port <= 65535 ? port : 7443; }
     void setMidiMappings(const QJsonArray& mappings) { m_data.midiMappings = mappings; }
 
 private:

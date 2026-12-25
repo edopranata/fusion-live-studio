@@ -41,6 +41,18 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
     gstreamer-audio-1.0>=1.20
     gstreamer-pbutils-1.0>=1.20
     gio-2.0)
+# Remote guests (WebRTC): GStreamer's WebRTC and SDP libraries (gst-plugins-bad, -base).
+# Without them the remote guest input reports that this build cannot receive guests.
+pkg_check_modules(GST_WEBRTC IMPORTED_TARGET gstreamer-webrtc-1.0>=1.20 gstreamer-sdp-1.0>=1.20)
+find_package(OpenSSL 3)
+set(FUSION_HAS_OPENSSL ${OPENSSL_FOUND})
+if(GST_WEBRTC_FOUND)
+    set(FUSION_HAS_WEBRTC ON)
+    message(STATUS "GStreamer WebRTC ${GST_WEBRTC_gstreamer-webrtc-1.0_VERSION}: remote guests enabled")
+else()
+    set(FUSION_HAS_WEBRTC OFF)
+    message(STATUS "GStreamer WebRTC not found: remote guests disabled")
+endif()
 qt_standard_project_setup(REQUIRES 6.5)
 if(WIN32)
     # windows.h would otherwise define min and max as macros (std::min, numeric_limits::max).

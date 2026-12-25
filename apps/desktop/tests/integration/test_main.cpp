@@ -19,6 +19,11 @@ int main(int argc, char** argv)
     if (qEnvironmentVariableIsEmpty("QTWEBENGINE_DISABLE_SANDBOX")) {
         qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
     }
+    // The remote guest's page opens a camera and a microphone: Chromium's own test devices
+    // (a moving picture and a beep), never this computer's.
+    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    flags += " --use-fake-device-for-media-stream";
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.trimmed());
     fusion::browser::initializeBeforeApplication();
 #endif
     QGuiApplication app(argc, argv);

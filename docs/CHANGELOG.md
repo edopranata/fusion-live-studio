@@ -5,6 +5,17 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Remote guest input, part 1: on the local network (*Add Input › Network › Remote Guest*).
+  The input's dialog shows a guest link (one per address of this computer) to send to the
+  guest, who opens it in Chrome, Edge, Safari or Firefox on a phone or computer, allows the
+  camera and microphone and joins. The guest is then a source like a camera: Preview,
+  Program, layers, scenes, its own mixer channel (mute there) and ISO recording. *Disconnect
+  Guest* (tile menu or dialog) ends the call; the input waits for the guest again. The guest
+  server (HTTPS, port 7443, `remote_guest.port` in the settings) runs only while a remote
+  guest input does. Its certificate is made by the computer itself, so the guest's browser
+  warns once that the connection is not private. WebRTC through GStreamer's `webrtcbin`
+  (macOS: `brew install libnice-gstreamer`). Guests over the internet, and the guest seeing
+  and hearing the show, come in later parts.
 - MIDI controller (*Settings › MIDI Controller*): choose the controller's port, then Learn:
   press a button or move a fader to map it to CUT, AUTO, an input on Preview (1–9), the
   master fader and mute, or the fader and mute of an audio channel (1–8). Buttons can be

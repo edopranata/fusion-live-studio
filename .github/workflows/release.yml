@@ -53,7 +53,7 @@ jobs:
           fi
 
       - name: Install dependencies
-        run: brew install cmake ninja pkg-config qt gstreamer googletest qtkeychain
+        run: brew install cmake ninja pkg-config qt gstreamer libnice-gstreamer googletest qtkeychain
 
       - name: Release notes
         if: github.ref_type == 'tag'

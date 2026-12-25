@@ -490,6 +490,14 @@ Panel {
         onSlideshowRequested: slideshowDialog.openAdd()
         onPlaylistRequested: playlistDialog.openAdd()
         onVisualizerRequested: visualizerDialog.openAdd()
+        onRemoteGuestRequested: remoteGuestDialog.openAdd()
+    }
+
+    RemoteGuestDialog {
+        id: remoteGuestDialog
+        inputModel: root.inputModel
+        parent: Overlay.overlay
+        anchors.centerIn: parent
     }
 
     VisualizerDialog {
@@ -680,6 +688,21 @@ Panel {
             onTriggered: visualizerDialog.openEdit(root.menuInputId)
         }
         IconMenuItem {
+            text: qsTr("Guest Link…")
+            iconName: "link"
+            visible: root.menuInputType === "remote_guest"
+            height: visible ? implicitHeight : 0
+            onTriggered: remoteGuestDialog.openEdit(root.menuInputId)
+        }
+        IconMenuItem {
+            text: qsTr("Disconnect Guest")
+            iconName: "phone-off"
+            visible: root.menuInputType === "remote_guest"
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.disconnectGuest(root.menuInputId)
+        }
+        IconMenuItem {
             text: qsTr("Play / Pause Playlist")
             iconName: "play"
             visible: root.menuInputType === "playlist"
@@ -846,6 +869,8 @@ Panel {
             playlistDialog.openEdit(inputId)
         } else if (type === "visualizer") {
             visualizerDialog.openEdit(inputId)
+        } else if (type === "remote_guest") {
+            remoteGuestDialog.openEdit(inputId)
         } else {
             root.inputModel.setPreviewInput(inputId)
             root.picture.adjusting = true

@@ -20,7 +20,7 @@ this guide there (`cd apps/desktop`), and read the paths relative to it.
 
 ```bash
 xcode-select --install                     # Command Line Tools, if missing
-brew install cmake ninja pkg-config qt gstreamer googletest qtkeychain ffmpeg
+brew install cmake ninja pkg-config qt gstreamer libnice-gstreamer googletest qtkeychain ffmpeg
 scripts/setup/check_environment.sh         # verifies tools and GStreamer elements
 ```
 

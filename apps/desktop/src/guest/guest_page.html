@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Join as a guest · Fusion Live Studio</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #15171c; color: #e8eaee; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 32px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .lead { color: #9aa1ad; margin: 0 0 16px; font-size: 14px; }
+  .preview { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+  video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  .badge { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 6px; font-size: 12px;
+           font-weight: 600; background: rgba(0,0,0,.6); }
+  .badge.live { background: #d23c3c; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+  input[type=text] { flex: 1 1 200px; padding: 10px 12px; border-radius: 8px; border: 1px solid #343944;
+                     background: #1d2027; color: inherit; font-size: 15px; }
+  button { padding: 10px 16px; border-radius: 8px; border: 1px solid #343944; background: #262a33; color: inherit;
+           font-size: 15px; cursor: pointer; }
+  button.primary { background: #2f6fed; border-color: #2f6fed; color: #fff; font-weight: 600; }
+  button.danger { background: #b83a3a; border-color: #b83a3a; color: #fff; }
+  button.off { background: #4a2b2b; border-color: #6a3434; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { margin-top: 14px; font-size: 14px; color: #c4c9d2; min-height: 1.4em; }
+  #status.problem { color: #ff8f8f; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Join the show as a guest</h1>
+  <p class="lead">Your camera and microphone go to the host's production. The host decides when you are on air.</p>
+  <div class="preview">
+    <video id="preview" autoplay playsinline muted></video>
+    <span id="badge" class="badge">Not connected</span>
+  </div>
+  <div class="row" id="joinRow">
+    <input id="name" type="text" maxlength="60" placeholder="Your name (optional)" autocomplete="name">
+    <button id="join" class="primary">Join</button>
+  </div>
+  <div class="row" id="callRow" hidden>
+    <button id="mic">Mute microphone</button>
+    <button id="cam">Turn camera off</button>
+    <button id="leave" class="danger">Leave</button>
+  </div>
+  <div id="status">Allow the camera and microphone when the browser asks.</div>
+</main>
+<script>
+(() => {
+  "use strict";
+  const base = location.pathname.replace(/\/+$/, "");
+  const $ = id => document.getElementById(id);
+  let pc = null, stream = null, session = "", poll = 0, state = "idle";
+
+  function show(text, problem) {
+    $("status").textContent = text;
+    $("status").classList.toggle("problem", !!problem);
+  }
+  function setState(next) {
+    state = next;
+    const inCall = next === "connecting" || next === "live";
+    $("joinRow").hidden = inCall;
+    $("callRow").hidden = !inCall;
+    $("join").disabled = next === "starting";
+    $("badge").textContent = next === "live" ? "Connected" : next === "connecting" ? "Connecting…" : "Not connected";
+    $("badge").classList.toggle("live", next === "live");
+  }
+
+  // VP8 and Opus first: the host decodes them everywhere.
+  function prefer(transceiver, kind, mime) {
+    if (!transceiver.setCodecPreferences || !window.RTCRtpReceiver || !RTCRtpReceiver.getCapabilities) return;
+    const caps = RTCRtpSender.getCapabilities ? RTCRtpSender.getCapabilities(kind) : RTCRtpReceiver.getCapabilities(kind);
+    if (!caps) return;
+    const first = caps.codecs.filter(c => c.mimeType.toLowerCase() === mime);
+    const rest = caps.codecs.filter(c => c.mimeType.toLowerCase() !== mime);
+    try { transceiver.setCodecPreferences(first.concat(rest)); } catch (e) { /* keep the browser's order */ }
+  }
+
+  function gathered(peer) {
+    if (peer.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise(resolve => {
+      const done = () => { peer.removeEventListener("icegatheringstatechange", check); resolve(); };
+      const check = () => { if (peer.iceGatheringState === "complete") done(); };
+      peer.addEventListener("icegatheringstatechange", check);
+      setTimeout(done, 3000); // enough for the addresses of this network
+    });
+  }
+
+  async function join() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      show("This browser cannot open the camera here. Open the link exactly as the host sent it (it starts with https://).", true);
+      return;
+    }
+    setState("starting");
+    show("Opening the camera and microphone…");
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) {
+      setState("idle");
+      show("The camera or microphone could not be opened (" + e.name + "). Allow them for this page and try again.", true);
+      return;
+    }
+    $("preview").srcObject = stream;
+    setState("connecting");
+    show("Connecting to the host…");
+    try {
+      pc = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
+      pc.addEventListener("connectionstatechange", () => {
+        if (!pc) return;
+        if (pc.connectionState === "connected") {
+          setState("live");
+          show("You are connected. The host can see and hear you now.");
+        } else if (pc.connectionState === "failed") {
+          end("The connection to the host failed. Check that you are on the same network as the host, then join again.", true);
+        }
+      });
+      for (const track of stream.getTracks()) {
+        const transceiver = pc.addTransceiver(track, { direction: "sendonly", streams: [stream] });
+        prefer(transceiver, track.kind, track.kind === "video" ? "video/vp8" : "audio/opus");
+        if (track.kind === "video") {
+          const parameters = transceiver.sender.getParameters();
+          if (parameters.encodings && parameters.encodings.length) {
+            parameters.encodings[0].maxBitrate = 2500000;
+            transceiver.sender.setParameters(parameters).catch(() => {});
+          }
+        }
+      }
+      await pc.setLocalDescription(await pc.createOffer());
+      await gathered(pc);
+      const response = await fetch(base + "/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sdp: pc.localDescription.sdp, name: $("name").value.trim() }),
+      });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok || !answer.sdp) {
+        end(answer.error || "The host could not take the call.", true);
+        return;
+      }
+      session = answer.session || "";
+      await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+      poll = setInterval(checkStatus, 3000);
+    } catch (e) {
+      end("The call could not be started: " + (e.message || e), true);
+    }
+  }
+
+  async function checkStatus() {
+    if (!session) return;
+    try {
+      const response = await fetch(base + "/status?session=" + encodeURIComponent(session), { cache: "no-store" });
+      const status = await response.json();
+      if (!status.live) end("The host ended the call.", false);
+    } catch (e) { /* the host's computer may be busy; asked again soon */ }
+  }
+
+  function end(text, problem) {
+    clearInterval(poll);
+    poll = 0;
+    if (pc) { pc.close(); pc = null; }
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    $("preview").srcObject = null;
+    session = "";
+    setState("idle");
+    show(text, problem);
+    $("join").textContent = "Join again";
+  }
+
+  function leave() {
+    if (session) {
+      const body = JSON.stringify({ session });
+      if (!navigator.sendBeacon || !navigator.sendBeacon(base + "/leave", new Blob([body], { type: "application/json" }))) {
+        fetch(base + "/leave", { method: "POST", body, keepalive: true }).catch(() => {});
+      }
+    }
+    end("You left the call.", false);
+  }
+
+  function toggle(kind, button, onText, offText) {
+    if (!stream) return;
+    for (const track of stream.getTracks()) {
+      if (track.kind === kind) track.enabled = !track.enabled;
+    }
+    const on = stream.getTracks().some(t => t.kind === kind && t.enabled);
+    button.textContent = on ? onText : offText;
+    button.classList.toggle("off", !on);
+  }
+
+  $("join").addEventListener("click", join);
+  $("leave").addEventListener("click", leave);
+  $("mic").addEventListener("click", () => toggle("audio", $("mic"), "Mute microphone", "Unmute microphone"));
+  $("cam").addEventListener("click", () => toggle("video", $("cam"), "Turn camera off", "Turn camera on"));
+  addEventListener("pagehide", () => { if (session) leave(); });
+  window.fusionGuest = { join, leave, state: () => state };
+})();
+</script>
+</body>
+</html>

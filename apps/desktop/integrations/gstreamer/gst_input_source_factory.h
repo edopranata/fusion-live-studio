@@ -11,6 +11,9 @@
 namespace fusion::core {
 class SecretStore;
 }
+namespace fusion::guest {
+class GuestServer;
+}
 
 namespace fusion::media {
 
@@ -34,6 +37,9 @@ public:
     // Captures windows for window inputs; without one they say that the system cannot. Not
     // owned; must outlive the sources.
     void setWindowCaptureSystem(WindowCaptureSystem* system) { m_windowSystem = system; }
+    // Guest server of remote guest inputs; without one they report that guests cannot join.
+    // Not owned; must outlive the sources.
+    void setGuestServer(guest::GuestServer* server) { m_guestServer = server; }
     // Renders the pages of browser inputs (Qt WebEngine); without one, browser inputs
     // report that this build cannot show web pages.
     void setPageRendererFactory(PageRendererFactory factory) { m_pageRenderers = std::move(factory); }
@@ -59,6 +65,7 @@ private:
     PageRendererFactory m_documentRenderers;
     PageRendererFactory m_slideshowRenderers;
     WindowCaptureSystem* m_windowSystem = nullptr;
+    guest::GuestServer* m_guestServer = nullptr;
     // Declared before the executor: destroyed after it, i.e. after every pipeline stopped.
     SampleHub m_sampleHub;
     SampleHub m_audioHub;

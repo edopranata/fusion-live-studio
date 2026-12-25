@@ -142,6 +142,7 @@ Result<void> AppSettings::load()
     const QJsonObject midi = root.value(QStringLiteral("midi")).toObject();
     m_data.midiPort = midi.value(QStringLiteral("port")).toString();
     m_data.midiMappings = midi.value(QStringLiteral("mappings")).toArray();
+    setGuestPort(root.value(QStringLiteral("remote_guest")).toObject().value(QStringLiteral("port")).toInt(7443));
     return {};
 }
 
@@ -202,6 +203,7 @@ Result<void> AppSettings::save() const
     root.insert(QStringLiteral("ndi_output"), QJsonObject{{QStringLiteral("name"), m_data.ndiOutputName}});
     root.insert(QStringLiteral("midi"), QJsonObject{{QStringLiteral("port"), m_data.midiPort},
                                                     {QStringLiteral("mappings"), m_data.midiMappings}});
+    root.insert(QStringLiteral("remote_guest"), QJsonObject{{QStringLiteral("port"), m_data.guestPort}});
 
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly)) {

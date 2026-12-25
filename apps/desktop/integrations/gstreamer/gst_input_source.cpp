@@ -15,6 +15,8 @@
 #include "gstreamer/gst_utils.h"
 #include "gstreamer/sample_hub.h"
 #include "gstreamer/sound_picture.h"
+#include "gstreamer/webrtc_guest.h"
+#include "guest/guest_link.h"
 
 #include <QByteArray>
 #include <QFileInfo>
@@ -22,6 +24,7 @@
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QRandomGenerator>
+#include <QUuid>
 
 #include <gst/app/gstappsink.h>
 #include <gst/app/gstappsrc.h>
@@ -1069,6 +1072,36 @@ void linkDecodedStream(GstElement*, GstPad* pad, gpointer data)
     gst_object_unref(sinkPad);
 }
 
+// webrtcbin adds a pad per stream of the guest (RTP); a decodebin decodes it, and its
+// picture or sound goes to the branch of its kind.
+void decodeGuestStream(GstElement* webrtc, GstPad* pad, gpointer data)
+{
+    if (GST_PAD_DIRECTION(pad) != GST_PAD_SRC) {
+        return;
+    }
+    GstObject* parent = gst_element_get_parent(webrtc);
+    if (!parent) {
+        return;
+    }
+    GstElement* decoder = gst_element_factory_make("decodebin", nullptr);
+    if (!decoder) {
+        gst_object_unref(parent);
+        return;
+    }
+    g_signal_connect_data(decoder, "pad-added", G_CALLBACK(linkDecodedStream),
+                          new StreamBranches(*static_cast<StreamBranches*>(data)),
+                          [](gpointer branches, GClosure*) { delete static_cast<StreamBranches*>(branches); },
+                          static_cast<GConnectFlags>(0));
+    gst_bin_add(GST_BIN(parent), decoder);
+    gst_element_sync_state_with_parent(decoder);
+    GstPad* sinkPad = gst_element_get_static_pad(decoder, "sink");
+    if (gst_pad_link(pad, sinkPad) != GST_PAD_LINK_OK) {
+        qCWarning(lcGuest) << "A stream of the guest could not be decoded";
+    }
+    gst_object_unref(sinkPad);
+    gst_object_unref(parent);
+}
+
 // RTSP options and credentials for the source uridecodebin creates. The strings are owned
 // by the signal connection and freed with it.
 struct RtspCredentials {
@@ -1102,6 +1135,10 @@ void setUpRtspSource(GstElement*, GstElement* source, gpointer data)
 
 constexpr int kWindowRepeatMs = 500;
 constexpr int kNdiRetryMs = 3000;
+// A remote guest whose connection dropped is waited for this long before the call ends.
+constexpr int kGuestLostMs = 10000;
+// ICE gathering of a guest's call on this side (host candidates only: fast).
+constexpr int kGuestGatherMs = 3000;
 // A lost IP camera or NDI source: this many quick tries (kNdiRetryMs apart), then a try
 // every kSlowRetryMs until it is back, so a camera that comes back during the show
 // returns by itself without the laptop trying it all the time.
@@ -1222,6 +1259,9 @@ GstInputSource::GstInputSource(application::InputDefinition definition,
             start();
         }
     });
+    m_guestLostTimer.setSingleShot(true);
+    m_guestLostTimer.setInterval(kGuestLostMs);
+    connect(&m_guestLostTimer, &QTimer::timeout, this, [this]() { endGuestCall(tr("the connection was lost")); });
     if (usesDevice() && m_deviceMonitor) {
         connect(m_deviceMonitor, &DeviceMonitor::deviceAdded, this, &GstInputSource::onDeviceAdded);
         connect(m_deviceMonitor, &DeviceMonitor::deviceRemoved, this,
@@ -1232,6 +1272,10 @@ GstInputSource::GstInputSource(application::InputDefinition definition,
 GstInputSource::~GstInputSource()
 {
     m_wantRunning = false;
+    if (m_definition.type == InputType::RemoteGuest) {
+        endGuestCall(tr("the input was removed"));
+        unregisterGuest();
+    }
     teardown(false);
 }
 
@@ -1283,6 +1327,10 @@ void GstInputSource::start()
     if (application::isTextFromNewerVersion(m_definition)) {
         setStatus(inputs::InputStatus::Error,
                   tr("This text input was made with a newer version of Fusion Live Studio. Update the application to show it."));
+        return;
+    }
+    if (m_definition.type == InputType::RemoteGuest && m_guestOffer.isEmpty()) {
+        waitForGuest(); // the guest's offer starts the pipeline
         return;
     }
     if (followSharedCamera()) {
@@ -1381,6 +1429,9 @@ void GstInputSource::start()
         m_soundSrc = GST_ELEMENT(gst_object_ref(soundSrc));
     }
     followBusSound(built.value().busSoundSrc);
+    if (GstElement* webrtc = built.value().webrtc) {
+        m_webrtc = GST_ELEMENT(gst_object_ref(webrtc));
+    }
 
     setPlayback({});
     m_seekBeforePlay = false;
@@ -1420,6 +1471,9 @@ void GstInputSource::start()
         startWindowCapture();
     } else if (m_pageSrc) {
         startPageRenderer();
+    }
+    if (m_webrtc) {
+        answerGuest(); // after the pipeline was started: the same executor, in order
     }
 }
 
@@ -1625,12 +1679,20 @@ void GstInputSource::stop()
     m_networkRetries = 0; // Reconnect (stop, start) begins with quick tries again
     m_captureChoice = 0; // a new start (Reconnect) tries the best mode left again
     teardown(false);
+    if (m_definition.type == InputType::RemoteGuest) {
+        endGuestCall(tr("the input was switched off"));
+        unregisterGuest();
+    }
     setStatus(inputs::InputStatus::Stopped);
 }
 
 void GstInputSource::stopBlocking()
 {
     m_wantRunning = false;
+    if (m_definition.type == InputType::RemoteGuest) {
+        endGuestCall(tr("the input was switched off"));
+        unregisterGuest();
+    }
     teardown(true);
     setStatus(inputs::InputStatus::Stopped);
 }
@@ -2026,6 +2088,12 @@ void GstInputSource::teardown(bool blocking)
     m_stallTimer.stop();
     m_passwordReady = false; // read again on the next start
     m_password.clear();
+    m_guestLostTimer.stop();
+    m_guestConnected = false;
+    if (m_webrtc) {
+        gst_object_unref(m_webrtc);
+        m_webrtc = nullptr;
+    }
     if (m_following) {
         unfollowSharedCamera();
         return;
@@ -2261,7 +2329,8 @@ void GstInputSource::handleFrame(const QVideoFrame& frame)
     m_errorRetries = 0;
     m_networkRetries = 0;
     if (status() == inputs::InputStatus::Starting) {
-        setStatus(inputs::InputStatus::Running, pageProblem());
+        setStatus(inputs::InputStatus::Running,
+                  m_definition.type == InputType::RemoteGuest ? guestStatus() : pageProblem());
     }
     deliverFrame(frame);
 }
@@ -2279,6 +2348,10 @@ void GstInputSource::handleBusMessage(GstMessage* message)
         g_free(debug);
         teardown(false);
 
+        if (m_definition.type == InputType::RemoteGuest) {
+            endGuestCall(text);
+            return;
+        }
         if (retriesWhenUnavailable()) {
             // The source left the network or was never found: wait and try again.
             retryNetworkSource(text);
@@ -2357,6 +2430,10 @@ void GstInputSource::handleBusMessage(GstMessage* message)
             retryNetworkSource(tr("the stream ended"));
             return;
         }
+        if (m_definition.type == InputType::RemoteGuest) {
+            endGuestCall(tr("the guest's streams ended"));
+            return;
+        }
         m_wantRunning = false;
         teardown(false);
         setStatus(inputs::InputStatus::Stopped, tr("Playback finished."));
@@ -2371,16 +2448,27 @@ void GstInputSource::handleBusMessage(GstMessage* message)
         gst_message_parse_state_changed(message, nullptr, &newState, nullptr);
         const bool ready = newState == GST_STATE_PLAYING ||
                            (newState == GST_STATE_PAUSED && playsFile());
-        if (ready && status() == inputs::InputStatus::Starting) {
+        // A remote guest runs with its first picture (handleFrame), not when its pipeline does.
+        if (ready && status() == inputs::InputStatus::Starting && m_definition.type != InputType::RemoteGuest) {
             setStatus(inputs::InputStatus::Running, pageProblem());
         }
         return;
     }
     case GST_MESSAGE_APPLICATION: {
         const GstStructure* structure = gst_message_get_structure(message);
+        if (structure && gst_structure_has_name(structure, kGuestConnectionMessage)) {
+            int state = 0;
+            gst_structure_get_int(structure, "state", &state);
+            onGuestConnection(state);
+            return;
+        }
         if (structure && gst_structure_has_name(structure, kStateChangeFailed) &&
             status() != inputs::InputStatus::Error) {
             teardown(false);
+            if (m_definition.type == InputType::RemoteGuest) {
+                endGuestCall(tr("its pipeline could not be started"));
+                return;
+            }
             setStatus(inputs::InputStatus::Error, tr("The input could not be started."));
         }
         return;
@@ -2527,6 +2615,8 @@ Result<GstInputSource::Pipeline> GstInputSource::buildPipeline()
         return buildWindow();
     case InputType::Visualizer:
         return buildVisualizer();
+    case InputType::RemoteGuest:
+        return buildRemoteGuest();
     }
     return linkFailure(m_definition.name);
 }
@@ -3404,6 +3494,224 @@ void GstInputSource::setPlaybackRate(double rate)
         }
         gst_object_unref(pipeline);
     });
+}
+
+Result<GstInputSource::Pipeline> GstInputSource::buildRemoteGuest()
+{
+    if (auto available = webrtcAvailability(); !available) {
+        return available.error();
+    }
+    GstElement* webrtc = makeGuestWebRtc(m_guestServer && m_guestServer->loopbackOnly());
+    if (!webrtc) {
+        return linkFailure(m_definition.name);
+    }
+    auto made = makeElements({"queue", "videoconvert", "capsfilter", "appsink", "queue"}, kModule);
+    if (!made) {
+        gst_object_unref(gst_object_ref_sink(webrtc));
+        return made.error();
+    }
+    auto& e = made.value();
+    // As an IP camera: pictures and sound leave at their time, after webrtcbin's jitter
+    // buffers; leaky queues drop old data for a late consumer.
+    for (GstElement* queue : {e[0], e[4]}) {
+        g_object_set(queue, "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time", kRtspQueueTime,
+                     nullptr);
+        gst_util_set_object_arg(G_OBJECT(queue), "leaky", "downstream");
+    }
+    configureConverter(e[1]);
+    configureTail(e[2], e[3], true);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), webrtc, e[0], e[1], e[2], e[3], e[4], nullptr);
+    const AudioTail tail = addAudioTail(GST_BIN(pipeline), true);
+    if (!tail.sink || !gst_element_link_many(e[0], e[1], e[2], e[3], nullptr) || !gst_element_link(e[4], tail.first)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    g_signal_connect_data(webrtc, "pad-added", G_CALLBACK(decodeGuestStream), new StreamBranches{e[0], e[4]},
+                          [](gpointer data, GClosure*) { delete static_cast<StreamBranches*>(data); },
+                          static_cast<GConnectFlags>(0));
+    Pipeline built;
+    built.pipeline = pipeline;
+    built.appSink = e[3];
+    built.audioSink = tail.sink;
+    built.webrtc = webrtc;
+    return built;
+}
+
+void GstInputSource::waitForGuest()
+{
+    if (auto available = webrtcAvailability(); !available) {
+        setStatus(inputs::InputStatus::Error, available.error().userMessage());
+        return;
+    }
+    if (!m_guestServer) {
+        setStatus(inputs::InputStatus::Error, tr("Remote guests cannot join here: there is no guest server."));
+        return;
+    }
+    const QString token = m_definition.settings.value(QLatin1String(keys::kGuestToken)).toString();
+    if (m_guestToken != token) {
+        unregisterGuest();
+        if (auto added = m_guestServer->addGuest(token, this); !added) {
+            qCWarning(lcGuest).noquote() << "Remote guest input" << m_definition.name << ":"
+                                         << added.error().description;
+            setStatus(inputs::InputStatus::Error, added.error().userMessage());
+            return;
+        }
+        m_guestToken = token;
+        qCInfo(lcGuest).noquote() << "Remote guest input" << m_definition.name << "waits for its guest ("
+                                  << guest::guestTokenForLog(token) << ")";
+    }
+    setStatus(inputs::InputStatus::Disconnected,
+              tr("Waiting for the guest. Send them the guest link (input menu › Guest Link)."));
+}
+
+void GstInputSource::unregisterGuest()
+{
+    if (m_guestServer && !m_guestToken.isEmpty()) {
+        m_guestServer->removeGuest(m_guestToken, this);
+    }
+    m_guestToken.clear();
+}
+
+void GstInputSource::offerFromGuest(const QString& sdp, const QString& guestName, AnswerCallback done)
+{
+    if (!m_wantRunning) {
+        done(makeError(ErrorCode::NotFound, kModule, tr("The host has switched this guest input off.")));
+        return;
+    }
+    if (!m_guestSession.isEmpty()) {
+        endGuestCall(tr("the guest joined again"));
+    }
+    m_guestOffer = sdp.toUtf8();
+    m_guestName = guestName.trimmed();
+    m_guestSession = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_guestAnswer = std::move(done);
+    // The guest's name is not logged: it is what a person typed.
+    qCInfo(lcGuest).noquote() << "A guest joins remote guest input" << m_definition.name;
+    start();
+    if (!m_pipeline) {
+        // Could not be built: the input shows why (Error); the guest's page is told too.
+        if (auto answer = std::exchange(m_guestAnswer, {})) {
+            answer(makeError(ErrorCode::InvalidData, kModule, statusMessage()));
+        }
+        m_guestSession.clear();
+        m_guestOffer.clear();
+        m_guestName.clear();
+    }
+}
+
+void GstInputSource::answerGuest()
+{
+    auto* webrtc = GST_ELEMENT(gst_object_ref(m_webrtc));
+    const BridgePtr bridge = m_bridge;
+    const QByteArray offer = m_guestOffer;
+    const QString session = m_guestSession;
+    m_executor.post([bridge, webrtc, offer, session]() {
+        auto answer = answerGuestOffer(webrtc, offer, kGuestGatherMs);
+        gst_object_unref(webrtc);
+        std::lock_guard lock(bridge->mutex);
+        if (!bridge->owner) {
+            return; // the call ended meanwhile
+        }
+        QMetaObject::invokeMethod(
+            bridge->owner,
+            [bridge, session, answer = std::move(answer)]() {
+                GstInputSource* owner = nullptr;
+                {
+                    std::lock_guard innerLock(bridge->mutex);
+                    owner = bridge->owner;
+                }
+                if (!owner || owner->m_guestSession != session) {
+                    return;
+                }
+                AnswerCallback done = std::exchange(owner->m_guestAnswer, {});
+                if (!answer) {
+                    qCWarning(lcGuest).noquote() << "Remote guest input" << owner->m_definition.name << ":"
+                                                 << answer.error().description;
+                    if (done) {
+                        done(answer.error());
+                    }
+                    owner->endGuestCall(answer.error().description);
+                    return;
+                }
+                if (done) {
+                    done(Answer{answer.value(), session});
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void GstInputSource::onGuestConnection(int state)
+{
+    switch (static_cast<GuestConnection>(state)) {
+    case GuestConnection::Connected:
+        m_guestLostTimer.stop();
+        if (!m_guestConnected) {
+            qCInfo(lcGuest).noquote() << "The guest of" << m_definition.name << "is connected";
+        }
+        m_guestConnected = true;
+        return;
+    case GuestConnection::Disconnected:
+        // ICE may find its way again (a phone between networks): the call waits a while.
+        if (m_guestConnected && !m_guestLostTimer.isActive()) {
+            qCInfo(lcGuest).noquote() << "The guest of" << m_definition.name << "lost the connection; waiting"
+                                      << kGuestLostMs / 1000 << "s";
+            m_guestLostTimer.start();
+        }
+        return;
+    case GuestConnection::Failed:
+        endGuestCall(m_guestConnected ? tr("the connection was lost")
+                                      : tr("no connection could be made (are the guest and this computer on the same network?)"));
+        return;
+    case GuestConnection::New:
+    case GuestConnection::Connecting:
+    case GuestConnection::Closed:
+        return;
+    }
+}
+
+void GstInputSource::endGuestCall(const QString& reason)
+{
+    const bool hadCall = !m_guestSession.isEmpty();
+    if (hadCall) {
+        qCInfo(lcGuest).noquote() << "The guest call of" << m_definition.name << "ended:" << reason;
+    }
+    if (auto answer = std::exchange(m_guestAnswer, {})) {
+        answer(makeError(ErrorCode::NotFound, kModule, tr("The call ended: %1.").arg(reason)));
+    }
+    m_guestSession.clear();
+    m_guestOffer.clear();
+    m_guestName.clear();
+    teardown(false);
+    if (m_wantRunning) {
+        waitForGuest();
+    }
+}
+
+void GstInputSource::disconnectGuest()
+{
+    if (m_definition.type == InputType::RemoteGuest && !m_guestSession.isEmpty()) {
+        endGuestCall(tr("disconnected by the host"));
+    }
+}
+
+bool GstInputSource::guestSessionLive(const QString& session) const
+{
+    return !session.isEmpty() && session == m_guestSession;
+}
+
+void GstInputSource::guestLeft(const QString& session)
+{
+    if (guestSessionLive(session)) {
+        endGuestCall(tr("the guest left"));
+    }
+}
+
+QString GstInputSource::guestStatus() const
+{
+    return m_guestName.isEmpty() ? tr("The guest is connected.") : tr("%1 is connected.").arg(m_guestName);
 }
 
 } // namespace fusion::media
