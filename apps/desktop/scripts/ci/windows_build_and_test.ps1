@@ -1,5 +1,5 @@
 # Configures, builds and tests on Windows with MSVC. Run from a shell that has the MSVC
-# environment (x64 Native Tools prompt, or ilammy/msvc-dev-cmd on CI).
+# environment (x64 Native Tools prompt, or scripts/ci/windows_msvc_env.ps1 on CI).
 #
 # Usage: scripts/ci/windows_build_and_test.ps1 [-QtVersion 6.8.3] [-QtRoot C:\Qt]
 #                                              [-GstRoot C:\gstreamer\1.0\msvc_x86_64]

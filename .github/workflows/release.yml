@@ -37,7 +37,7 @@ jobs:
       run:
         working-directory: apps/desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Tag matches the project version
         if: github.ref_type == 'tag'
@@ -60,13 +60,13 @@ jobs:
       - name: Package
         run: scripts/packaging/macos/package.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-package
           path: apps/desktop/dist/*.dmg
           retention-days: 14
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag'
         with:
           name: release-notes
@@ -82,16 +82,16 @@ jobs:
     env:
       GST_ROOT: C:\gstreamer\1.0\msvc_x86_64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache Qt
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\Qt\${{ env.WINDOWS_QT_VERSION }}
           key: qt-${{ runner.os }}-${{ env.WINDOWS_QT_VERSION }}-msvc2022_64-multimedia-webengine-pdf
 
       - name: Cache GStreamer
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.GST_ROOT }}
           key: gstreamer-${{ runner.os }}-${{ env.WINDOWS_GST_VERSION }}-msvc-x86_64-devel
@@ -106,7 +106,8 @@ jobs:
           }
 
       - name: MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        shell: pwsh
+        run: scripts/ci/windows_msvc_env.ps1
 
       - name: Package
         shell: pwsh
@@ -114,7 +115,7 @@ jobs:
           FUSION_PROJECT_URL: ${{ github.server_url }}/${{ github.repository }}
         run: scripts/packaging/windows/package.ps1 -QtVersion $env:WINDOWS_QT_VERSION -GstRoot $env:GST_ROOT
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-package
           path: apps/desktop/dist/*.exe
@@ -126,7 +127,7 @@ jobs:
     needs: [macos, windows]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
 

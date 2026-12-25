@@ -7,7 +7,7 @@
 # signed: Windows SmartScreen asks once (More info > Run anyway). See docs/PACKAGING.md.
 #
 # Run from a shell with the MSVC environment (x64 Native Tools prompt, or
-# ilammy/msvc-dev-cmd on CI), after scripts/ci/windows_install_deps.ps1. Needs Inno Setup 6.
+# scripts/ci/windows_msvc_env.ps1 on CI), after scripts/ci/windows_install_deps.ps1. Needs Inno Setup 6.
 #
 # Usage: scripts/packaging/windows/package.ps1 [-QtVersion 6.8.3] [-QtRoot C:\Qt]
 #                                              [-GstRoot C:\gstreamer\1.0\msvc_x86_64] [-SkipBuild]

@@ -4,6 +4,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+- CI: GitHub actions moved off Node.js 20, which GitHub has deprecated (checkout v7, cache
+  v6, upload-artifact v7, download-artifact v8, setup-node v7, configure-pages v6); the
+  website is built with Node.js 24. The Windows jobs set up MSVC with
+  `scripts/ci/windows_msvc_env.ps1` (vswhere and `vcvars64.bat`) instead of the
+  `ilammy/msvc-dev-cmd` action, which still runs on Node.js 20 and is no longer updated.
+
 ## [0.3.0] - 2026-12-25
 
 Third pre-release: one Settings window, Lucide icons, credits, master output apart from
