@@ -40,6 +40,7 @@ add_executable(fusion_unit_tests
     unit/application/test_transition_settings.cpp
     unit/application/test_scenes.cpp
     unit/application/test_audio_settings.cpp
+    unit/application/test_slideshow.cpp
     unit/inputs/test_input_manager.cpp
     unit/inputs/test_page_keys.cpp
     unit/switcher/test_switcher.cpp
@@ -129,6 +130,8 @@ target_link_libraries(fusion_integration_tests PRIVATE
     Qt6::Network
     Qt6::Test)
 fusion_set_warnings(fusion_integration_tests)
+target_sources(fusion_integration_tests PRIVATE integration/test_slideshow.cpp)
+target_link_libraries(fusion_integration_tests PRIVATE fusion_slideshow)
 if(FUSION_HAS_WEBENGINE)
     target_sources(fusion_integration_tests PRIVATE
         integration/test_browser_input.cpp

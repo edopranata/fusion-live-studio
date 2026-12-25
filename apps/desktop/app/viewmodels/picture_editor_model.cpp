@@ -6,6 +6,7 @@
 #include "inputs/input_source.h"
 #include "switcher/switcher.h"
 
+#include <QHash>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -199,59 +200,40 @@ void PictureEditorModel::setAdjusting(bool adjusting)
 
 void PictureEditorModel::applyPreset(const QString& preset)
 {
-    PicturePlacement next = m_placement;
-    next.x = next.y = 0.0;
-    next.width = next.height = 1.0;
     if (preset == QLatin1String("fit")) {
-        next.fit = PictureFit::Fit;
+        apply(application::placementWithFit(m_placement, PictureFit::Fit));
     } else if (preset == QLatin1String("fill")) {
-        next.fit = PictureFit::Fill;
+        apply(application::placementWithFit(m_placement, PictureFit::Fill));
     } else if (preset == QLatin1String("stretch")) {
-        next.fit = PictureFit::Custom;
+        apply(application::placementWithFit(m_placement, PictureFit::Custom));
     } else {
         qCWarning(lcUi) << "Unknown picture preset" << preset;
-        return;
     }
-    apply(next);
 }
 
 void PictureEditorModel::setBox(double x, double y, double width, double height)
 {
-    PicturePlacement next = m_placement;
-    if (next.fit == PictureFit::Fill) {
-        // What Fill cut off stays cut off, or the picture would jump.
-        const application::PictureGeometry g = geometry();
-        next.cropLeft = g.sourceX;
-        next.cropTop = g.sourceY;
-        next.cropRight = 1.0 - g.sourceX - g.sourceWidth;
-        next.cropBottom = 1.0 - g.sourceY - g.sourceHeight;
-    }
-    next.fit = PictureFit::Custom;
-    next.x = x;
-    next.y = y;
-    next.width = width;
-    next.height = height;
-    apply(next);
+    const auto& project = m_projectManager.currentProject();
+    const bool shapes = project && !m_sourceSize.isEmpty() && project->settings.video.height > 0;
+    const double sourceShape = shapes ? static_cast<double>(m_sourceSize.width()) / m_sourceSize.height() : 1.0;
+    const double canvasShape =
+        shapes ? static_cast<double>(project->settings.video.width) / project->settings.video.height : 1.0;
+    apply(application::placementWithBox(m_placement, sourceShape, canvasShape, x, y, width, height));
 }
 
 void PictureEditorModel::setCrop(const QString& edge, double value)
 {
-    PicturePlacement next = m_placement;
-    // The edge being changed gives way to the opposite one (clampedPlacement).
-    const auto limited = [value](double opposite) { return std::clamp(value, 0.0, std::max(0.0, 0.95 - opposite)); };
-    if (edge == QLatin1String("left")) {
-        next.cropLeft = limited(next.cropRight);
-    } else if (edge == QLatin1String("right")) {
-        next.cropRight = limited(next.cropLeft);
-    } else if (edge == QLatin1String("top")) {
-        next.cropTop = limited(next.cropBottom);
-    } else if (edge == QLatin1String("bottom")) {
-        next.cropBottom = limited(next.cropTop);
-    } else {
+    using application::CropEdge;
+    static const QHash<QString, CropEdge> edges{{QStringLiteral("left"), CropEdge::Left},
+                                                {QStringLiteral("right"), CropEdge::Right},
+                                                {QStringLiteral("top"), CropEdge::Top},
+                                                {QStringLiteral("bottom"), CropEdge::Bottom}};
+    const auto found = edges.constFind(edge);
+    if (found == edges.cend()) {
         qCWarning(lcUi) << "Unknown crop edge" << edge;
         return;
     }
-    apply(next);
+    apply(application::placementWithCrop(m_placement, *found, value));
 }
 
 void PictureEditorModel::setStyle(const QString& key, const QVariant& value)

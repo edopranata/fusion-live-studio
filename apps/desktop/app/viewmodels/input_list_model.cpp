@@ -3,6 +3,7 @@
 #include "clip_controls.h"
 
 #include "application/project_manager.h"
+#include "application/slideshow.h"
 #include "application/text_input.h"
 #include "core/logging.h"
 #include "core/secret_store.h"
@@ -14,16 +15,22 @@
 #include "inputs/input_manager.h"
 #include "inputs/input_source.h"
 #include "inputs/page_keys.h"
+#include "slideshow/slide_thumbnails.h"
 #include "switcher/switcher.h"
 
+#include <QCollator>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
 #include <QVideoSink>
 
 #include <algorithm>
+#include <optional>
 
 namespace fusion::ui {
 
@@ -60,6 +67,8 @@ QString typeLabel(InputType type)
         return QObject::tr("Window");
     case InputType::Document:
         return QObject::tr("PDF");
+    case InputType::Slideshow:
+        return QObject::tr("Slideshow");
     }
     return {};
 }
@@ -225,7 +234,10 @@ QVariant InputListModel::data(const QModelIndex& index, int role) const
     case AudioMutedRole:
         return input->audio.muted;
     case PageRole:
-        return input->type == InputType::Document ? clip::shownPage(*input, source) : 0;
+        if (input->type == InputType::Document) {
+            return clip::shownPage(*input, source);
+        }
+        return input->type == InputType::Slideshow && source ? source->playback().page : 0;
     case PageCountRole:
         return source ? source->playback().pageCount : 0;
     default:
@@ -892,6 +904,251 @@ bool InputListModel::addDocument(const QUrl& fileUrl)
     const QString path = localPath(fileUrl);
     return addInput(static_cast<int>(InputType::Document), QFileInfo(path).completeBaseName(),
                     QJsonObject{{QLatin1String(keys::kFilePath), path}});
+}
+
+namespace {
+
+// picture: the slide's own placement as JSON text, empty for the slideshow's default (a
+// text, as QML list models keep nested objects badly).
+QVariantMap slideEntry(const QString& file, int ownDurationMs, const QString& picture = {})
+{
+    return {{QStringLiteral("file"), file},
+            {QStringLiteral("name"), QFileInfo(file).fileName()},
+            {QStringLiteral("durationMs"), ownDurationMs},
+            {QStringLiteral("picture"), picture}};
+}
+
+QString placementText(const application::PicturePlacement& placement)
+{
+    return QString::fromUtf8(QJsonDocument(application::placementToJson(placement)).toJson(QJsonDocument::Compact));
+}
+
+// A slide's own placement from the dialog's text; nothing for the default or odd text.
+std::optional<application::PicturePlacement> placementOfText(const QString& text)
+{
+    const QJsonObject json = QJsonDocument::fromJson(text.toUtf8()).object();
+    if (json.isEmpty()) {
+        return std::nullopt;
+    }
+    application::PicturePlacement placement = application::placementFromJson(json);
+    placement.style = {};
+    return placement;
+}
+
+application::PictureFit fitOfName(const QString& name)
+{
+    for (const application::PictureFit fit : {application::PictureFit::Fill, application::PictureFit::Custom}) {
+        if (name == application::pictureFitName(fit)) {
+            return fit;
+        }
+    }
+    return application::PictureFit::Fit;
+}
+
+bool isPictureFile(const QFileInfo& info)
+{
+    return info.isFile() && application::imageFileExtensions().contains(info.suffix().toLower());
+}
+
+} // namespace
+
+QVariantMap InputListModel::slideshowSettings(const QString& inputId) const
+{
+    namespace show = application::slideshow_settings;
+    const InputDefinition* found = m_projectManager.findInput(parseId(inputId));
+    const InputDefinition input = found && found->type == InputType::Slideshow
+                                      ? *found
+                                      : application::makeInputDefinition(InputType::Slideshow, tr("Slideshow"));
+    QVariantList slides;
+    for (const application::Slide& slide : application::slideshowSlides(input)) {
+        slides.append(slideEntry(slide.file, slide.ownDuration ? slide.durationMs : 0,
+                                 slide.ownPlacement ? placementText(slide.placement) : QString()));
+    }
+    return {
+        {QStringLiteral("name"), found ? input.name : uniqueName(tr("Slideshow"))},
+        {QStringLiteral("slides"), slides},
+        {QStringLiteral("defaultMs"), application::slideshowDefaultMs(input)},
+        {QStringLiteral("transition"), application::slideTransitionName(application::slideshowTransition(input))},
+        {QStringLiteral("transitionMs"),
+         input.settings.value(QLatin1String(show::kTransitionDuration)).toInt(application::kDefaultSlideTransitionMs)},
+        {QStringLiteral("fit"), application::pictureFitName(application::slideshowFit(input))},
+        {QStringLiteral("shuffle"), application::slideshowShuffles(input)},
+        {QStringLiteral("loop"), application::loops(input)},
+    };
+}
+
+namespace {
+
+// Upright shape (width / height) of a picture file; 16:9 if it cannot be read.
+double pictureShape(const QString& file)
+{
+    QImageReader reader(file);
+    reader.setAutoTransform(true);
+    QSize size = reader.size();
+    if (size.isEmpty()) {
+        return 16.0 / 9.0;
+    }
+    if (reader.transformation().testFlag(QImageIOHandler::TransformationRotate90)) {
+        size.transpose();
+    }
+    return static_cast<double>(size.width()) / size.height();
+}
+
+application::PicturePlacement placementOf(const QString& picture, const QString& defaultFit)
+{
+    if (const auto own = placementOfText(picture)) {
+        return *own;
+    }
+    application::PicturePlacement placement;
+    placement.fit = fitOfName(defaultFit);
+    return placement;
+}
+
+} // namespace
+
+double InputListModel::canvasShape() const
+{
+    const auto& project = m_projectManager.currentProject();
+    return project && project->settings.video.height > 0
+               ? static_cast<double>(project->settings.video.width) / project->settings.video.height
+               : 16.0 / 9.0;
+}
+
+QVariantMap InputListModel::slidePlacement(const QString& file, const QString& picture, const QString& defaultFit) const
+{
+    const application::PicturePlacement p = placementOf(picture, defaultFit);
+    const application::PictureGeometry g = application::pictureGeometry(p, pictureShape(file), canvasShape());
+    return {{QStringLiteral("own"), placementOfText(picture).has_value()},
+            {QStringLiteral("fit"), application::pictureFitName(p.fit)},
+            {QStringLiteral("x"), g.x},
+            {QStringLiteral("y"), g.y},
+            {QStringLiteral("width"), g.width},
+            {QStringLiteral("height"), g.height},
+            {QStringLiteral("cropLeft"), p.cropLeft},
+            {QStringLiteral("cropRight"), p.cropRight},
+            {QStringLiteral("cropTop"), p.cropTop},
+            {QStringLiteral("cropBottom"), p.cropBottom}};
+}
+
+QString InputListModel::editSlidePlacement(const QString& file, const QString& picture, const QString& defaultFit,
+                                           const QString& edit, double a, double b, double c, double d) const
+{
+    using application::CropEdge;
+    using application::PictureFit;
+    application::PicturePlacement p = placementOf(picture, defaultFit);
+    if (edit == QLatin1String("default")) {
+        return {};
+    } else if (edit == QLatin1String("fit")) {
+        p = application::placementWithFit(p, PictureFit::Fit);
+    } else if (edit == QLatin1String("fill")) {
+        p = application::placementWithFit(p, PictureFit::Fill);
+    } else if (edit == QLatin1String("stretch")) {
+        p = application::placementWithFit(p, PictureFit::Custom);
+    } else if (edit == QLatin1String("box")) {
+        p = application::placementWithBox(p, pictureShape(file), canvasShape(), a, b, c, d);
+    } else if (edit == QLatin1String("crop_left")) {
+        p = application::placementWithCrop(p, CropEdge::Left, a);
+    } else if (edit == QLatin1String("crop_right")) {
+        p = application::placementWithCrop(p, CropEdge::Right, a);
+    } else if (edit == QLatin1String("crop_top")) {
+        p = application::placementWithCrop(p, CropEdge::Top, a);
+    } else if (edit == QLatin1String("crop_bottom")) {
+        p = application::placementWithCrop(p, CropEdge::Bottom, a);
+    } else {
+        qCWarning(lcUi) << "Unknown slide picture edit" << edit;
+        return picture;
+    }
+    p.style = {};
+    return placementText(p);
+}
+
+QString InputListModel::slidePreview(const QString& file, const QString& picture, const QString& defaultFit) const
+{
+    slideshow::SlidePreview preview;
+    preview.file = file;
+    if (const auto own = placementOfText(picture)) {
+        preview.placement = *own;
+    } else {
+        preview.placement.fit = fitOfName(defaultFit);
+    }
+    if (const auto& project = m_projectManager.currentProject()) {
+        preview.frame = QSize(project->settings.video.width, project->settings.video.height);
+    }
+    return QStringLiteral("image://%1/%2")
+        .arg(QLatin1String(slideshow::SlideThumbnailProvider::kName), slideshow::slidePreviewKey(preview));
+}
+
+bool InputListModel::saveSlideshow(const QString& inputId, const QVariantMap& values)
+{
+    namespace show = application::slideshow_settings;
+    QJsonArray slides;
+    for (const QVariant& value : values.value(QStringLiteral("slides")).toList()) {
+        const QVariantMap entry = value.toMap();
+        const QString file = entry.value(QStringLiteral("file")).toString();
+        if (file.isEmpty()) {
+            continue;
+        }
+        QJsonObject slide{{QLatin1String(show::kSlideFile), file}};
+        if (const int own = entry.value(QStringLiteral("durationMs")).toInt(); own > 0) {
+            slide.insert(QLatin1String(show::kSlideDuration), std::clamp(own, application::kMinSlideMs, application::kMaxSlideMs));
+        }
+        if (const auto placement = placementOfText(entry.value(QStringLiteral("picture")).toString())) {
+            slide.insert(QLatin1String(show::kSlidePicture), application::placementToJson(*placement));
+        }
+        slides.append(slide);
+    }
+    if (slides.isEmpty()) {
+        return report(false, tr("Add at least one picture to the slideshow."));
+    }
+    const QString transition = values.value(QStringLiteral("transition")).toString();
+    const QJsonObject settings{
+        {QLatin1String(show::kSlides), slides},
+        {QLatin1String(show::kDefaultDuration),
+         std::clamp(values.value(QStringLiteral("defaultMs"), application::kDefaultSlideMs).toInt(), application::kMinSlideMs,
+                    application::kMaxSlideMs)},
+        {QLatin1String(show::kTransition),
+         application::slideTransitionFromName(transition) ? transition : QStringLiteral("fade")},
+        {QLatin1String(show::kTransitionDuration),
+         std::clamp(values.value(QStringLiteral("transitionMs"), application::kDefaultSlideTransitionMs).toInt(),
+                    application::kMinSlideTransitionMs, application::kMaxSlideTransitionMs)},
+        {QLatin1String(show::kFit), application::pictureFitName(fitOfName(values.value(QStringLiteral("fit")).toString()))},
+        {QLatin1String(show::kShuffle), values.value(QStringLiteral("shuffle"), false).toBool()},
+        {QLatin1String(keys::kLoop), values.value(QStringLiteral("loop"), true).toBool()},
+    };
+    const QString name = values.value(QStringLiteral("name")).toString().trimmed();
+    if (inputId.isEmpty()) {
+        return addInput(static_cast<int>(InputType::Slideshow), name.isEmpty() ? tr("Slideshow") : name, settings);
+    }
+    return changeInput(inputId, InputType::Slideshow, name, settings);
+}
+
+QVariantList InputListModel::slidesFromFiles(const QList<QUrl>& fileUrls) const
+{
+    QVariantList slides;
+    for (const QUrl& url : fileUrls) {
+        const QFileInfo info(localPath(url));
+        if (isPictureFile(info)) {
+            slides.append(slideEntry(info.absoluteFilePath(), 0));
+        }
+    }
+    return slides;
+}
+
+QVariantList InputListModel::slidesFromFolder(const QUrl& folderUrl) const
+{
+    QFileInfoList files = QDir(localPath(folderUrl)).entryInfoList(QDir::Files | QDir::Readable, QDir::NoSort);
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(files.begin(), files.end(),
+              [&collator](const QFileInfo& a, const QFileInfo& b) { return collator.compare(a.fileName(), b.fileName()) < 0; });
+    QVariantList slides;
+    for (const QFileInfo& info : std::as_const(files)) {
+        if (isPictureFile(info) && slides.size() < application::kMaxSlides) {
+            slides.append(slideEntry(info.absoluteFilePath(), 0));
+        }
+    }
+    return slides;
 }
 
 bool InputListModel::showPage(const QString& inputId, int page)

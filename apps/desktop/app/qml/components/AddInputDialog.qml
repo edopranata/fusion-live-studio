@@ -14,6 +14,8 @@ FlatDialog {
 
     // A text input was added: its editor opens.
     signal textAdded(string inputId)
+    // Image Slideshow was chosen: its own dialog adds it.
+    signal slideshowRequested()
 
     property string category: "camera"
     property string lastCategory: "camera" // opened again on it while the app runs
@@ -551,6 +553,14 @@ FlatDialog {
                                 heading: qsTr("Image")
                                 detail: qsTr("A picture, a logo or a background")
                                 onActivated: fileDialog.choose("image")
+                            }
+                            Card {
+                                heading: qsTr("Image Slideshow")
+                                detail: qsTr("Pictures one after the other, with transitions")
+                                onActivated: {
+                                    root.close()
+                                    root.slideshowRequested()
+                                }
                             }
                             Card {
                                 heading: qsTr("PDF")

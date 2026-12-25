@@ -28,6 +28,7 @@ enum class InputType {
     Text,        // ticker, news box, timer… (see text_input.h), rendered like a browser input
     Window,      // window of another application, captured also while covered (video and audio)
     Document,    // PDF: one page is the picture, chosen by the operator (video)
+    Slideshow,   // pictures one after the other with transitions (video; see slideshow.h)
 };
 
 [[nodiscard]] QString inputTypeName(InputType type);
@@ -92,11 +93,11 @@ struct InputDefinition {
 // scene layer. Audio inputs (microphones) cannot.
 [[nodiscard]] bool hasVideo(const InputDefinition& input);
 // Whether the input is a clip with a transport (play, pause, seek): video files, the
-// replay input and credits rolls. Cameras, test patterns, images and audio inputs are
+// replay input, credits rolls and slideshows. Cameras, test patterns, images and audio inputs are
 // always live.
 [[nodiscard]] bool hasPlayback(const InputDefinition& input);
 // Of those, the ones whose pipeline plays a file (paused and sought in GStreamer); a credits
-// roll is moved by its page.
+// roll is moved by its page, a slideshow by its renderer.
 [[nodiscard]] bool playsFile(const InputDefinition& input);
 // Playback options of a clip (settings with defaults).
 [[nodiscard]] bool loops(const InputDefinition& input);

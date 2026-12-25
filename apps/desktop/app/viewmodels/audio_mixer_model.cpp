@@ -46,6 +46,7 @@ QString typeLabel(application::InputType type)
     case application::InputType::Browser:
     case application::InputType::Text:
     case application::InputType::Document:
+    case application::InputType::Slideshow:
         break;
     }
     return {};

@@ -484,6 +484,15 @@ Panel {
         parent: Overlay.overlay
         anchors.centerIn: parent
         onTextAdded: inputId => textEditor.edit(inputId)
+        onSlideshowRequested: slideshowDialog.openAdd()
+    }
+
+    SlideshowDialog {
+        id: slideshowDialog
+        inputModel: root.inputModel
+        defaultFolder: root.defaultFolder
+        parent: Overlay.overlay
+        anchors.centerIn: parent
     }
 
     TextEditorWindow {
@@ -620,6 +629,38 @@ Panel {
             enabled: root.menuInputEnabled
             onTriggered: root.inputModel.seek(root.menuInputId, 0)
         }
+        // Slideshow: also on its tile, for a slideshow shown as a layer or in a scene.
+        IconMenuItem {
+            text: qsTr("Slideshow Settings…")
+            iconName: "images"
+            visible: root.menuInputType === "slideshow"
+            height: visible ? implicitHeight : 0
+            onTriggered: slideshowDialog.openEdit(root.menuInputId)
+        }
+        IconMenuItem {
+            text: qsTr("Play / Pause Slideshow")
+            iconName: "play"
+            visible: root.menuInputType === "slideshow"
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.togglePlay(root.menuInputId)
+        }
+        IconMenuItem {
+            text: qsTr("Next Picture")
+            iconName: "chevron-right"
+            visible: root.menuInputType === "slideshow"
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.pageForward(root.menuInputId)
+        }
+        IconMenuItem {
+            text: qsTr("Previous Picture")
+            iconName: "chevron-left"
+            visible: root.menuInputType === "slideshow"
+            height: visible ? implicitHeight : 0
+            enabled: root.menuInputEnabled
+            onTriggered: root.inputModel.pageBack(root.menuInputId)
+        }
         IconMenuItem {
             text: qsTr("PTZ Controller…")
             iconName: "move"
@@ -725,6 +766,8 @@ Panel {
             addDialog.openEdit(inputId, type)
         } else if (type === "text") {
             textEditor.edit(inputId)
+        } else if (type === "slideshow") {
+            slideshowDialog.openEdit(inputId)
         } else {
             root.inputModel.setPreviewInput(inputId)
             root.picture.adjusting = true

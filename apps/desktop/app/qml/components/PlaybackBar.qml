@@ -4,7 +4,8 @@ import QtQuick.Layouts
 
 // Transport of the clip on a monitor (Preview or Program): restart, play/pause, position
 // with seek, remaining time, audio, loop and the auto play / auto pause options; for
-// credits their speed in place of audio and loop. Without
+// credits their speed in place of audio and loop; for a slideshow the previous and next
+// picture and which one is shown. Without
 // a clip the bar stays, empty, so the Preview and Program pictures keep the same size.
 Rectangle {
     id: root
@@ -143,6 +144,29 @@ Rectangle {
             onClicked: root.control.changeSpeed(1)
             ToolTip.text: qsTr("Faster")
         }
+        // Slideshow: previous and next picture, and which one is shown.
+        TransportButton {
+            visible: root.control.slideshow
+            iconName: "chevron-left"
+            onClicked: root.control.previousPicture()
+            ToolTip.text: qsTr("Previous picture")
+        }
+        Text {
+            visible: root.control.slideshow
+            text: root.control.page + " / " + root.control.pageCount
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fontSmall
+            font.family: "Menlo"
+            ToolTip.visible: pageHover.hovered
+            ToolTip.text: qsTr("Picture shown, of all pictures")
+            HoverHandler { id: pageHover }
+        }
+        TransportButton {
+            visible: root.control.slideshow
+            iconName: "chevron-right"
+            onClicked: root.control.nextPicture()
+            ToolTip.text: qsTr("Next picture")
+        }
         TransportButton {
             visible: !root.control.credits
             text: qsTr("LOOP")
@@ -157,7 +181,8 @@ Rectangle {
             onColor: Theme.warning
             onClicked: autoMenu.popup(autoButton, 0, autoButton.height)
             ToolTip.text: root.control.credits ? qsTr("What the credits do when they go on and off air")
-                                               : qsTr("What the clip does when it goes on and off air")
+                        : root.control.slideshow ? qsTr("What the slideshow does when it goes on and off air")
+                                                 : qsTr("What the clip does when it goes on and off air")
 
             FlatMenu {
                 id: autoMenu

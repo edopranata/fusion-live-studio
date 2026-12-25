@@ -24,7 +24,7 @@ namespace fusion::ui {
 
 // Transport controls of the clip on Preview or on Program (shown under that monitor):
 // play/pause, restart, seek, remaining time, audio mute, loop, auto play and auto pause;
-// for a credits roll also its speed.
+// for a credits roll also its speed, for a slideshow the picture shown.
 // Inactive when the monitor holds a live input or a scene. When Preview and Program show
 // the same clip, both models control the same source and show the same state.
 class PlaybackControlModel : public QObject {
@@ -51,6 +51,10 @@ class PlaybackControlModel : public QObject {
     // pixels a second on a 1080-line picture.
     Q_PROPERTY(bool credits READ credits NOTIFY changed)
     Q_PROPERTY(int speed READ speed NOTIFY changed)
+    // Slideshow: the picture shown (from 1) of how many; previous and next picture.
+    Q_PROPERTY(bool slideshow READ slideshow NOTIFY changed)
+    Q_PROPERTY(int page READ page NOTIFY changed)
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY changed)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
 public:
@@ -76,6 +80,9 @@ public:
     [[nodiscard]] bool onAir() const;
     [[nodiscard]] bool credits() const;
     [[nodiscard]] int speed() const;
+    [[nodiscard]] bool slideshow() const;
+    [[nodiscard]] int page() const;
+    [[nodiscard]] int pageCount() const;
     [[nodiscard]] const QString& lastError() const { return m_lastError; }
 
     Q_INVOKABLE void togglePlay();
@@ -88,6 +95,8 @@ public:
     Q_INVOKABLE void setFollowsVideo(bool followsVideo);
     // Credits: faster (positive) or slower by this many steps; applies while rolling.
     Q_INVOKABLE void changeSpeed(int steps);
+    Q_INVOKABLE void previousPicture();
+    Q_INVOKABLE void nextPicture();
 
 signals:
     void changed();

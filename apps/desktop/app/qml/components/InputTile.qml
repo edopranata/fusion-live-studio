@@ -150,8 +150,37 @@ Rectangle {
                         ToolTip.delay: 600
                         ToolTip.text: root.playing ? qsTr("Pause") : qsTr("Play")
                     }
+                    IconButton {
+                        visible: root.type === "slideshow"
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 20
+                        iconName: "chevron-left"
+                        iconSize: 12
+                        onClicked: root.inputModel.pageBack(root.inputId)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Previous picture")
+                    }
+                    Text {
+                        visible: root.type === "slideshow"
+                        text: root.page + " / " + root.pageCount
+                        color: Theme.textPrimary
+                        font.pixelSize: 10
+                    }
+                    IconButton {
+                        visible: root.type === "slideshow"
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 20
+                        iconName: "chevron-right"
+                        iconSize: 12
+                        onClicked: root.inputModel.pageForward(root.inputId)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Next picture")
+                    }
                     Text {
                         Layout.fillWidth: true
+                        horizontalAlignment: root.type === "slideshow" ? Text.AlignRight : Text.AlignLeft
                         text: {
                             const left = Math.max(0, Math.round((root.durationMs - root.positionMs) / 1000))
                             const s = left % 60
@@ -187,8 +216,9 @@ Rectangle {
             }
 
             // Document: previous and next page, also while it is on a Program layer.
+            // (A slideshow has its picture buttons in the clip transport above.)
             Rectangle {
-                visible: root.pageCount > 0 && root.status === "running"
+                visible: root.type === "document" && root.pageCount > 0 && root.status === "running"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
@@ -279,7 +309,8 @@ Rectangle {
                 // Something to know about a document that is shown, e.g. fonts that were replaced;
                 // the tooltip of the tile tells.
                 Layout.alignment: Qt.AlignVCenter
-                visible: root.type === "document" && root.status === "running" && root.statusMessage.length > 0
+                visible: (root.type === "document" || root.type === "slideshow") && root.status === "running"
+                         && root.statusMessage.length > 0
                 name: "triangle-alert"
                 size: 12
                 color: Theme.warning
@@ -386,7 +417,8 @@ Rectangle {
                 ToolTip.delay: 600
                 ToolTip.text: root.type === "browser" ? qsTr("Page settings")
                               : root.type === "window" ? qsTr("Window settings")
-                              : root.type === "text" ? qsTr("Edit the text") : qsTr("Adjust the picture")
+                              : root.type === "text" ? qsTr("Edit the text")
+                              : root.type === "slideshow" ? qsTr("Slideshow settings") : qsTr("Adjust the picture")
             }
             // Layers over Program: one click in its list puts the input on air, whatever
             // Program shows. Lit with the layer's number while the input is on one.

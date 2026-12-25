@@ -122,6 +122,7 @@ set(FUSION_QML_FILES
     qml/components/Fader.qml
     qml/components/MiniSlider.qml
     qml/components/FlatButton.qml
+    qml/components/SlideshowDialog.qml
     qml/components/SmallCheck.qml
     qml/components/ToggleSwitch.qml
     qml/components/Stepper.qml
@@ -235,6 +236,8 @@ target_link_libraries(fusion_live_studio PRIVATE
     Qt6::Multimedia
     Qt6::Network
     Qt6::Svg)
+
+target_link_libraries(fusion_live_studio PRIVATE fusion_slideshow)
 
 if(FUSION_HAS_KEYCHAIN)
     target_link_libraries(fusion_live_studio PRIVATE fusion_keychain)

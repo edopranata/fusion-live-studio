@@ -153,6 +153,36 @@ int PlaybackControlModel::speed() const
                : 0;
 }
 
+bool PlaybackControlModel::slideshow() const
+{
+    const auto* input = m_projectManager.findInput(m_inputId);
+    return input && input->type == application::InputType::Slideshow;
+}
+
+int PlaybackControlModel::page() const
+{
+    return slideshow() && source() ? source()->playback().page : 0;
+}
+
+int PlaybackControlModel::pageCount() const
+{
+    return slideshow() && source() ? source()->playback().pageCount : 0;
+}
+
+void PlaybackControlModel::previousPicture()
+{
+    if (inputs::InputSource* s = source(); s && slideshow()) {
+        s->pageCommand(inputs::InputSource::PageCommand::Back);
+    }
+}
+
+void PlaybackControlModel::nextPicture()
+{
+    if (inputs::InputSource* s = source(); s && slideshow()) {
+        s->pageCommand(inputs::InputSource::PageCommand::Forward);
+    }
+}
+
 void PlaybackControlModel::changeSpeed(int steps)
 {
     report(clip::changeCreditsSpeed(m_projectManager, m_inputId, steps));

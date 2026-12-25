@@ -240,6 +240,26 @@ merged after release 0.2.0.
 | Rich text editor (bold, italic, underline, size, colour, alignment, heading, role — name), paste cleaned | Done (editor text) | `CreditsDocument.*` (3 tests); the editor window itself needs a check in the native app |
 | Controls: transport and speed −/+ under Preview and Program, play/pause and time left on the tile | Implemented | Needs a check in the native app |
 
+## Image slideshow (2026-12-25): Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-25): a new input with pictures one after the other, with a
+choice of transitions between the pictures and the time each picture is shown. A
+separate input type (not built from inputs already added); the audio playlist follows in
+a later change.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| New input type "slideshow": list of picture files, each with the default time or its own; at least one picture | Done | `Slideshow.*` (9 tests) |
+| Transitions: cut, fade, fade through black, push (4 directions), wipe (2), zoom in, random; transition time, at most half a picture's time | Done | `SlideTransitions.EachGoesFromTheOldPictureToTheNewOne`, `SlideshowInputTest.TransitionMixesThePictures`, `Slideshow.ChangeTakesAtMostHalfThePicturesTime` |
+| Fit (whole picture, black bars) or fill (cropped); photos turned by their EXIF orientation | Done | `SlidePictures.FitShowsTheWholePictureAndFillTheWholeFrame` |
+| Each picture's own place in the frame, as on the Picture panel (fit, fill, stretch, box, crop; asked by the user 2026-12-25), or the default; changes apply at once while it runs | Done | `Slideshow.PicturesTakeTheDefaultPlacementOrTheirOwn`, `Slideshow.PlacementIsStoredAsAnInputPictureIs`, `SlidePictures.OwnBoxAndCropPlaceThePicture`, `SlideshowInputTest.ChangedPlacementOfThePictureShownAppliesAtOnce` |
+| Preview in the dialog of the chosen picture as it goes on air; thumbnails placed the same way | Done | `SlidePictures.PreviewKeyNamesFilePlacementAndFrame`; offscreen screenshots |
+| Plays on air and pauses off air (like a clip); loop or stop on the last picture; shuffle | Done | `SlideshowInputTest.StartsPausedOnTheFirstPictureAndPlaysThemInTurn`, `WithoutLoopItEndsOnTheLastPicture`, `Slideshow.OrderIsAsListedOrShuffledTheSameWayForASeed` |
+| Previous, next and seek; picture number shown | Done | `SlideshowInputTest.NextPreviousAndSeekChooseAPicture` |
+| Changes apply while it runs, without starting again | Done | `SlideshowInputTest.ChangedPicturesApplyWithoutRestartAndKeepThePictureShown` |
+| A picture that cannot be read: black, with a message on the tile | Done | `SlideshowInputTest.PictureThatCannotBeReadIsBlackWithAMessage` |
+| Dialog (add pictures or a folder, order, own time, options), tile and monitor controls, tile menu | Implemented | Offscreen screenshots; needs a check in the native app |
+
 ## M9: Optimization and release: Started (2026-12-13)
 
 - MJPEG for USB cameras (user's Windows log 2026-12-17, user approval the same day): the

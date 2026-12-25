@@ -3,6 +3,8 @@
 #include "application/input_definition.h"
 #include "application/scene_definition.h"
 
+#include <QJsonObject>
+
 #include <algorithm>
 #include <cmath>
 
@@ -54,9 +56,8 @@ PicturePlacement clampedPlacement(PicturePlacement p)
     return p;
 }
 
-PicturePlacement picturePlacement(const InputDefinition& input)
+PicturePlacement placementFromJson(const QJsonObject& json)
 {
-    const QJsonObject json = input.settings.value(QLatin1String(input_settings::kPicture)).toObject();
     if (json.isEmpty()) {
         return {};
     }
@@ -91,13 +92,9 @@ PicturePlacement picturePlacement(const InputDefinition& input)
     return clampedPlacement(p);
 }
 
-void setPicturePlacement(InputDefinition& input, const PicturePlacement& placement)
+QJsonObject placementToJson(const PicturePlacement& placement)
 {
     const PicturePlacement p = clampedPlacement(placement);
-    if (p.isDefault()) {
-        input.settings.remove(QLatin1String(input_settings::kPicture));
-        return;
-    }
     QJsonObject json{{QStringLiteral("fit"), pictureFitName(p.fit)},
                      {QStringLiteral("x"), p.x},
                      {QStringLiteral("y"), p.y},
@@ -116,7 +113,22 @@ void setPicturePlacement(InputDefinition& input, const PicturePlacement& placeme
         json.insert(QStringLiteral("mirror"), p.style.mirror);
         json.insert(QStringLiteral("shadow"), p.style.shadow);
     }
-    input.settings.insert(QLatin1String(input_settings::kPicture), json);
+    return json;
+}
+
+PicturePlacement picturePlacement(const InputDefinition& input)
+{
+    return placementFromJson(input.settings.value(QLatin1String(input_settings::kPicture)).toObject());
+}
+
+void setPicturePlacement(InputDefinition& input, const PicturePlacement& placement)
+{
+    const PicturePlacement p = clampedPlacement(placement);
+    if (p.isDefault()) {
+        input.settings.remove(QLatin1String(input_settings::kPicture));
+        return;
+    }
+    input.settings.insert(QLatin1String(input_settings::kPicture), placementToJson(p));
 }
 
 PictureGeometry pictureGeometry(const PicturePlacement& placement, double sourceShape, double canvasShape)
@@ -153,6 +165,46 @@ PictureGeometry pictureGeometry(const PicturePlacement& placement, double source
         g.sourceHeight = visible;
     }
     return g;
+}
+
+PicturePlacement placementWithFit(PicturePlacement placement, PictureFit fit)
+{
+    placement.fit = fit;
+    placement.x = placement.y = 0.0;
+    placement.width = placement.height = 1.0;
+    return placement;
+}
+
+PicturePlacement placementWithBox(PicturePlacement placement, double sourceShape, double canvasShape, double x,
+                                  double y, double width, double height)
+{
+    if (placement.fit == PictureFit::Fill) {
+        const PictureGeometry g = pictureGeometry(placement, sourceShape, canvasShape);
+        placement.cropLeft = g.sourceX;
+        placement.cropTop = g.sourceY;
+        placement.cropRight = 1.0 - g.sourceX - g.sourceWidth;
+        placement.cropBottom = 1.0 - g.sourceY - g.sourceHeight;
+    }
+    placement.fit = PictureFit::Custom;
+    placement.x = x;
+    placement.y = y;
+    placement.width = width;
+    placement.height = height;
+    return placement;
+}
+
+PicturePlacement placementWithCrop(PicturePlacement placement, CropEdge edge, double value)
+{
+    const auto limited = [value](double opposite) {
+        return std::clamp(std::isfinite(value) ? value : 0.0, 0.0, std::max(0.0, kMaxCropPerAxis - opposite));
+    };
+    switch (edge) {
+    case CropEdge::Left: placement.cropLeft = limited(placement.cropRight); break;
+    case CropEdge::Right: placement.cropRight = limited(placement.cropLeft); break;
+    case CropEdge::Top: placement.cropTop = limited(placement.cropBottom); break;
+    case CropEdge::Bottom: placement.cropBottom = limited(placement.cropTop); break;
+    }
+    return placement;
 }
 
 } // namespace fusion::application
