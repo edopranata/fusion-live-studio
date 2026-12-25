@@ -440,10 +440,22 @@ void SoundPictureDrawer::drawNeonWaves(QImage& frame)
         {parts[1], 2.7, -0.5, QColor(190, 70, 255)},
         {parts[2], 4.1, 0.8, QColor(60, 90, 255)},
     };
-    constexpr int kPoints = 140;
+    constexpr int kPoints = 120;
     const double middle = all.center().y();
     const double reach = all.height() * 0.36;
-    painter.setBrush(Qt::NoBrush);
+    // The glow is drawn at a quarter of the size and spread over the frame (wide antialiased
+    // lines are slow: 26 ms a frame on a CI machine); only the thin lines at full size.
+    constexpr int kGlowScale = 4;
+    const QSize glowSize(std::max(1, frame.width() / kGlowScale), std::max(1, frame.height() / kGlowScale));
+    if (m_glow.size() != glowSize) {
+        m_glow = QImage(glowSize, QImage::Format_ARGB32_Premultiplied);
+    }
+    m_glow.fill(Qt::transparent);
+    QPainter glowPainter(&m_glow);
+    glowPainter.setRenderHint(QPainter::Antialiasing);
+    glowPainter.scale(1.0 / kGlowScale, 1.0 / kGlowScale);
+    glowPainter.setBrush(Qt::NoBrush);
+    std::vector<QPainterPath> paths;
     for (const Curve& curve : curves) {
         QPainterPath path;
         const double turn = m_clock * curve.speed * 2 * std::numbers::pi;
@@ -460,14 +472,21 @@ void SoundPictureDrawer::drawNeonWaves(QImage& frame)
                 path.lineTo(point);
             }
         }
-        for (const auto& [width, alpha] : {std::pair{16.0, 22}, std::pair{7.0, 70}}) {
+        for (const auto& [width, alpha] : {std::pair{18.0, 40}, std::pair{8.0, 90}}) {
             QColor glow = curve.colour;
             glow.setAlpha(alpha);
-            painter.setPen(QPen(glow, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            painter.drawPath(path);
+            glowPainter.setPen(QPen(glow, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            glowPainter.drawPath(path);
         }
-        painter.setPen(QPen(curve.colour.lighter(150), 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawPath(path);
+        paths.push_back(std::move(path));
+    }
+    glowPainter.end();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(all, m_glow);
+    painter.setBrush(Qt::NoBrush);
+    for (std::size_t c = 0; c < paths.size(); ++c) {
+        painter.setPen(QPen(curves[c].colour.lighter(150), 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPath(paths[c]);
     }
 }
 

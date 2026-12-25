@@ -50,6 +50,7 @@ private:
     QImage m_trail; // Waves: the last frame, faded under the next one
     std::vector<QImage> m_dotSprites; // Dots: the dots of each band, drawn once
     double m_dotRadius = 0;
+    QImage m_glow; // NeonWaves: the glow, drawn small
 };
 
 // The element "fusionsoundpicture" (a GstAudioVisualizer: audio in, video out) that draws
