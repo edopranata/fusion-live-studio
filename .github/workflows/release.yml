@@ -38,6 +38,8 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # whole history: the build number in the log counts the commits
 
       - name: Tag matches the project version
         if: github.ref_type == 'tag'
@@ -83,6 +85,8 @@ jobs:
       GST_ROOT: C:\gstreamer\1.0\msvc_x86_64
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # whole history: the build number in the log counts the commits
 
       - name: Cache Qt
         uses: actions/cache@v6

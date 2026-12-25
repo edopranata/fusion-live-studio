@@ -4,6 +4,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- The first line of the log names the build: version, build number (the number of commits),
+  commit, *with local changes* when built from uncommitted code, Debug or Release, and the
+  Qt version, system and processor, e.g. `Fusion Live Studio 0.3.0 build 46 (8449a80 with
+  local changes, Debug) starting; Qt 6.12.1 (built with 6.12.1), macOS Golden Gate
+  (27.2.1), arm64`. The commit is read at every build (`cmake/build_info.cmake`); builds
+  from a shallow clone (CI checks) leave the build number out, release packages fetch the
+  whole history.
+
 ### Changed
 - CI: GitHub actions moved off Node.js 20, which GitHub has deprecated (checkout v7, cache
   v6, upload-artifact v7, download-artifact v8, setup-node v7, configure-pages v6); the

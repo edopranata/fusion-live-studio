@@ -18,6 +18,7 @@
 #include "capture/windows_capture.h"
 #endif
 #include "core/app_settings.h"
+#include "core/build_info.h"
 #include "core/logging.h"
 #include "core/resource_monitor.h"
 #include "core/shutdown_watchdog.h"
@@ -41,6 +42,7 @@
 #include "streaming/streaming_manager.h"
 #include "switcher/switcher.h"
 #include "endurance_driver.h"
+#include "fusion_build_info.h"
 #include "health_logger.h"
 #include "icon_provider.h"
 #include "viewmodels/audio_mixer_model.h"
@@ -127,7 +129,9 @@ int main(int argc, char* argv[])
         // Console logging still works; continue without a log file.
         qCWarning(lcCore).noquote() << logging.error().toString();
     }
-    qCInfo(lcCore) << "Fusion Live Studio" << FUSION_VERSION << "starting; Qt" << qVersion();
+    const core::BuildInfo build{QStringLiteral(FUSION_VERSION), FUSION_BUILD_NUMBER, QStringLiteral(FUSION_BUILD_COMMIT),
+                                FUSION_BUILD_CHANGES, QStringLiteral(FUSION_BUILD_TYPE)};
+    qCInfo(lcCore).noquote() << core::describeBuild(build) << "starting;" << core::describeRuntime();
 
     core::AppSettings settings(core::AppSettings::defaultFilePath());
     if (auto loaded = settings.load(); !loaded) {

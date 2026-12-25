@@ -23,7 +23,9 @@ add_library(fusion_core STATIC
     shutdown_watchdog.h
     shutdown_watchdog.cpp
     lag_stats.h
-    lag_stats.cpp)
+    lag_stats.cpp
+    build_info.h
+    build_info.cpp)
 
 target_include_directories(fusion_core PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(fusion_core PUBLIC Qt6::Core)

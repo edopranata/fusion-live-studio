@@ -44,7 +44,7 @@ Note: running the app writes to the real user settings and logs
 
 | Path | Contents |
 |---|---|
-| `src/core` | Error/Result types, logging, application settings, resource use, health log line, `ShutdownWatchdog`, pre-flight rules (`evaluatePreflight`: facts in, check items out; gathered by `ui::PreflightModel`), countdown to the show (`countdown.h`; shown by `ui::ClockModel`), folder sizes and clean-up (`folder_usage.h`; cache and logs, `ui::StorageModel`), `LagStats` ("Timing of …" log lines; measured by `media::sampleLag`) |
+| `src/core` | Error/Result types, logging, application settings, resource use, health log line, `ShutdownWatchdog`, pre-flight rules (`evaluatePreflight`: facts in, check items out; gathered by `ui::PreflightModel`), countdown to the show (`countdown.h`; shown by `ui::ClockModel`), folder sizes and clean-up (`folder_usage.h`; cache and logs, `ui::StorageModel`), `LagStats` ("Timing of …" log lines; measured by `media::sampleLag`), `describeBuild` (first log line: version, build number, commit; the commit comes from `cmake/build_info.cmake` at every build) |
 | `src/storage` | SQLite access (Qt SQL), migrations |
 | `src/application` | Project and input definitions, repository, serializer, ProjectManager, `ProjectRecovery` (autosave: recovery copies of unsaved changes, offered after a crash) |
 | `src/inputs` | Runtime input abstraction (`InputSource`), `InputManager` |
