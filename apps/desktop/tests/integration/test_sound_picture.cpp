@@ -3,6 +3,7 @@
 
 #include <QElapsedTimer>
 #include <QImage>
+#include <QLibraryInfo>
 
 #include <gst/app/gstappsink.h>
 #include <gst/gst.h>
@@ -120,6 +121,11 @@ TEST(SoundPicture, EveryStyleDrawsTheSound)
 // Mac's time; on a slow computer the element draws every second frame (Pacing).
 TEST(SoundPicture, EveryStyleDrawsFarFasterThanItsFrames)
 {
+    // A debug build of Qt (the Windows CI's Debug build links Qt's debug libraries) paints
+    // 15 to 20 times slower than the application's release Qt: its times say nothing.
+    if (QLibraryInfo::isDebugBuild()) {
+        GTEST_SKIP() << "Qt is a debug build: drawing times are measured with a release Qt";
+    }
     constexpr int kFrames = 30;
     for (const auto style : application::soundPictures()) {
         SoundPictureDrawer drawer;
