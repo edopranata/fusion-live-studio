@@ -104,6 +104,7 @@ public:
     void offerFromGuest(const QString& sdp, const QString& guestName, AnswerCallback done) override;
     [[nodiscard]] bool guestSessionLive(const QString& session) const override;
     void guestLeft(const QString& session) override;
+    [[nodiscard]] QString guestName() const override;
     // Audio inputs, for the sound of a camera (setting audio_device_id); not owned.
     void setAudioMonitor(DeviceMonitor* monitor);
     void reload() override;
@@ -169,7 +170,6 @@ private:
     void endGuestCall(const QString& reason);
     void unregisterGuest();
     void onGuestConnection(int state); // GuestConnection, from webrtcbin
-    [[nodiscard]] QString guestStatus() const;
     void startWindowCapture();
     void startPageRenderer();
     void pushPageFrame(const QImage& frame);

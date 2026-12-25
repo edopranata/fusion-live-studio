@@ -275,7 +275,8 @@ TEST_F(RemoteGuestTest, GuestCallBringsPictureAndSoundUntilTheHostDisconnects)
     ASSERT_TRUE(QTest::qWaitFor([this] { return m_frames > 30 && m_sounds > 30; }, kTimeoutMs))
         << "frames " << m_frames << ", sound blocks " << m_sounds;
     EXPECT_EQ(m_source->status(), InputStatus::Running);
-    EXPECT_EQ(m_source->statusMessage(), QStringLiteral("Ann is connected."));
+    EXPECT_EQ(m_source->statusMessage(), QStringLiteral("The guest is connected.")) << "no name in the log";
+    EXPECT_EQ(m_source->guestName(), QStringLiteral("Ann"));
     EXPECT_TRUE(live(session));
     // The guest's own size, like an IP camera's; Program and scenes place it.
     EXPECT_EQ(m_source->lastFrame().size(), QSize(640, 360));

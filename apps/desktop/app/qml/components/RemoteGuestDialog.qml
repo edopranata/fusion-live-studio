@@ -12,7 +12,7 @@ FlatDialog {
 
     property string editId // empty: adding
     readonly property bool editing: editId.length > 0
-    property var info: ({ links: [], connected: false, waiting: false, status: "", problem: "" })
+    property var info: ({ links: [], connected: false, waiting: false, status: "", guestName: "", problem: "" })
 
     title: editing ? qsTr("Remote Guest") : qsTr("Add Remote Guest")
     modal: true
@@ -151,7 +151,8 @@ FlatDialog {
             }
             Text {
                 Layout.fillWidth: true
-                text: root.info.connected ? root.info.status
+                text: root.info.connected ? (root.info.guestName.length > 0 ? qsTr("%1 is connected.").arg(root.info.guestName)
+                                                                            : root.info.status)
                                           : root.info.waiting ? qsTr("Waiting for the guest to open the link.")
                                           : root.info.status.length > 0 ? root.info.status : qsTr("Not running.")
                 elide: Text.ElideRight

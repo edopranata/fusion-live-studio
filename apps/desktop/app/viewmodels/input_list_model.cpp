@@ -821,6 +821,7 @@ QVariantMap InputListModel::remoteGuestSettings(const QString& inputId) const
         {QStringLiteral("connected"), s && s->status() == inputs::InputStatus::Running},
         {QStringLiteral("waiting"), s && s->status() == inputs::InputStatus::Disconnected},
         {QStringLiteral("status"), s ? s->statusMessage() : QString()},
+        {QStringLiteral("guestName"), s ? s->guestName() : QString()},
         {QStringLiteral("problem"), available ? QString() : available.error().userMessage()},
     };
 }

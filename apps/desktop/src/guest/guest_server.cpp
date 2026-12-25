@@ -242,8 +242,12 @@ core::Result<void> GuestServer::listen()
     server->setMaxPendingConnections(kMaxConnections);
     server->setHandshakeTimeout(10'000);
     connect(server, &QTcpServer::pendingConnectionAvailable, this, &GuestServer::onConnection);
+    // Chromium ends the handshake of each new connection on the self-signed certificate,
+    // then connects again with the guest's exception: those failures are expected.
     connect(server, &QSslServer::errorOccurred, this, [](QSslSocket*, QAbstractSocket::SocketError error) {
-        qCDebug(lcGuest) << "Guest connection failed:" << error;
+        if (error != QAbstractSocket::SslHandshakeFailedError && error != QAbstractSocket::RemoteHostClosedError) {
+            qCDebug(lcGuest) << "Guest connection failed:" << error;
+        }
     });
     if (!server->listen(m_bindAddress, static_cast<quint16>(m_port))) {
         const QString reason = server->errorString();

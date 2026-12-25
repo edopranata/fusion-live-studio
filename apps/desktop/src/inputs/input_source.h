@@ -106,6 +106,9 @@ public:
     virtual void interact(QEvent& event) { Q_UNUSED(event) }
     // Remote guest inputs: ends the guest's call (the input waits for the guest again).
     virtual void disconnectGuest() {}
+    // Remote guest inputs: the name the guest entered (may be empty). Not part of the status
+    // message, which is logged: a name a person typed stays out of the log.
+    [[nodiscard]] virtual QString guestName() const { return {}; }
     enum class PageCommand { Back, Forward, Home /* the input's own address */ };
     virtual void pageCommand(PageCommand command) { Q_UNUSED(command) }
     // Text inputs: timer and countdown, and the animated way in and out.

@@ -2330,7 +2330,7 @@ void GstInputSource::handleFrame(const QVideoFrame& frame)
     m_networkRetries = 0;
     if (status() == inputs::InputStatus::Starting) {
         setStatus(inputs::InputStatus::Running,
-                  m_definition.type == InputType::RemoteGuest ? guestStatus() : pageProblem());
+                  m_definition.type == InputType::RemoteGuest ? tr("The guest is connected.") : pageProblem());
     }
     deliverFrame(frame);
 }
@@ -3709,9 +3709,9 @@ void GstInputSource::guestLeft(const QString& session)
     }
 }
 
-QString GstInputSource::guestStatus() const
+QString GstInputSource::guestName() const
 {
-    return m_guestName.isEmpty() ? tr("The guest is connected.") : tr("%1 is connected.").arg(m_guestName);
+    return m_guestName;
 }
 
 } // namespace fusion::media
