@@ -2752,6 +2752,53 @@ SoundPictureShape soundPictureShape(const application::VideoFormat& format)
     return {{width, height}, rate};
 }
 
+// Keeps a sound picture at its frame rate: GstAudioVisualizer makes a frame for every buffer
+// of sound (an MP3's 24 ms: 41.7 a second); later frames go through, earlier ones are
+// dropped. Starts again at every segment: in a playlist, playbin hands the next file's sound
+// to its vis branch with a segment that starts again at 0 without a flush, and videorate
+// (drop-only), which kept the last file's times, dropped every frame of the new file until
+// its position passed the length of the last one.
+struct FramePace {
+    GstClockTime duration = 0;
+    GstClockTime next = GST_CLOCK_TIME_NONE;
+};
+
+GstPadProbeReturn keepFramePace(GstPad*, GstPadProbeInfo* info, gpointer data)
+{
+    auto* pace = static_cast<FramePace*>(data);
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+        switch (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info))) {
+        case GST_EVENT_SEGMENT:
+        case GST_EVENT_STREAM_START:
+        case GST_EVENT_FLUSH_STOP:
+            pace->next = GST_CLOCK_TIME_NONE;
+            break;
+        default:
+            break;
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    GstBuffer* buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+    const GstClockTime pts = buffer ? GST_BUFFER_PTS(buffer) : GST_CLOCK_TIME_NONE;
+    if (!GST_CLOCK_TIME_IS_VALID(pts) || pace->duration == 0) {
+        return GST_PAD_PROBE_OK;
+    }
+    // Like videorate: a frame past the middle between two frame times takes the later one
+    // (the sound's buffers rarely meet them exactly, and their times jitter on a busy
+    // machine). Earlier: dropped; far earlier (times went back): again.
+    const GstClockTime tolerance = pace->duration / 2;
+    if (GST_CLOCK_TIME_IS_VALID(pace->next) && pts + tolerance < pace->next) {
+        if (pts + GST_SECOND >= pace->next) {
+            return GST_PAD_PROBE_DROP;
+        }
+        pace->next = GST_CLOCK_TIME_NONE;
+    }
+    // In step: the next frame one frame later; behind (a gap in the sound): from this one.
+    pace->next = GST_CLOCK_TIME_IS_VALID(pace->next) && pts < pace->next + pace->duration ? pace->next + pace->duration
+                                                                                          : pts + pace->duration;
+    return GST_PAD_PROBE_OK;
+}
+
 // Hands the sound of a mixer bus from the audio hub to a visualizer's appsrc (on the audio
 // engine's thread).
 struct BusSoundFeed {
@@ -2805,7 +2852,7 @@ Result<GstInputSource::Pipeline> GstInputSource::buildVisualizer()
         return made.error();
     }
     auto& e = made.value();
-    GstElement* picture = makeSoundPictureBin();
+    GstElement* picture = makeSoundPictureBin(FrameRateKeeper::Videorate);
     if (!picture) {
         for (GstElement* element : e) {
             gst_object_unref(gst_object_ref_sink(element));
@@ -2864,15 +2911,16 @@ void GstInputSource::stopBusSound()
     m_busSoundConsumer = 0;
 }
 
-// fusionsoundpicture ! capsfilter (the frame size and rate) ! videorate in a bin, for
-// playbin's vis-plugin; null when the element cannot be made. The visualizer base class makes
-// a frame for every buffer of sound (an MP3's 24 ms: 41.7 a second): videorate keeps the rate.
-GstElement* GstInputSource::makeSoundPictureBin() const
+// fusionsoundpicture ! capsfilter (the frame size and rate) [! videorate] in a bin, for
+// playbin's vis-plugin and the visualizer input; null when the element cannot be made. The
+// frame rate is kept by videorate (drop-only) or by a probe (FramePace): see FrameRateKeeper.
+GstElement* GstInputSource::makeSoundPictureBin(FrameRateKeeper keeper) const
 {
     GstElement* picture = makeSoundPicture(application::soundPicture(m_definition));
     GstElement* filter = picture ? gst_element_factory_make("capsfilter", nullptr) : nullptr;
-    GstElement* rateKeeper = filter ? gst_element_factory_make("videorate", nullptr) : nullptr;
-    if (!rateKeeper) {
+    GstElement* rateKeeper =
+        filter && keeper == FrameRateKeeper::Videorate ? gst_element_factory_make("videorate", nullptr) : nullptr;
+    if (!filter || (keeper == FrameRateKeeper::Videorate && !rateKeeper)) {
         for (GstElement* element : {picture, filter}) {
             if (element) {
                 gst_object_unref(gst_object_ref_sink(element));
@@ -2880,7 +2928,6 @@ GstElement* GstInputSource::makeSoundPictureBin() const
         }
         return nullptr;
     }
-    g_object_set(rateKeeper, "drop-only", TRUE, nullptr);
     gst_element_set_name(picture, kSoundPictureName);
     const SoundPictureShape shape = soundPictureShape(m_format);
     GstCaps* caps = rawCaps(shape.size.width(), shape.size.height(), shape.rate);
@@ -2890,15 +2937,30 @@ GstElement* GstInputSource::makeSoundPictureBin() const
     g_object_set(filter, "caps", caps, nullptr);
     gst_caps_unref(caps);
     GstElement* bin = gst_bin_new("fusion-sound-picture-bin");
-    gst_bin_add_many(GST_BIN(bin), picture, filter, rateKeeper, nullptr);
-    if (!gst_element_link_many(picture, filter, rateKeeper, nullptr)) {
+    gst_bin_add_many(GST_BIN(bin), picture, filter, nullptr);
+    bool linked = gst_element_link(picture, filter);
+    GstElement* last = filter;
+    if (rateKeeper) {
+        g_object_set(rateKeeper, "drop-only", TRUE, nullptr);
+        gst_bin_add(GST_BIN(bin), rateKeeper);
+        linked = linked && gst_element_link(filter, rateKeeper);
+        last = rateKeeper;
+    }
+    if (!linked) {
         gst_object_unref(gst_object_ref_sink(bin));
         return nullptr;
     }
     GstPad* sink = gst_element_get_static_pad(picture, "sink");
     gst_element_add_pad(bin, gst_ghost_pad_new("sink", sink));
     gst_object_unref(sink);
-    GstPad* src = gst_element_get_static_pad(rateKeeper, "src");
+    GstPad* src = gst_element_get_static_pad(last, "src");
+    if (keeper == FrameRateKeeper::Pace) {
+        auto* pace = new FramePace;
+        pace->duration = gst_util_uint64_scale_int(GST_SECOND, shape.rate.denominator, shape.rate.numerator);
+        gst_pad_add_probe(src,
+                          static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                          &keepFramePace, pace, [](gpointer data) { delete static_cast<FramePace*>(data); });
+    }
     gst_element_add_pad(bin, gst_ghost_pad_new("src", src));
     gst_object_unref(src);
     return bin;
@@ -2947,7 +3009,7 @@ Result<GstInputSource::Pipeline> GstInputSource::buildVideoFile(const QString& p
     // The picture is the input's SoundPicture (spectrum bars by default), drawn in the
     // program's shape (at most 720 lines, 30 frames a second); wavescope or goom only when
     // it cannot be made.
-    GstElement* visualizer = makeSoundPictureBin();
+    GstElement* visualizer = makeSoundPictureBin(FrameRateKeeper::Pace);
     if (!visualizer) {
         visualizer = gst_element_factory_make("wavescope", nullptr);
         if (visualizer) {

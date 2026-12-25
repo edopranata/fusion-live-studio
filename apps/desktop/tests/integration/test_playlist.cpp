@@ -258,3 +258,27 @@ TEST_F(PlaylistInputTest, SoundPictureHasTheProgramShapeAndChangesWhilePlaying)
     EXPECT_EQ(status.count(), 0) << "the picture changes without a restart";
     m_factory.sampleHub().removeConsumer(consumer);
 }
+
+// The next file follows without a flush and with times from 0 again: its picture must not
+// wait until its position passes the length of the file before.
+TEST_F(PlaylistInputTest, SoundPictureGoesOnInTheNextFile)
+{
+    start({sound(QStringLiteral("a.wav"), 3000), sound(QStringLiteral("b.wav"), 3000)});
+    const QUuid id = m_source->inputId();
+    std::atomic<int> frames{0};
+    const auto consumer = m_factory.sampleHub().addConsumer([&](const QUuid& from, GstSample*) {
+        if (from == id) {
+            frames.fetch_add(1);
+        }
+    });
+    m_source->play();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return frames.load() > 5; }, kTimeoutMs));
+    ASSERT_TRUE(atFile(2));
+    QTest::qWait(500);
+    const int counted = frames.load();
+    QTest::qWait(1000);
+    const int perSecond = frames.load() - counted;
+    EXPECT_GE(perSecond, 24) << "the picture goes on in the second file";
+    EXPECT_LE(perSecond, 36);
+    m_factory.sampleHub().removeConsumer(consumer);
+}

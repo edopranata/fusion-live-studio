@@ -134,7 +134,10 @@ private:
     // or null without sound.
     [[nodiscard]] GstElement* addCameraSound(GstBin* bin);
     [[nodiscard]] core::Result<Pipeline> buildVideoFile(const QString& path);
-    [[nodiscard]] GstElement* makeSoundPictureBin() const;
+    // Frame rate kept by videorate (the visualizer input: one stream of the bus's sound) or
+    // by FramePace (playbin's vis branch, whose next file starts again at 0 without a flush).
+    enum class FrameRateKeeper { Videorate, Pace };
+    [[nodiscard]] GstElement* makeSoundPictureBin(FrameRateKeeper keeper) const;
     [[nodiscard]] core::Result<Pipeline> buildVisualizer();
     void followBusSound(GstElement* busSoundSrc); // audio hub → the visualizer's appsrc
     void stopBusSound();
