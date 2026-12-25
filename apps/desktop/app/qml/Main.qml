@@ -999,11 +999,14 @@ ApplicationWindow {
                 // Resource use of the application.
                 Text {
                     readonly property var vm: window.outputViewModel
-                    text: qsTr("CPU %1% · RAM %2").arg(Math.round(vm.cpuPercent)).arg(vm.memoryText)
+                    // A share of all cores: "115%" of one core reads as overloaded (user, 2026-12-25).
+                    text: qsTr("CPU %1% of %2 cores · RAM %3").arg(Math.round(vm.cpuSharePercent))
+                                                             .arg(vm.logicalCores).arg(vm.memoryText)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
                     ToolTip.visible: resourceHover.hovered
-                    ToolTip.text: qsTr("CPU use of Fusion Live Studio (100% = one core) and its memory")
+                    ToolTip.text: qsTr("CPU use of Fusion Live Studio as a share of all %1 cores (100% = every core busy; %2% of one core, as Activity Monitor shows it) and its memory")
+                                      .arg(vm.logicalCores).arg(Math.round(vm.cpuPercent))
                     HoverHandler { id: resourceHover }
                 }
                 Text {
