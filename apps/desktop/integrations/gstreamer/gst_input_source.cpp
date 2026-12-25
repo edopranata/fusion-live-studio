@@ -2783,9 +2783,11 @@ GstPadProbeReturn keepFramePace(GstPad*, GstPadProbeInfo* info, gpointer data)
     if (!GST_CLOCK_TIME_IS_VALID(pts) || pace->duration == 0) {
         return GST_PAD_PROBE_OK;
     }
-    constexpr GstClockTime kTolerance = 2 * GST_MSECOND;
-    // Earlier than the next frame's time: dropped; far earlier (times went back): again.
-    if (GST_CLOCK_TIME_IS_VALID(pace->next) && pts + kTolerance < pace->next) {
+    // Like videorate: a frame past the middle between two frame times takes the later one
+    // (the sound's buffers rarely meet them exactly, and their times jitter on a busy
+    // machine). Earlier: dropped; far earlier (times went back): again.
+    const GstClockTime tolerance = pace->duration / 2;
+    if (GST_CLOCK_TIME_IS_VALID(pace->next) && pts + tolerance < pace->next) {
         if (pts + GST_SECOND >= pace->next) {
             return GST_PAD_PROBE_DROP;
         }
