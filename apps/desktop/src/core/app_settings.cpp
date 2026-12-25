@@ -139,6 +139,9 @@ Result<void> AppSettings::load()
     m_data.downloadFonts = root.value(QStringLiteral("download_fonts")).toBool(true);
     setPtzPadStyle(root.value(QStringLiteral("ptz_pad_style")).toString());
     setNdiOutputName(root.value(QStringLiteral("ndi_output")).toObject().value(QStringLiteral("name")).toString());
+    const QJsonObject midi = root.value(QStringLiteral("midi")).toObject();
+    m_data.midiPort = midi.value(QStringLiteral("port")).toString();
+    m_data.midiMappings = midi.value(QStringLiteral("mappings")).toArray();
     return {};
 }
 
@@ -197,6 +200,8 @@ Result<void> AppSettings::save() const
     root.insert(QStringLiteral("download_fonts"), m_data.downloadFonts);
     root.insert(QStringLiteral("ptz_pad_style"), m_data.ptzPadStyle);
     root.insert(QStringLiteral("ndi_output"), QJsonObject{{QStringLiteral("name"), m_data.ndiOutputName}});
+    root.insert(QStringLiteral("midi"), QJsonObject{{QStringLiteral("port"), m_data.midiPort},
+                                                    {QStringLiteral("mappings"), m_data.midiMappings}});
 
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly)) {

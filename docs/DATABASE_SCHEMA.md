@@ -259,7 +259,8 @@ ignored on load.
 
 From the specification, added by later migrations as their features are implemented:
 `transitions`, `replay_profiles`, `titles`, `macros`,
-`shortcuts`, `midi_mappings`, `plugins`, `output_profiles`, `device_profiles`.
+`shortcuts`, `plugins`, `output_profiles`, `device_profiles`. MIDI mappings are not a
+table: they belong to the machine and are kept in the application settings (2026-12-25).
 
 ### Adding a migration
 

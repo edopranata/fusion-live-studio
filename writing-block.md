@@ -563,7 +563,7 @@ Each project is one SQLite file (`*.flsproj`). Tables as built (details in
 
 Planned in 1.0.0 and not built as tables: transitions (stored in `projects`), replay
 profiles (replay settings are input settings), output and device profiles (application
-settings, per machine), titles (text inputs), macros, shortcuts, MIDI mappings and plugins
+settings, per machine), MIDI mappings (application settings, per machine), titles (text inputs), macros, shortcuts and plugins
 (their features are not built yet).
 
 ## 5.2 Database Rules

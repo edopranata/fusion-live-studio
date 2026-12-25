@@ -56,6 +56,9 @@
 #include "viewmodels/clock_model.h"
 #include "viewmodels/snapshot_model.h"
 #include "viewmodels/storage_model.h"
+#include "viewmodels/midi_model.h"
+#include "midi/midi_controller.h"
+#include "midi/system_midi_input.h"
 #include "viewmodels/document_control_model.h"
 #include "viewmodels/page_keys_model.h"
 #include "viewmodels/ndi_output_model.h"
@@ -304,6 +307,50 @@ int main(int argc, char* argv[])
     ui::NdiOutputModel ndiOutputModel(ndiOutput, settings);
     ui::AppSettingsModel appSettingsModel(settings);
     ui::ClockModel clockModel(settings);
+    // MIDI controller of this machine: its buttons and faders work the switcher and the mixer.
+    midi::MidiController midiController(midi::makeSystemMidiInput());
+    midiController.setMappings(midi::mappingsFromJson(settings.data().midiMappings));
+    if (!settings.data().midiPort.isEmpty()) {
+        (void)midiController.setPort(settings.data().midiPort); // logged there
+    }
+    ui::MidiModel midiModel(midiController, settings);
+    QObject::connect(&midiController, &midi::MidiController::commandTriggered, &switcherViewModel,
+                     [&](const midi::MidiCommand& command) {
+                         const auto channelId = [&]() {
+                             const QModelIndex row = audioMixerModel.index(command.slot - 1, 0);
+                             return row.isValid() ? row.data(ui::AudioMixerModel::InputIdRole).toString() : QString();
+                         };
+                         const double faderDb = ui::AudioMixerModel::minFaderDb() +
+                                                command.value * (ui::AudioMixerModel::maxFaderDb() - ui::AudioMixerModel::minFaderDb());
+                         switch (command.action) {
+                         case midi::MidiAction::Cut:
+                             switcherViewModel.cut();
+                             break;
+                         case midi::MidiAction::Auto:
+                             switcherViewModel.autoTransition();
+                             break;
+                         case midi::MidiAction::Preview:
+                             inputListModel.setPreviewInputAt(command.slot - 1);
+                             break;
+                         case midi::MidiAction::MasterVolume:
+                             audioMixerModel.setMasterVolumeDb(faderDb);
+                             break;
+                         case midi::MidiAction::MasterMute:
+                             audioMixerModel.setMasterMuted(!audioMixerModel.masterMuted());
+                             break;
+                         case midi::MidiAction::ChannelVolume:
+                             if (const QString id = channelId(); !id.isEmpty()) {
+                                 audioMixerModel.setVolumeDb(id, faderDb);
+                             }
+                             break;
+                         case midi::MidiAction::ChannelMute:
+                             if (const QString id = channelId(); !id.isEmpty()) {
+                                 const QModelIndex row = audioMixerModel.index(command.slot - 1, 0);
+                                 audioMixerModel.setMuted(id, !row.data(ui::AudioMixerModel::MutedRole).toBool());
+                             }
+                             break;
+                         }
+                     });
 #if defined(FUSION_HAS_PDF)
     const auto chooseSlideProgram = [&]() {
         presentations.setProgram(settings.data().slideConverter);
@@ -425,7 +472,8 @@ int main(int argc, char* argv[])
          // A screenshot has the window's own size, whatever the display.
          {QStringLiteral("startMode"), parser.isSet(screenshotOption) ? QStringLiteral("windowed")
                                                                       : settings.data().windowMode},
-         {QStringLiteral("appSettingsModel"), QVariant::fromValue(&appSettingsModel)}});
+         {QStringLiteral("appSettingsModel"), QVariant::fromValue(&appSettingsModel)},
+         {QStringLiteral("midiModel"), QVariant::fromValue(&midiModel)}});
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         []() {

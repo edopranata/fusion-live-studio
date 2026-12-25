@@ -5,7 +5,7 @@ import QtQuick.Layouts
 // All settings in one window: the pages on the left (with a search box), the settings of the
 // chosen page on the right. While searching, the right side shows every group of every page
 // that holds the words. OK applies the Application, Project and Outputs pages; Cancel leaves
-// them as they were. (Cache and Logs act at once; the pre-flight check changes nothing.)
+// them as they were. (MIDI, Cache and Logs act at once; the pre-flight check changes nothing.)
 FlatDialog {
     id: root
 
@@ -16,11 +16,12 @@ FlatDialog {
     required property NdiOutputModel ndi
     required property StorageModel storage
     required property PreflightModel preflight
+    required property MidiModel midi
 
-    // The page shown: "app", "project", "outputs", "storage" or "preflight".
+    // The page shown: "app", "project", "outputs", "midi", "storage" or "preflight".
     property string current: "app"
     readonly property string filter: searchField.text.trim()
-    readonly property var pages: [appPage, projectPage, outputsPage, storagePage, preflightPage]
+    readonly property var pages: [appPage, projectPage, outputsPage, midiPage, storagePage, preflightPage]
     readonly property bool anyMatch: pages.some(p => p.matches)
 
     // Another start mode was chosen: the main window takes it at once.
@@ -68,6 +69,7 @@ FlatDialog {
         outputsPage.apply()
     }
     onRejected: outputsPage.cancel()
+    onClosed: root.midi.cancelLearn()
 
     RowLayout {
         anchors.fill: parent
@@ -189,6 +191,12 @@ FlatDialog {
                     outputs: root.outputs
                     ndi: root.ndi
                     hasProject: root.project.hasProject
+                }
+                MidiPage {
+                    id: midiPage
+                    visible: root.shows(midiPage)
+                    filter: root.filter
+                    midi: root.midi
                 }
                 StoragePage {
                     id: storagePage

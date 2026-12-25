@@ -54,6 +54,8 @@ qt_add_executable(fusion_live_studio
     viewmodels/snapshot_model.cpp
     viewmodels/storage_model.h
     viewmodels/storage_model.cpp
+    viewmodels/midi_model.h
+    viewmodels/midi_model.cpp
     viewmodels/ndi_output_model.h
     viewmodels/ndi_output_model.cpp
     viewmodels/ptz_view_model.h
@@ -154,6 +156,7 @@ set(FUSION_QML_FILES
     qml/components/LoudnessReadout.qml
     qml/components/HeaderClock.qml
     qml/components/StoragePage.qml
+    qml/components/MidiPage.qml
     qml/components/SettingsWindow.qml
     qml/components/SettingsPage.qml
     qml/components/SettingsGroup.qml
@@ -232,6 +235,7 @@ target_link_libraries(fusion_live_studio PRIVATE
     fusion_application
     fusion_core
     fusion_power
+    fusion_midi_system
     fusion_capture
     Qt6::Gui
     Qt6::Qml
