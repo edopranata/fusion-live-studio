@@ -13,6 +13,8 @@
 #include <QFileInfo>
 #include <QUrl>
 
+#include <algorithm>
+
 namespace fusion::ui {
 
 using application::OutputSettings;
@@ -244,6 +246,16 @@ bool OutputViewModel::recordConverting() const
 double OutputViewModel::cpuPercent() const
 {
     return m_resources.usage().cpuPercent;
+}
+
+double OutputViewModel::cpuSharePercent() const
+{
+    return m_resources.usage().cpuPercent / std::max(1, m_resources.usage().logicalCores);
+}
+
+int OutputViewModel::logicalCores() const
+{
+    return std::max(1, m_resources.usage().logicalCores);
 }
 
 double OutputViewModel::networkUploadMbps() const

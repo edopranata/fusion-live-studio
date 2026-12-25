@@ -68,6 +68,9 @@ class OutputViewModel : public QObject {
     Q_PROPERTY(QString droppingOutputs READ droppingOutputs NOTIFY droppingChanged)
     // Resources
     Q_PROPERTY(double cpuPercent READ cpuPercent NOTIFY resourcesChanged)
+    // The same use as a share of all cores (100 = every core busy), and their number.
+    Q_PROPERTY(double cpuSharePercent READ cpuSharePercent NOTIFY resourcesChanged)
+    Q_PROPERTY(int logicalCores READ logicalCores NOTIFY resourcesChanged)
     Q_PROPERTY(QString memoryText READ memoryText NOTIFY resourcesChanged)
     // Network traffic of the whole computer in Mbit/s (all applications); −1 when unknown.
     Q_PROPERTY(double networkUploadMbps READ networkUploadMbps NOTIFY resourcesChanged)
@@ -114,6 +117,8 @@ public:
     [[nodiscard]] QString droppingOutputs() const;
 
     [[nodiscard]] double cpuPercent() const;
+    [[nodiscard]] double cpuSharePercent() const;
+    [[nodiscard]] int logicalCores() const;
     [[nodiscard]] QString memoryText() const;
     [[nodiscard]] double networkUploadMbps() const;
     [[nodiscard]] double networkDownloadMbps() const;

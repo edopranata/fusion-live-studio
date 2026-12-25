@@ -337,7 +337,7 @@ and scenes keep showing it.
 | `RecordingManager` | `src/recording/recording_manager.*` | File name from project name and time (never overwrites), 1 GB free to start, stops below 256 MB free |
 | `GstOutputSink` | `integrations/gstreamer/gst_output_sink.*` | The GStreamer encoder pipeline (below) |
 | `ResourceMonitor` | `src/core/resource_monitor.*` | Process CPU (% of one core) and resident memory every 2 s |
-| `OutputViewModel`, `OutputSettingsPage.qml`, `OutputButton.qml` | `app/` | STREAM / REC buttons with time and size, statistics and CPU/RAM in the status bar, Outputs page of the Settings window |
+| `OutputViewModel`, `OutputSettingsPage.qml`, `OutputButton.qml` | `app/` | STREAM / REC buttons with time and size, statistics and CPU/RAM in the status bar (CPU as a share of all cores, "8% of 14 cores"; the health log line keeps % of one core), Outputs page of the Settings window |
 
 ### Output path
 

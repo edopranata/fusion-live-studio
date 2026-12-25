@@ -69,6 +69,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   `application::picture_placement`, also used by the slideshow dialog.
 
 ### Changed
+- The status bar shows the CPU use as a share of all cores ("CPU 8% of 14 cores"), as
+  btop and Task Manager do, instead of percent of one core: "115%" read as overloaded. The
+  tooltip still gives the percent of one core (as Activity Monitor shows it); the health
+  line in the log is unchanged.
 - CI: GitHub actions moved off Node.js 20, which GitHub has deprecated (checkout v7, cache
   v6, upload-artifact v7, download-artifact v8, setup-node v7, configure-pages v6); the
   website is built with Node.js 24. The Windows jobs set up MSVC with

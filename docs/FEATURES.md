@@ -47,7 +47,7 @@ Full requirement lists per module are in the master specification
 | Warning when outputs lose frames (recording with ISO, stream, replay buffer) | M9 | Done | Top bar, while frames are lost and 10 s after; needs a check in the native app |
 | Recording (MKV default, MP4): folder, bitrates, encoder, time, file size, free space | M6 | Done | MKV survives interruptions; never overwrites; stops before the disk is full |
 | Hardware encoding (VideoToolbox; NVENC, Quick Sync, AMF, VA, Media Foundation where installed) with x264 fallback | M6 | Done on macOS (VideoToolbox) and Windows (NVENC: `nvh264enc` on an RTX laptop, recording at 20 Mbps, 2026-12-23); other encoders need hardware validation | Separate encoder per output |
-| Resource monitoring (CPU, memory of the app) | M6 | Done | Status bar, every 2 s |
+| Resource monitoring (CPU, memory of the app) | M6 | Done | Status bar, every 2 s; CPU as a share of all cores ("8% of 14 cores"), the tooltip also gives % of one core |
 | ISO recording (cameras, clips, test patterns; own file per input) | M7a | Done | Chosen per input in Output Settings; same recording settings |
 | MP4 copy of MKV recordings (remux, no new encoding) | M7a | Done | Option in Output Settings; the MKV is kept |
 | Instant replay: rolling program buffer, IN/OUT, replay last n seconds, clip list; back to the previous source when a replay ends | M7a | Done | Replay input (one per project); buffer 10–600 s on disk; the return can be turned off in the Replay panel |
