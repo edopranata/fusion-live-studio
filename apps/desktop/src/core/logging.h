@@ -20,6 +20,8 @@ Q_DECLARE_LOGGING_CATEGORY(lcAudio)
 Q_DECLARE_LOGGING_CATEGORY(lcOutput)
 // PTZ camera control.
 Q_DECLARE_LOGGING_CATEGORY(lcPtz)
+// MIDI controllers.
+Q_DECLARE_LOGGING_CATEGORY(lcMidi)
 
 } // namespace fusion
 

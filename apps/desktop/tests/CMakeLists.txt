@@ -66,9 +66,11 @@ add_executable(fusion_unit_tests
     unit/application/test_text_input.cpp
     unit/application/test_picture_placement.cpp
     unit/ptz/test_ptz_manager.cpp
-    unit/ptz/test_onvif.cpp)
+    unit/ptz/test_onvif.cpp
+    unit/midi/test_midi.cpp)
 
 target_link_libraries(fusion_unit_tests PRIVATE
+    fusion_midi
     fusion_ptz_onvif
     fusion_ptz
     fusion_streaming
@@ -103,6 +105,8 @@ add_executable(fusion_integration_tests
     integration/test_sound_picture.cpp
     integration/test_visualizer.cpp
     integration/test_sample_lag.cpp
+    integration/test_single_instance.cpp
+    integration/test_midi_input.cpp
     integration/test_recording_sync.cpp
     integration/test_program_output.cpp
     integration/test_scene_source.cpp
@@ -119,10 +123,13 @@ add_executable(fusion_integration_tests
     integration/test_shared_camera.cpp
     # The credits editor's text (Qt GUI only), from the application.
     integration/test_credits_document.cpp
-    ${PROJECT_SOURCE_DIR}/app/viewmodels/credits_document.cpp)
-target_include_directories(fusion_integration_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/viewmodels)
+    ${PROJECT_SOURCE_DIR}/app/viewmodels/credits_document.cpp
+    ${PROJECT_SOURCE_DIR}/app/single_instance.cpp
+    ${PROJECT_SOURCE_DIR}/app/single_instance.h)
+target_include_directories(fusion_integration_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/viewmodels ${PROJECT_SOURCE_DIR}/app)
 target_link_libraries(fusion_integration_tests PRIVATE
     fusion_gstreamer
+    fusion_midi_system
     fusion_audio
     fusion_playback
     fusion_scenes
@@ -134,6 +141,10 @@ target_link_libraries(fusion_integration_tests PRIVATE
     Qt6::Multimedia
     Qt6::Network
     Qt6::Test)
+if(APPLE)
+    # The MIDI test makes a virtual source of its own.
+    target_link_libraries(fusion_integration_tests PRIVATE "-framework CoreMIDI" "-framework CoreFoundation")
+endif()
 fusion_set_warnings(fusion_integration_tests)
 target_sources(fusion_integration_tests PRIVATE integration/test_slideshow.cpp)
 target_link_libraries(fusion_integration_tests PRIVATE fusion_slideshow)

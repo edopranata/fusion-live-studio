@@ -122,7 +122,7 @@ started by a person, and there is no Linux package yet.
 |---|---|---|---|---|
 | Virtual camera | ⚪ | ⚪ | ⚪ | Deferred; to be built on Windows first |
 | Remote guest | ⚪ | ⚪ | ⚪ | Deferred; to be built on Windows first |
-| MIDI controller | ⚪ | ⚪ | ⚪ | Deferred; to be built on Windows first |
+| MIDI controller | 🟡 | 🟡 | ⚪ | Implemented 2026-12-25 (CoreMIDI, winmm); macOS tested with a virtual source; needs a check with a controller or a virtual port (IAC Driver, loopMIDI); not on Linux yet |
 | AI features (M8) | ⚪ | ⚪ | ⚪ | Later milestone |
 
 ## Keeping this page current

@@ -27,7 +27,8 @@ checked by the user). The backsound follow-up (sound-only files, AFV button) was
 by the user on 2026-12-12 ("sudah berhasil").
 **Deferred by the user (2026-12-12):** virtual camera, remote guest and MIDI controller,
 the remaining M7 parts. They will be developed on Windows first, later (see "Deferred M7
-parts" below). No code for them yet.
+parts" below). No code for them yet. **MIDI controller** started on 2026-12-25 on the Mac,
+in parts, after the user asked to go on with the rest of M7 ("M7m: MIDI controller" below).
 
 ## M0: Development environment: Done
 
@@ -270,6 +271,18 @@ one after the other. Its own input type, like the slideshow.
 | Pictures of the sound (asked by the user after a first try, like a hi-fi LED spectrum): seven styles (LED bars, bars, mirror bars, dots, circle, neon waves, waves; a glowing line of the wave was dropped after the user's try: at 35 ms a frame it held up the sound) for playlists and sound-only clips; spectrum from 40 Hz to 16 kHz, rises at once, falls slowly, peaks hold | Done | `SoundPicture.*` (unit 2, integration 6: LED colours, silence, fall, every style, drawing time under 15 ms a 1280×720 frame, element frame size) |
 | The picture in the program's shape (at most 720 lines, 30 fps); the style changes while it plays, without a restart | Done | `PlaylistInputTest.SoundPictureHasTheProgramShapeAndChangesWhilePlaying`; needs a look in the native app |
 | The picture goes on when the next file begins by itself (found by the user: it went away until as long as the files before had played) | Done | `PlaylistInputTest.SoundPictureGoesOnInTheNextFile` |
+
+## One application at a time (2026-12-25): Implemented (needs a check on Windows)
+
+Asked by the user (2026-12-25): when the application is open, starting it again shows the
+open window instead of a second application.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| A second start finds the running application (local socket per user and data folder), hands over its project file (if any) and ends, before writing a log | Done | `SingleInstance.SecondStartHandsItsProjectToTheRunningOne`, `PlainSecondStartOnlyBringsTheWindowToTheFront`; app run on macOS (second start ended at once, the first came to the front) |
+| The running window comes to the front (restored if minimised, its full screen kept); a project file is opened as File › Open Recent (unsaved changes asked first; the open project is not opened again) | Implemented | App run on macOS (offscreen); Windows: `AllowSetForegroundWindow` from the second start, needs a check on the Windows laptop |
+| A name left by a crashed application is taken over; screenshots, the endurance test and test runs with their own data folder run beside it | Done | `SingleInstance.NameLeftByACrashedApplicationIsTakenOver`, `FirstStartFindsNobodyAndOtherFoldersAreOtherApplications` |
+| macOS: a project file opened from Finder while the application runs (file open event) | Implemented | Needs a check with the installed package |
 
 ## Image slideshow (2026-12-25): Implemented (needs a check in the native app)
 
@@ -1361,6 +1374,26 @@ hosted CI runners (2 vCPU, debug build) the CPU compositor reaches only ~33 of 6
 Tests at the end of M3: 103 unit tests, 19 integration tests (+1 opt-in hardware test),
 1 smoke test.
 
+## M7m: MIDI controller (2026-12-25): Implemented (needs a check with a controller or a virtual port)
+
+Asked by the user (2026-12-25, "M7 yang masih pending bisa kita angsur juga?"; MIDI first, on
+the Mac). The user has no controller: virtual ports (IAC Driver on macOS, loopMIDI on
+Windows) or a phone app over network MIDI stand in. Decisions: the system's own MIDI APIs
+(CoreMIDI, winmm) instead of a library such as RtMidi (no dependency; no Linux yet); the
+port and the mappings belong to the machine (application settings), not to a project, so no
+`midi_mappings` table.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Note and control messages read from a port's bytes (running status, real-time bytes between, other messages skipped) | Done | `MidiMessage.*` |
+| Mappings of CUT, AUTO, Preview 1–9, master fader and mute, channel 1–8 faders and mutes; kept in settings.json, broken entries skipped | Done | `MidiMapping.*`, `AppSettingsTest.MidiPortAndMappingsAreKept` |
+| Buttons act once per press (notes, or controls rising past 64); faders follow their control (0–127 over the fader's range) | Done | `MidiMapper.*` |
+| Learn mode: the next button pressed or fader moved is mapped; a trigger does one thing | Done | `MidiMapper.LearnTakesASuitableMessage`, `MidiController.LearnMapsTheNextButton` |
+| Port of this machine chosen in *Settings › MIDI Controller*; opened again when it is plugged in later | Done | `MidiController.ChosenPortIsOpenedWhenItComesBack`; offscreen screenshot of the page |
+| macOS: messages of a CoreMIDI source reach the controller; the port goes and comes back | Done | `MidiInputTest.MessagesOfAVirtualSourceReachTheController` |
+| Windows: winmm ports | Implemented | Builds on CI; needs a check with loopMIDI or a controller |
+| Commands work the switcher and the mixer | Implemented | Needs a check in the native app (IAC Driver) |
+
 ## Deferred M7 parts (2026-12-12)
 
 Decided with the user after M7f ("Tunda dan catat dulu ketiganya, nanti akan
@@ -1371,7 +1404,7 @@ signing identity and only the Command Line Tools (no Xcode).
 |---|---|---|
 | Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
 | Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | GStreamer `webrtcbin`; guest joins from a browser link; LAN first, internet needs a TURN/relay server (decide hosting and cost first) |
-| MIDI controller | Integration list, `midi_mappings` table | Needs a MIDI library (e.g. RtMidi, MIT; document in TECH_STACK first); learn mode mapping notes/CC to CUT, AUTO, Preview selection, faders |
+| MIDI controller | Integration list, `midi_mappings` table | Built on 2026-12-25 (see "M7m: MIDI controller"): system APIs instead of a library (CoreMIDI, winmm), mappings in the application settings |
 
 ## Open items carried forward
 

@@ -44,6 +44,7 @@
 #include "streaming/streaming_manager.h"
 #include "switcher/switcher.h"
 #include "endurance_driver.h"
+#include "single_instance.h"
 #include "fusion_build_info.h"
 #include "health_logger.h"
 #include "icon_provider.h"
@@ -55,6 +56,9 @@
 #include "viewmodels/clock_model.h"
 #include "viewmodels/snapshot_model.h"
 #include "viewmodels/storage_model.h"
+#include "viewmodels/midi_model.h"
+#include "midi/midi_controller.h"
+#include "midi/system_midi_input.h"
 #include "viewmodels/document_control_model.h"
 #include "viewmodels/page_keys_model.h"
 #include "viewmodels/ndi_output_model.h"
@@ -80,6 +84,7 @@
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QFileInfo>
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QTimer>
@@ -124,12 +129,31 @@ int main(int argc, char* argv[])
                                  QStringLiteral("[project]"));
     parser.process(app);
 
+    // One application per user: a second start (another click on the icon, a project file
+    // opened from the desktop) hands its project over to the running one, which comes to the
+    // front. Screenshots and the endurance test run beside it.
+    std::unique_ptr<ui::SingleInstance> singleInstance;
+    if (!parser.isSet(screenshotOption) && ui::EnduranceDriver::folderFromEnvironment().isEmpty()) {
+        singleInstance = std::make_unique<ui::SingleInstance>(
+            ui::SingleInstance::nameFor(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
+        const QString project = parser.positionalArguments().isEmpty()
+                                    ? QString()
+                                    : QFileInfo(parser.positionalArguments().constFirst()).absoluteFilePath();
+        if (singleInstance->handOver(project)) {
+            return EXIT_SUCCESS; // before the log: the running application has it
+        }
+    }
+
     const QString logDirectory =
         QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
             .filePath(QStringLiteral("logs"));
     if (auto logging = core::logging::initialize({logDirectory, true, 20}); !logging) {
         // Console logging still works; continue without a log file.
         qCWarning(lcCore).noquote() << logging.error().toString();
+    }
+    if (singleInstance && !singleInstance->listen()) {
+        qCWarning(lcCore).noquote() << "Another start of the application cannot find this one:"
+                                    << singleInstance->errorString();
     }
     const core::BuildInfo build{QStringLiteral(FUSION_VERSION), FUSION_BUILD_NUMBER, QStringLiteral(FUSION_BUILD_COMMIT),
                                 FUSION_BUILD_CHANGES, QStringLiteral(FUSION_BUILD_TYPE)};
@@ -283,6 +307,50 @@ int main(int argc, char* argv[])
     ui::NdiOutputModel ndiOutputModel(ndiOutput, settings);
     ui::AppSettingsModel appSettingsModel(settings);
     ui::ClockModel clockModel(settings);
+    // MIDI controller of this machine: its buttons and faders work the switcher and the mixer.
+    midi::MidiController midiController(midi::makeSystemMidiInput());
+    midiController.setMappings(midi::mappingsFromJson(settings.data().midiMappings));
+    if (!settings.data().midiPort.isEmpty()) {
+        (void)midiController.setPort(settings.data().midiPort); // logged there
+    }
+    ui::MidiModel midiModel(midiController, settings);
+    QObject::connect(&midiController, &midi::MidiController::commandTriggered, &switcherViewModel,
+                     [&](const midi::MidiCommand& command) {
+                         const auto channelId = [&]() {
+                             const QModelIndex row = audioMixerModel.index(command.slot - 1, 0);
+                             return row.isValid() ? row.data(ui::AudioMixerModel::InputIdRole).toString() : QString();
+                         };
+                         const double faderDb = ui::AudioMixerModel::minFaderDb() +
+                                                command.value * (ui::AudioMixerModel::maxFaderDb() - ui::AudioMixerModel::minFaderDb());
+                         switch (command.action) {
+                         case midi::MidiAction::Cut:
+                             switcherViewModel.cut();
+                             break;
+                         case midi::MidiAction::Auto:
+                             switcherViewModel.autoTransition();
+                             break;
+                         case midi::MidiAction::Preview:
+                             inputListModel.setPreviewInputAt(command.slot - 1);
+                             break;
+                         case midi::MidiAction::MasterVolume:
+                             audioMixerModel.setMasterVolumeDb(faderDb);
+                             break;
+                         case midi::MidiAction::MasterMute:
+                             audioMixerModel.setMasterMuted(!audioMixerModel.masterMuted());
+                             break;
+                         case midi::MidiAction::ChannelVolume:
+                             if (const QString id = channelId(); !id.isEmpty()) {
+                                 audioMixerModel.setVolumeDb(id, faderDb);
+                             }
+                             break;
+                         case midi::MidiAction::ChannelMute:
+                             if (const QString id = channelId(); !id.isEmpty()) {
+                                 const QModelIndex row = audioMixerModel.index(command.slot - 1, 0);
+                                 audioMixerModel.setMuted(id, !row.data(ui::AudioMixerModel::MutedRole).toBool());
+                             }
+                             break;
+                         }
+                     });
 #if defined(FUSION_HAS_PDF)
     const auto chooseSlideProgram = [&]() {
         presentations.setProgram(settings.data().slideConverter);
@@ -404,7 +472,8 @@ int main(int argc, char* argv[])
          // A screenshot has the window's own size, whatever the display.
          {QStringLiteral("startMode"), parser.isSet(screenshotOption) ? QStringLiteral("windowed")
                                                                       : settings.data().windowMode},
-         {QStringLiteral("appSettingsModel"), QVariant::fromValue(&appSettingsModel)}});
+         {QStringLiteral("appSettingsModel"), QVariant::fromValue(&appSettingsModel)},
+         {QStringLiteral("midiModel"), QVariant::fromValue(&midiModel)}});
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         []() {
@@ -426,6 +495,31 @@ int main(int argc, char* argv[])
                                      qCInfo(lcUi) << "Main window closed; quitting";
                                      displayOutputModel.close();
                                      QCoreApplication::quit();
+                                 }
+                             });
+        }
+    }
+
+    if (singleInstance) {
+        const auto roots = engine.rootObjects();
+        if (auto* mainWindow = roots.isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(roots.constFirst())) {
+            app.installEventFilter(singleInstance.get());
+            QObject::connect(singleInstance.get(), &ui::SingleInstance::activationRequested, mainWindow,
+                             [mainWindow, &projectManager](const QString& projectPath) {
+                                 qCInfo(lcUi) << "Another start of the application: this window comes to the front";
+                                 // Minimised: shown again in its own state (full screen, maximised).
+                                 if (mainWindow->windowStates() & Qt::WindowMinimized) {
+                                     mainWindow->setWindowStates(mainWindow->windowStates() & ~Qt::WindowMinimized);
+                                 }
+                                 if (!mainWindow->isVisible()) {
+                                     mainWindow->show();
+                                 }
+                                 mainWindow->raise();
+                                 mainWindow->requestActivate();
+                                 if (!projectPath.isEmpty() && projectPath != projectManager.currentFilePath()) {
+                                     // As File › Open Recent: unsaved changes are asked about first.
+                                     QMetaObject::invokeMethod(mainWindow, "openRecent",
+                                                               Q_ARG(QVariant, QVariant(projectPath)));
                                  }
                              });
         }

@@ -2,6 +2,8 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -192,6 +194,26 @@ TEST_F(AppSettingsTest, MasterOutputIsOffByDefaultAndKept)
     EXPECT_TRUE(reloaded.data().masterOutEnabled);
     EXPECT_EQ(reloaded.data().masterOutDeviceId, QStringLiteral("scarlett-2i2"));
     EXPECT_DOUBLE_EQ(reloaded.data().masterOutVolume, 0.6);
+}
+
+TEST_F(AppSettingsTest, MidiPortAndMappingsAreKept)
+{
+    const QJsonArray mappings{QJsonObject{{QStringLiteral("action"), QStringLiteral("cut")},
+                                          {QStringLiteral("type"), QStringLiteral("note")},
+                                          {QStringLiteral("channel"), 1},
+                                          {QStringLiteral("number"), 36}}};
+    {
+        AppSettings settings(settingsPath());
+        EXPECT_TRUE(settings.data().midiPort.isEmpty()) << "no controller by default";
+        EXPECT_TRUE(settings.data().midiMappings.isEmpty());
+        settings.setMidiPort(QStringLiteral("IAC Driver Bus 1"));
+        settings.setMidiMappings(mappings);
+        ASSERT_TRUE(settings.save());
+    }
+    AppSettings reloaded(settingsPath());
+    ASSERT_TRUE(reloaded.load());
+    EXPECT_EQ(reloaded.data().midiPort, QStringLiteral("IAC Driver Bus 1"));
+    EXPECT_EQ(reloaded.data().midiMappings, mappings);
 }
 
 TEST_F(AppSettingsTest, RecentProjectsAreMostRecentFirstAndUnique)
