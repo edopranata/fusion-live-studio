@@ -48,6 +48,8 @@ private:
     float m_clock = 0; // seconds of sound drawn (NeonWaves move with it)
     application::SoundPicture m_style = application::SoundPicture::LedBars;
     QImage m_trail; // Waves: the last frame, faded under the next one
+    std::vector<QImage> m_dotSprites; // Dots: the dots of each band, drawn once
+    double m_dotRadius = 0;
 };
 
 // The element "fusionsoundpicture" (a GstAudioVisualizer: audio in, video out) that draws

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <numbers>
 
@@ -335,48 +336,82 @@ void SoundPictureDrawer::drawCircle(QImage& frame)
     painter.drawEllipse(centre, radius - 6, radius - 6);
 }
 
+namespace {
+
+// The dots' pictures of one band, drawn once (antialiased circles are slow to draw: a
+// frame of them took 22 ms on a CI machine).
+enum DotKind { kDotOff, kDotOn, kDotPeak, kDotMirror0 };
+constexpr int kDotRows = 14;
+constexpr int kDotMirrored = 4; // rows of the reflection under the base
+constexpr int kDotKinds = kDotMirror0 + kDotMirrored;
+
+QImage dotSprite(double radius, const QColor& colour, int kind)
+{
+    const int size = static_cast<int>(std::ceil(radius * 1.7)) * 2 + 2;
+    QImage sprite(size, size, QImage::Format_ARGB32_Premultiplied);
+    sprite.fill(Qt::transparent);
+    QPainter painter(&sprite);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    const QPointF centre(size / 2.0, size / 2.0);
+    if (kind == kDotOff) {
+        painter.setBrush(QColor(colour.red(), colour.green(), colour.blue(), 16));
+    } else if (kind >= kDotMirror0) {
+        QColor faded = colour;
+        faded.setAlphaF(0.32F * (1.0F - static_cast<float>(kind - kDotMirror0) / kDotMirrored));
+        painter.setBrush(faded);
+    } else {
+        QColor glow = colour;
+        glow.setAlpha(55);
+        painter.setBrush(glow);
+        painter.drawEllipse(centre, radius * 1.7, radius * 1.7);
+        painter.setBrush(kind == kDotPeak ? QColor(235, 225, 255) : colour.lighter(115));
+    }
+    painter.drawEllipse(centre, radius, radius);
+    return sprite;
+}
+
+} // namespace
+
 void SoundPictureDrawer::drawDots(QImage& frame)
 {
     QPainter painter(&frame);
-    painter.setRenderHint(QPainter::Antialiasing);
     const QRectF all(0, 0, frame.width(), frame.height());
     fillBackground(painter, all, QColor(10, 6, 24), QColor(2, 2, 8));
     const int bands = static_cast<int>(m_levels.size());
-    constexpr int kRows = 14;
-    constexpr int kMirrored = 4; // rows of the reflection under the base
     const double left = all.width() * 0.08;
     const double column = (all.width() - 2 * left) / bands;
-    const double row = std::min(column, all.height() * 0.62 / kRows);
+    const double row = std::min(column, all.height() * 0.62 / kDotRows);
     const double base = all.height() * 0.72;
     const double radius = std::min(column, row) * 0.36;
-    painter.setPen(Qt::NoPen);
-    for (int b = 0; b < bands; ++b) {
-        const float along = static_cast<float>(b) / static_cast<float>(std::max(bands - 1, 1));
-        const QColor colour = QColor::fromHslF(0.78F - 0.2F * along, 0.95F, 0.62F); // purple to blue
-        const int lit = static_cast<int>(std::lround(m_levels[static_cast<std::size_t>(b)] * kRows));
-        const int peak = std::min(kRows - 1, static_cast<int>(m_peaks[static_cast<std::size_t>(b)] * kRows));
-        const double x = left + (b + 0.5) * column;
-        for (int r = 0; r < kRows; ++r) {
-            const QPointF centre(x, base - (r + 0.5) * row);
-            const bool on = r < lit || (r == peak && peak > 0);
-            if (!on) {
-                painter.setBrush(QColor(colour.red(), colour.green(), colour.blue(), 16));
-                painter.drawEllipse(centre, radius, radius);
-                continue;
+    if (m_dotRadius != radius || m_dotSprites.size() != static_cast<std::size_t>(bands * kDotKinds)) {
+        m_dotRadius = radius;
+        m_dotSprites.clear();
+        for (int b = 0; b < bands; ++b) {
+            const float along = static_cast<float>(b) / static_cast<float>(std::max(bands - 1, 1));
+            const QColor colour = QColor::fromHslF(0.78F - 0.2F * along, 0.95F, 0.62F); // purple to blue
+            for (int kind = 0; kind < kDotKinds; ++kind) {
+                m_dotSprites.push_back(dotSprite(radius, colour, kind));
             }
-            QColor glow = colour;
-            glow.setAlpha(55);
-            painter.setBrush(glow);
-            painter.drawEllipse(centre, radius * 1.7, radius * 1.7);
-            painter.setBrush(r == peak && r >= lit ? QColor(235, 225, 255) : colour.lighter(115));
-            painter.drawEllipse(centre, radius, radius);
+        }
+    }
+    const auto place = [&](int band, int kind, const QPointF& centre) {
+        const QImage& sprite = m_dotSprites[static_cast<std::size_t>(band * kDotKinds + kind)];
+        painter.drawImage(QPointF(std::round(centre.x() - sprite.width() / 2.0),
+                                  std::round(centre.y() - sprite.height() / 2.0)),
+                          sprite);
+    };
+    for (int b = 0; b < bands; ++b) {
+        const int lit = static_cast<int>(std::lround(m_levels[static_cast<std::size_t>(b)] * kDotRows));
+        const int peak = std::min(kDotRows - 1, static_cast<int>(m_peaks[static_cast<std::size_t>(b)] * kDotRows));
+        const double x = left + (b + 0.5) * column;
+        for (int r = 0; r < kDotRows; ++r) {
+            const bool on = r < lit || (r == peak && peak > 0);
+            place(b, !on ? kDotOff : (r == peak && r >= lit ? kDotPeak : kDotOn), QPointF(x, base - (r + 0.5) * row));
         }
         // The reflection: the lowest lit dots, dimmer the further down.
-        for (int r = 0; r < std::min(lit, kMirrored); ++r) {
-            QColor faded = colour;
-            faded.setAlphaF(0.32F * (1.0F - static_cast<float>(r) / kMirrored));
-            painter.setBrush(faded);
-            painter.drawEllipse(QPointF(x, base + (r + 0.5) * row + row * 0.3), radius, radius);
+        for (int r = 0; r < std::min(lit, kDotMirrored); ++r) {
+            place(b, kDotMirror0 + r, QPointF(x, base + (r + 0.5) * row + row * 0.3));
         }
     }
 }
@@ -477,10 +512,20 @@ void SoundPictureDrawer::drawWaves(QImage& frame)
 
 namespace {
 
+// The picture is drawn on the sound's way to the speakers: when drawing takes more than half
+// a frame's time (a slow machine), only every second frame is drawn and the other one
+// repeats it, so the sound never waits for the picture.
+struct Pacing {
+    double averageMs = 0;
+    guint64 frames = 0;
+    QImage last; // the last frame drawn, while it may be needed
+};
+
 struct FusionSoundPicture {
     GstAudioVisualizer parent;
     gint style; // atomic: set by any thread, read on the streaming thread
     SoundPictureDrawer* drawer;
+    Pacing* pacing;
     GstClockTime lastPts; // of the last frame drawn
 };
 
@@ -516,15 +561,37 @@ gboolean renderSoundPicture(GstAudioVisualizer* scope, GstBuffer* audio, GstVide
         fresh = static_cast<int>(std::min<guint64>(
             static_cast<guint64>(frames), gst_util_uint64_scale_int(pts - self->lastPts, rate, GST_SECOND)));
     }
-    self->lastPts = pts;
     fresh = std::max(fresh, 1);
     QImage frame(static_cast<uchar*>(GST_VIDEO_FRAME_PLANE_DATA(video, 0)), GST_VIDEO_FRAME_WIDTH(video),
                  GST_VIDEO_FRAME_HEIGHT(video), GST_VIDEO_FRAME_PLANE_STRIDE(video, 0), QImage::Format_RGB32);
+
+    Pacing& pacing = *self->pacing;
+    const int fpsN = GST_VIDEO_INFO_FPS_N(&scope->vinfo);
+    const int fpsD = GST_VIDEO_INFO_FPS_D(&scope->vinfo);
+    const double budgetMs = fpsN > 0 && fpsD > 0 ? 1000.0 * fpsD / fpsN : 40.0;
+    ++pacing.frames;
+    if (pacing.averageMs > budgetMs * 0.5 && pacing.frames % 2 == 0 && pacing.last.size() == frame.size() &&
+        pacing.last.format() == frame.format()) {
+        for (int y = 0; y < frame.height(); ++y) {
+            std::memcpy(frame.scanLine(y), pacing.last.constScanLine(y), static_cast<std::size_t>(frame.width()) * 4);
+        }
+        gst_buffer_unmap(audio, &map);
+        return TRUE;
+    }
+    self->lastPts = pts;
     const auto style = static_cast<SoundPicture>(g_atomic_int_get(&self->style));
     const auto* samples = reinterpret_cast<const float*>(map.data) +
                           static_cast<std::size_t>(frames - fresh) * static_cast<std::size_t>(channels);
+    const qint64 started = g_get_monotonic_time();
     self->drawer->draw(frame, style, samples, fresh, channels, rate);
     gst_buffer_unmap(audio, &map);
+    const double tookMs = static_cast<double>(g_get_monotonic_time() - started) / 1000.0;
+    pacing.averageMs = pacing.averageMs == 0 ? tookMs : pacing.averageMs * 0.9 + tookMs * 0.1;
+    if (pacing.averageMs > budgetMs * 0.35) {
+        pacing.last = frame.copy();
+    } else if (!pacing.last.isNull()) {
+        pacing.last = QImage();
+    }
     return TRUE;
 }
 
@@ -564,6 +631,7 @@ gpointer parentClass = nullptr;
 void finalizeSoundPicture(GObject* object)
 {
     delete asSoundPicture(object)->drawer;
+    delete asSoundPicture(object)->pacing;
     G_OBJECT_CLASS(parentClass)->finalize(object);
 }
 
@@ -601,6 +669,7 @@ void initSoundPicture(GTypeInstance* instance, gpointer /*klass*/)
     auto* self = asSoundPicture(instance);
     self->style = static_cast<gint>(SoundPicture::LedBars);
     self->drawer = new SoundPictureDrawer();
+    self->pacing = new Pacing();
     self->lastPts = GST_CLOCK_TIME_NONE;
     // The drawer keeps its own window of samples; a frame needs only what came since
     // (set to a frame's time when the formats are known).
