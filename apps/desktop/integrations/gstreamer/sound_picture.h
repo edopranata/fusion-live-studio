@@ -20,7 +20,8 @@ public:
     static constexpr int kWindow = 2048; // samples of the spectrum
 
     // samples: the sound that came since the last frame, interleaved floats (-1..1), 1 or 2
-    // channels; the drawer keeps the last kWindow of them. Fills the whole frame.
+    // channels; the drawer keeps the last kWindow of them. Fills the whole frame; a frame
+    // with alpha (Format_ARGB32) keeps a transparent background.
     void draw(QImage& frame, application::SoundPicture style, const float* samples, int frames, int channels,
               int rate);
 
@@ -53,7 +54,7 @@ private:
     QImage m_glow; // NeonWaves: the glow, drawn small
 };
 
-// The element "fusionsoundpicture" (a GstAudioVisualizer: audio in, video out) that draws
+// The element "fusionsoundpicture" (a GstAudioVisualizer: audio in, BGRx or BGRA out) that draws
 // with a SoundPictureDrawer; its property "style" (an application::SoundPicture as an int)
 // changes the picture while it plays. Made by makeSoundPicture; null if it cannot be.
 [[nodiscard]] GstElement* makeSoundPicture(application::SoundPicture style);

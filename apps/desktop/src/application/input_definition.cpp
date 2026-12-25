@@ -52,6 +52,8 @@ QString inputTypeName(InputType type)
         return QStringLiteral("slideshow");
     case InputType::Playlist:
         return QStringLiteral("playlist");
+    case InputType::Visualizer:
+        return QStringLiteral("visualizer");
     }
     return QStringLiteral("test_pattern");
 }
@@ -62,7 +64,7 @@ std::optional<InputType> inputTypeFromName(const QString& name)
          {InputType::TestPattern, InputType::Camera, InputType::VideoFile, InputType::Image,
           InputType::AudioDevice, InputType::Replay, InputType::Ndi, InputType::IpCamera,
           InputType::Browser, InputType::Text, InputType::Window,
-          InputType::Document, InputType::Slideshow, InputType::Playlist}) {
+          InputType::Document, InputType::Slideshow, InputType::Playlist, InputType::Visualizer}) {
         if (inputTypeName(type) == name) {
             return type;
         }
@@ -102,6 +104,7 @@ core::Result<void> validateInputDefinition(const InputDefinition& input)
     switch (input.type) {
     case InputType::TestPattern:
     case InputType::Replay:
+    case InputType::Visualizer:
         return {};
     case InputType::AudioDevice:
         if (input.settings.value(QLatin1String(input_settings::kDeviceId)).toString().isEmpty() &&
@@ -257,8 +260,8 @@ int browserFps(const InputDefinition& input)
 bool hasAlpha(const InputDefinition& input)
 {
     return input.type == InputType::Text ||
-           (input.type == InputType::Browser &&
-           input.settings.value(QLatin1String(input_settings::kTransparent)).toBool(false));
+           ((input.type == InputType::Browser || input.type == InputType::Visualizer) &&
+            input.settings.value(QLatin1String(input_settings::kTransparent)).toBool(false));
 }
 
 QString browserUrlForLog(const QString& url)
@@ -384,6 +387,7 @@ bool hasAudio(const InputDefinition& input)
     case InputType::Text:
     case InputType::Document:
     case InputType::Slideshow:
+    case InputType::Visualizer: // shows a bus's sound: its own would come back into the mix
         return false;
     }
     return false;
@@ -433,7 +437,7 @@ const std::vector<SoundPicture>& soundPictures()
 
 bool showsSoundPicture(const InputDefinition& input)
 {
-    return input.type == InputType::Playlist ||
+    return input.type == InputType::Playlist || input.type == InputType::Visualizer ||
            (input.type == InputType::VideoFile &&
             isAudioFile(input.settings.value(QLatin1String(input_settings::kFilePath)).toString()));
 }
@@ -442,6 +446,12 @@ SoundPicture soundPicture(const InputDefinition& input)
 {
     return soundPictureFromName(input.settings.value(QLatin1String(input_settings::kSoundPicture)).toString())
         .value_or(SoundPicture::LedBars);
+}
+
+AudioBus visualizerBus(const InputDefinition& input)
+{
+    return audioBusFromName(input.settings.value(QLatin1String(input_settings::kAudioBus)).toString())
+        .value_or(AudioBus::Master);
 }
 
 bool hasPlayback(const InputDefinition& input)

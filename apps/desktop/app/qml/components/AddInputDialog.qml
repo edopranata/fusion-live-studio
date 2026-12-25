@@ -18,6 +18,8 @@ FlatDialog {
     signal slideshowRequested()
     // Audio Playlist was chosen: its own dialog adds it.
     signal playlistRequested()
+    // Audio Visualizer was chosen: its own dialog adds it.
+    signal visualizerRequested()
 
     property string category: "camera"
     property string lastCategory: "camera" // opened again on it while the app runs
@@ -752,6 +754,14 @@ FlatDialog {
                             columns: 2
                             columnSpacing: 10
                             rowSpacing: 10
+                            Card {
+                                heading: qsTr("Audio Visualizer")
+                                detail: qsTr("Spectrum of a mixer bus (Master by default), transparent if wanted")
+                                onActivated: {
+                                    root.close()
+                                    root.visualizerRequested()
+                                }
+                            }
                             Card {
                                 heading: qsTr("Test Pattern")
                                 detail: qsTr("Colour bars, with a test tone if wanted")

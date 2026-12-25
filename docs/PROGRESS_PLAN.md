@@ -240,6 +240,19 @@ merged after release 0.2.0.
 | Rich text editor (bold, italic, underline, size, colour, alignment, heading, role — name), paste cleaned | Done (editor text) | `CreditsDocument.*` (3 tests); the editor window itself needs a check in the native app |
 | Controls: transport and speed −/+ under Preview and Program, play/pause and time left on the tile | Implemented | Needs a check in the native app |
 
+## Audio visualizer (2026-12-25): Implemented (needs a check in the native app)
+
+Asked by the user (2026-12-25, after the pictures of the sound): the spectrum as an input of
+its own, showing the sound of the chosen audio bus (Master by default), with a transparent
+background.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| New input type "visualizer": a bus (Master by default), a sound picture style, transparent or not; no sound of its own (it would come back into the mix) | Done | `Visualizer.ShowsABusWithoutSoundOfItsOwn` |
+| Shows the chosen bus's sound from the audio hub, in the program's shape (at most 720 lines, 30 fps); another bus's sound is not shown | Done | `VisualizerInputTest.ShowsTheMasterBusInTheProgramShape`, `ShowsOnlyTheChosenBus` |
+| Transparent background: BGRA frames, only the picture drawn (for layers and scenes) | Done | `VisualizerInputTest.TransparentBackgroundKeepsOnlyThePicture`, `SoundPicture.TransparentFrameKeepsOnlyThePicture`; drawing time also checked transparent |
+| Dialog (name, bus, picture, transparent), *Add Input › Other*, tile settings and menu | Implemented | Offscreen screenshot; needs a check in the native app with the real mixer |
+
 ## Audio playlist (2026-12-25): Implemented (needs a check in the native app)
 
 Asked by the user (2026-12-25, after the slideshow): an input that plays several sound files

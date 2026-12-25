@@ -31,6 +31,7 @@ enum class InputType {
     Document,    // PDF: one page is the picture, chosen by the operator (video)
     Slideshow,   // pictures one after the other with transitions (video; see slideshow.h)
     Playlist,    // sound files one after the other (audio, picture from the sound; see playlist.h)
+    Visualizer,  // picture of the sound of a mixer bus (video only; transparent if wanted)
 };
 
 [[nodiscard]] QString inputTypeName(InputType type);
@@ -57,7 +58,8 @@ inline constexpr auto kLayerPosition = "layer_position"; // inputs with video: s
 inline constexpr auto kPageWidth = "page_width";   // Browser: page width in pixels, 0 = project width
 inline constexpr auto kPageHeight = "page_height"; // Browser: page height in pixels, 0 = project height
 inline constexpr auto kPageFps = "page_fps";       // Browser, Text: frames per second, default 30
-inline constexpr auto kTransparent = "transparent"; // Browser: bool, clear the page background (overlays), default false
+inline constexpr auto kTransparent = "transparent"; // Browser, Visualizer: bool, clear the background (overlays), default false
+inline constexpr auto kAudioBus = "audio_bus";      // Visualizer: name of the AudioBus it shows, default master
 inline constexpr auto kCustomCss = "custom_css";   // Browser: CSS added to the page
 inline constexpr auto kPageAudio = "page_audio";   // Browser: bool, the page's sound as a mixer channel, default false
 inline constexpr auto kUsername = "username";      // IpCamera: user name (password in the credential store)
@@ -121,6 +123,8 @@ enum class SoundPicture {
 // sound file), and which one.
 [[nodiscard]] bool showsSoundPicture(const InputDefinition& input);
 [[nodiscard]] SoundPicture soundPicture(const InputDefinition& input);
+// The mixer bus a visualizer shows (Master when not set or unknown).
+[[nodiscard]] AudioBus visualizerBus(const InputDefinition& input);
 // Playback options of a clip (settings with defaults).
 [[nodiscard]] bool loops(const InputDefinition& input);
 [[nodiscard]] bool autoPlays(const InputDefinition& input);

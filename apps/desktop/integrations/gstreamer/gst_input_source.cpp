@@ -1380,6 +1380,7 @@ void GstInputSource::start()
     if (GstElement* soundSrc = built.value().soundSrc) {
         m_soundSrc = GST_ELEMENT(gst_object_ref(soundSrc));
     }
+    followBusSound(built.value().busSoundSrc);
 
     setPlayback({});
     m_seekBeforePlay = false;
@@ -1998,6 +1999,7 @@ void GstInputSource::updatePosition()
 
 void GstInputSource::teardown(bool blocking)
 {
+    stopBusSound();
     if (m_pageRenderer) {
         m_pageRenderer->stop();
         disconnect(m_pageRenderer.get(), nullptr, this, nullptr);
@@ -2523,6 +2525,8 @@ Result<GstInputSource::Pipeline> GstInputSource::buildPipeline()
         return buildBrowser();
     case InputType::Window:
         return buildWindow();
+    case InputType::Visualizer:
+        return buildVisualizer();
     }
     return linkFailure(m_definition.name);
 }
@@ -2729,6 +2733,137 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
     return tail.sink;
 }
 
+namespace {
+
+struct SoundPictureShape {
+    QSize size;
+    application::FrameRate rate;
+};
+
+// The program's shape at most 720 lines high, at most 30 frames a second.
+SoundPictureShape soundPictureShape(const application::VideoFormat& format)
+{
+    const int height = std::clamp(format.height, 2, 720) / 2 * 2;
+    const int width = std::max(2, format.width * height / std::max(format.height, 1) / 2 * 2);
+    application::FrameRate rate = format.frameRate;
+    if (rate.numerator <= 0 || rate.denominator <= 0 || rate.numerator > 30 * rate.denominator) {
+        rate = {30, 1};
+    }
+    return {{width, height}, rate};
+}
+
+// Hands the sound of a mixer bus from the audio hub to a visualizer's appsrc (on the audio
+// engine's thread).
+struct BusSoundFeed {
+    BusSoundFeed(GstElement* source, const QUuid& id) : src(GST_ELEMENT(gst_object_ref(source))), bus(id) {}
+    ~BusSoundFeed()
+    {
+        if (caps) {
+            gst_caps_unref(caps);
+        }
+        gst_object_unref(src);
+    }
+    BusSoundFeed(const BusSoundFeed&) = delete;
+    BusSoundFeed& operator=(const BusSoundFeed&) = delete;
+
+    void push(GstSample* sample)
+    {
+        GstBuffer* buffer = gst_sample_get_buffer(sample);
+        GstCaps* sampleCaps = gst_sample_get_caps(sample);
+        if (!buffer || !sampleCaps) {
+            return;
+        }
+        {
+            std::lock_guard lock(mutex);
+            if (!caps || !gst_caps_is_equal(caps, sampleCaps)) {
+                gst_caps_replace(&caps, sampleCaps);
+                gst_app_src_set_caps(GST_APP_SRC(src), sampleCaps);
+            }
+        }
+        // Timestamped again on arrival (do-timestamp): the bus's own times belong to the engine.
+        GstBuffer* copy = gst_buffer_copy(buffer); // shares the memory
+        GST_BUFFER_PTS(copy) = GST_CLOCK_TIME_NONE;
+        GST_BUFFER_DTS(copy) = GST_CLOCK_TIME_NONE;
+        gst_app_src_push_buffer(GST_APP_SRC(src), copy);
+    }
+
+    GstElement* src;
+    const QUuid bus;
+    std::mutex mutex;
+    GstCaps* caps = nullptr;
+};
+
+} // namespace
+
+// The picture of a mixer bus's sound (Master by default): appsrc (the bus from the audio
+// hub) ! audioconvert ! sound picture bin ! videoconvert ! capsfilter ! appsink. No sound of
+// its own: it would come back into the mix.
+Result<GstInputSource::Pipeline> GstInputSource::buildVisualizer()
+{
+    auto made = makeElements({"appsrc", "audioconvert", "videoconvert", "capsfilter", "appsink"}, kModule);
+    if (!made) {
+        return made.error();
+    }
+    auto& e = made.value();
+    GstElement* picture = makeSoundPictureBin();
+    if (!picture) {
+        for (GstElement* element : e) {
+            gst_object_unref(gst_object_ref_sink(element));
+        }
+        return makeError(ErrorCode::NotFound, kModule, tr("The audio visualizer could not be made."),
+                         tr("Check the GStreamer installation (videorate, audioconvert)."));
+    }
+    // Live: about a second of sound may wait, older sound is dropped rather than queued.
+    g_object_set(e[0], "is-live", TRUE, "do-timestamp", TRUE, "block", FALSE, "max-bytes",
+                 static_cast<guint64>(48000 * 2 * sizeof(float)), nullptr);
+    gst_util_set_object_arg(G_OBJECT(e[0]), "format", "time");
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(e[0]), "leaky-type")) {
+        gst_util_set_object_arg(G_OBJECT(e[0]), "leaky-type", "downstream");
+    }
+    configureConverter(e[2]);
+    configureTail(e[3], e[4], false);
+    const SoundPictureShape shape = soundPictureShape(m_format);
+    GstCaps* caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING,
+                                        application::hasAlpha(m_definition) ? "BGRA" : kCompositeFormat, "width",
+                                        G_TYPE_INT, shape.size.width(), "height", G_TYPE_INT, shape.size.height(),
+                                        "pixel-aspect-ratio", GST_TYPE_FRACTION, 1, 1, nullptr);
+    g_object_set(e[3], "caps", caps, nullptr);
+    gst_caps_unref(caps);
+
+    GstElement* pipeline = gst_pipeline_new(nullptr);
+    gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], picture, e[2], e[3], e[4], nullptr);
+    if (!gst_element_link_many(e[0], e[1], picture, e[2], e[3], e[4], nullptr)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
+    Pipeline built{pipeline, e[4]};
+    built.busSoundSrc = e[0];
+    return built;
+}
+
+void GstInputSource::followBusSound(GstElement* busSoundSrc)
+{
+    stopBusSound();
+    if (!m_audioHub || !busSoundSrc) {
+        return;
+    }
+    auto feed = std::make_shared<BusSoundFeed>(busSoundSrc,
+                                               application::audioBusHubId(application::visualizerBus(m_definition)));
+    m_busSoundConsumer = m_audioHub->addConsumer([feed](const QUuid& id, GstSample* sample) {
+        if (id == feed->bus) {
+            feed->push(sample);
+        }
+    });
+}
+
+void GstInputSource::stopBusSound()
+{
+    if (m_busSoundConsumer != 0 && m_audioHub) {
+        m_audioHub->removeConsumer(m_busSoundConsumer); // no push runs after this
+    }
+    m_busSoundConsumer = 0;
+}
+
 // fusionsoundpicture ! capsfilter (the frame size and rate) ! videorate in a bin, for
 // playbin's vis-plugin; null when the element cannot be made. The visualizer base class makes
 // a frame for every buffer of sound (an MP3's 24 ms: 41.7 a second): videorate keeps the rate.
@@ -2747,13 +2882,11 @@ GstElement* GstInputSource::makeSoundPictureBin() const
     }
     g_object_set(rateKeeper, "drop-only", TRUE, nullptr);
     gst_element_set_name(picture, kSoundPictureName);
-    const int height = std::clamp(m_format.height, 2, 720) / 2 * 2;
-    const int width = std::max(2, m_format.width * height / std::max(m_format.height, 1) / 2 * 2);
-    application::FrameRate rate = m_format.frameRate;
-    if (rate.numerator <= 0 || rate.denominator <= 0 || rate.numerator > 30 * rate.denominator) {
-        rate = {30, 1};
-    }
-    GstCaps* caps = rawCaps(width, height, rate);
+    const SoundPictureShape shape = soundPictureShape(m_format);
+    GstCaps* caps = rawCaps(shape.size.width(), shape.size.height(), shape.rate);
+    // A transparent visualizer keeps its alpha for scenes and layers.
+    gst_caps_set_simple(caps, "format", G_TYPE_STRING, application::hasAlpha(m_definition) ? "BGRA" : "BGRx",
+                        nullptr);
     g_object_set(filter, "caps", caps, nullptr);
     gst_caps_unref(caps);
     GstElement* bin = gst_bin_new("fusion-sound-picture-bin");
