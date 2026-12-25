@@ -3,7 +3,7 @@
 Last updated: 2026-12-25
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
-pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 prepared on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
+pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
 
 M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
@@ -887,6 +887,11 @@ merged after release 0.2.0.
   Lucide icons, WebP) and texts for credits, shared cameras, window capture on Windows,
   master output, delay and sound offset per input (English, Indonesian). The tag
   `desktop-v0.3.0` follows after the user's approval.
+- Timing tests on the macOS CI runner (user approval 2026-12-25): `RecordingSyncTest` failed
+  on three pull requests in a row there (55-138 ms, limit 45 ms) and joins the real-time
+  tests left out on the macOS runner (`-E` in `desktop.yml`; the full suite runs on a Mac);
+  `BrowserInputTest.LinksAndNavigationStayInThePage` waits 40 s for the link to a new window
+  (just over 20 s on the runner). Both pass on the Mac (local run).
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 

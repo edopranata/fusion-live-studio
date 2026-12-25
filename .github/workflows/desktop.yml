@@ -44,11 +44,12 @@ jobs:
       # audio gaps, loudness of a running mix, A/V sync of a recording; the hardware encoder
       # of the virtual machine ends a recording's video 140-160 ms before its audio) miss their limits
       # there although they pass on Macs, Linux and Windows. They are left out here; run
-      # the full suite on a Mac (ctest --preset debug).
+      # the full suite on a Mac (ctest --preset debug). RecordingSyncTest (sound and picture
+      # within 45 ms in a recording) measured 55-138 ms there with both encoders (2026-12-25).
       - name: Test
         run: >
           ctest --preset debug --repeat until-pass:2
-          -E "GstInputsTest\.(VideoFilePlaysAndHoldsLastFrameWithoutLoop|ThumbnailSinksRunAtAReducedRateAndEndOnTheLastFrame)|AudioEngineTest\.(ChannelsJoinAndLeaveWithoutInterruptingTheMix|MasterLoudnessOfTheTone|ChannelDelayPostponesItsAudio)|OutputSinkTest\.(RecordsWithSoftwareEncoder|RecordsPlayableMatroska|RecordsPlayableMp4)"
+          -E "GstInputsTest\.(VideoFilePlaysAndHoldsLastFrameWithoutLoop|ThumbnailSinksRunAtAReducedRateAndEndOnTheLastFrame)|AudioEngineTest\.(ChannelsJoinAndLeaveWithoutInterruptingTheMix|MasterLoudnessOfTheTone|ChannelDelayPostponesItsAudio)|OutputSinkTest\.(RecordsWithSoftwareEncoder|RecordsPlayableMatroska|RecordsPlayableMp4)|RecordingSyncTest\."
 
   linux:
     name: Linux (Ubuntu 24.04, GCC)
