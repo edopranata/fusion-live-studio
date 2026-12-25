@@ -14,11 +14,11 @@
 
 namespace fusion::media {
 
-// Renders a web page into frames for a browser input, the page template of a text input, or
-// a page of a document input.
+// Renders a web page into frames for a browser input, the page template of a text input, a
+// page of a document input, or the pictures of a slideshow.
 // The GStreamer side only sees this interface; the implementations live in
-// integrations/browser (Qt WebEngine) and integrations/document (Qt PDF), so builds without
-// them still have every other input.
+// integrations/browser (Qt WebEngine), integrations/document (Qt PDF) and
+// integrations/slideshow, so builds without the optional ones still have every other input.
 //
 // Use from the UI thread. After start(), frameReady delivers the page at the input's frame
 // rate as QImage::Format_ARGB32 (straight alpha; BGRA in memory on little-endian machines).
@@ -57,8 +57,10 @@ signals:
     // Credits: where the roll is and how long it takes at its speed now; ended once the
     // last line has left the picture (the roll then stands still).
     void rollChanged(qint64 positionMs, qint64 durationMs, bool ended);
-    // Documents: number of pages, after loaded.
+    // Documents and slideshows: number of pages (pictures), after loaded.
     void pageCountChanged(int count);
+    // Slideshows: the picture shown, from 1.
+    void pageChanged(int page);
     // Browser inputs with the page's sound: interleaved stereo float samples at 48 kHz, on
     // the UI thread.
     void soundReady(const QByteArray& samples);

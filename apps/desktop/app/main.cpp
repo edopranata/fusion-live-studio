@@ -38,6 +38,8 @@
 #include "recording/recording_manager.h"
 #include "replay/replay_manager.h"
 #include "scenes/scene_manager.h"
+#include "slideshow/slide_thumbnails.h"
+#include "slideshow/slideshow_renderer.h"
 #include "streaming/ndi_output.h"
 #include "streaming/streaming_manager.h"
 #include "switcher/switcher.h"
@@ -197,6 +199,8 @@ int main(int argc, char* argv[])
     document::DocumentRendererFactory documents(&presentations); // outlives the inputs and the QML engine
     sourceFactory.setDocumentRendererFactory(documents.function());
 #endif
+    slideshow::SlideshowRendererFactory slideshows; // outlives the inputs that use it
+    sourceFactory.setSlideshowRendererFactory(slideshows.function());
 #if defined(Q_OS_MACOS)
     capture::ScreenCaptureKit windowCapture; // outlives the inputs that use it
     sourceFactory.setWindowCaptureSystem(&windowCapture);
@@ -368,6 +372,8 @@ int main(int argc, char* argv[])
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QLatin1String(ui::IconProvider::kName), new ui::IconProvider); // owned by the engine
+    engine.addImageProvider(QLatin1String(slideshow::SlideThumbnailProvider::kName),
+                            new slideshow::SlideThumbnailProvider); // owned by the engine
 #if defined(FUSION_HAS_PDF)
     engine.addImageProvider(QLatin1String(document::DocumentThumbnailProvider::kName),
                             new document::DocumentThumbnailProvider(documents.thread(), &presentations)); // owned by the engine

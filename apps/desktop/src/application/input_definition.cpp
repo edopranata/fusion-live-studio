@@ -1,6 +1,7 @@
 #include "application/input_definition.h"
 
 #include "application/project.h"
+#include "application/slideshow.h"
 #include "application/text_input.h"
 
 #include <QFileInfo>
@@ -46,6 +47,8 @@ QString inputTypeName(InputType type)
         return QStringLiteral("window");
     case InputType::Document:
         return QStringLiteral("document");
+    case InputType::Slideshow:
+        return QStringLiteral("slideshow");
     }
     return QStringLiteral("test_pattern");
 }
@@ -56,7 +59,7 @@ std::optional<InputType> inputTypeFromName(const QString& name)
          {InputType::TestPattern, InputType::Camera, InputType::VideoFile, InputType::Image,
           InputType::AudioDevice, InputType::Replay, InputType::Ndi, InputType::IpCamera,
           InputType::Browser, InputType::Text, InputType::Window,
-          InputType::Document}) {
+          InputType::Document, InputType::Slideshow}) {
         if (inputTypeName(type) == name) {
             return type;
         }
@@ -119,6 +122,13 @@ core::Result<void> validateInputDefinition(const InputDefinition& input)
         return requireString(input_settings::kFilePath, QStringLiteral("image file"));
     case InputType::Document:
         return requireString(input_settings::kFilePath, QStringLiteral("document"));
+    case InputType::Slideshow:
+        if (slideshowSlides(input).empty()) {
+            return makeError(ErrorCode::InvalidArgument, kModule,
+                             QStringLiteral("Slideshow '%1' has no pictures.").arg(name),
+                             QStringLiteral("Add at least one picture to the slideshow."));
+        }
+        return {};
     case InputType::Ndi:
         return requireString(input_settings::kNdiName, QStringLiteral("NDI source"));
     case InputType::IpCamera: {
@@ -361,6 +371,7 @@ bool hasAudio(const InputDefinition& input)
     case InputType::Image:
     case InputType::Text:
     case InputType::Document:
+    case InputType::Slideshow:
         return false;
     }
     return false;
@@ -378,12 +389,13 @@ bool playsFile(const InputDefinition& input)
 
 bool hasPlayback(const InputDefinition& input)
 {
-    return playsFile(input) || isCredits(input);
+    return playsFile(input) || isCredits(input) || input.type == InputType::Slideshow;
 }
 
 bool loops(const InputDefinition& input)
 {
-    return input.type == InputType::VideoFile && input.settings.value(QLatin1String(input_settings::kLoop)).toBool(true);
+    return (input.type == InputType::VideoFile || input.type == InputType::Slideshow) &&
+           input.settings.value(QLatin1String(input_settings::kLoop)).toBool(true);
 }
 
 bool autoPlays(const InputDefinition& input)

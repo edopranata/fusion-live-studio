@@ -74,5 +74,7 @@ Full requirement lists per module are in the master specification
 | Inputs: PowerPoint (.pptx), with clickable slides | M7l | Implemented (checked by the user) | Built-in converter (needs Qt WebEngine) or Microsoft PowerPoint (macOS, with license), chosen in the application settings; no animations |
 | PowerPoint: missing fonts downloaded (free ones), replaced ones named | M7l | Implemented (checked by the user) | Google Fonts; can be switched off; Microsoft's own fonts are never downloaded |
 | MIDI, virtual camera, remote guest | M7 | Deferred (2026-12-12): to be developed on Windows first | See PROGRESS_PLAN "Deferred M7 parts"; macOS virtual camera needs a paid Apple Developer account and Xcode |
-| Automation (macros, scheduling, playlists) | M7+ | Planned | |
+| Image slideshow: pictures one after the other (files or a whole folder, in order or shuffled), time per picture (default or its own), place in the frame per picture with a preview (fit, fill, stretch, box, crop; or the default), transitions (cut, fade, fade through black, push, wipe, zoom, random) and their time, loop | M9 | Implemented (needs a check in the native app) | *Add Input › Image Slideshow*; plays on air and pauses off air like a clip; previous/next picture on the tile, under the monitors and in the tile menu |
+| Audio playlist: several sound files played one after the other | M9 | Planned (after the slideshow) | |
+| Automation (macros, scheduling) | M7+ | Planned | |
 | AI production assistant | M8 | Planned | Optional; must never block the video pipeline |

@@ -58,3 +58,7 @@ Profiling (memory, CPU, GPU), long-duration tests, device compatibility, cross-p
 builds, installers, release docs.
 **Acceptance:** no known critical leaks; no critical A/V sync issues; stable long runs;
 verified platform support.
+
+Inputs asked by the user during M9 (2026-12-25): an image slideshow (pictures one after
+the other, with transitions and a time per picture), then an audio playlist (sound files
+one after the other), each as its own input type.

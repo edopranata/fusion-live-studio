@@ -57,6 +57,12 @@ struct PicturePlacement {
 // The same placement with every number within its limits.
 [[nodiscard]] PicturePlacement clampedPlacement(PicturePlacement placement);
 
+// A placement as stored in settings ("fit", "x", …, "crop_bottom", style values), and back.
+// Missing or odd values take their defaults; the result is clamped. The style is written
+// only when it is not the default one.
+[[nodiscard]] PicturePlacement placementFromJson(const QJsonObject& json);
+[[nodiscard]] QJsonObject placementToJson(const PicturePlacement& placement);
+
 // The input's setting "picture"; missing or odd values take their defaults.
 [[nodiscard]] PicturePlacement picturePlacement(const InputDefinition& input);
 // Stores the placement in the input's settings (removes the setting for the default one).
@@ -80,5 +86,16 @@ struct PictureGeometry {
 // they always agree.
 [[nodiscard]] PictureGeometry pictureGeometry(const PicturePlacement& placement, double sourceShape,
                                               double canvasShape);
+
+// Edits as the Picture panel makes them (and the slideshow dialog, for one picture).
+// Fit, Fill or stretched (Custom over the whole canvas); the crop stays.
+[[nodiscard]] PicturePlacement placementWithFit(PicturePlacement placement, PictureFit fit);
+// The picture into a box (canvas fractions): becomes Custom. From Fill, what Fill cut off
+// stays cut off, or the picture would jump. Shapes as in pictureGeometry.
+[[nodiscard]] PicturePlacement placementWithBox(PicturePlacement placement, double sourceShape, double canvasShape,
+                                                double x, double y, double width, double height);
+enum class CropEdge { Left, Right, Top, Bottom };
+// One edge cropped; it gives way to the opposite one (together at most kMaxCropPerAxis).
+[[nodiscard]] PicturePlacement placementWithCrop(PicturePlacement placement, CropEdge edge, double value);
 
 } // namespace fusion::application

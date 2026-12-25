@@ -211,6 +211,35 @@ public:
     Q_INVOKABLE bool addDocument(const QUrl& fileUrl);
     // Shows a page of a document (from 1), also while it is on air.
     Q_INVOKABLE bool showPage(const QString& inputId, int page);
+    // Slideshow: its pictures and options for the slideshow dialog ({name, slides: [{file,
+    // name, durationMs (0: the default), picture (own placement as JSON text, empty: the
+    // default)}], defaultMs, transition, transitionMs,
+    // fit, shuffle, loop}); the defaults for an empty id (a new slideshow).
+    [[nodiscard]] Q_INVOKABLE QVariantMap slideshowSettings(const QString& inputId) const;
+    // Adds a slideshow (empty id) or changes one; a running one changes without starting
+    // again. Needs at least one picture.
+    Q_INVOKABLE bool saveSlideshow(const QString& inputId, const QVariantMap& values);
+    // Image address of a slideshow picture as it is shown in the project's frame: placed by
+    // picture (its own placement as JSON text) or, when that is empty, by defaultFit
+    // ("fit", "fill", "custom").
+    [[nodiscard]] Q_INVOKABLE QString slidePreview(const QString& file, const QString& picture,
+                                                   const QString& defaultFit) const;
+    // Entries for the slideshow dialog: the picture files among these, in this order, or the
+    // pictures of a folder in the order of their names (2 before 10).
+    [[nodiscard]] Q_INVOKABLE QVariantList slidesFromFiles(const QList<QUrl>& fileUrls) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList slidesFromFolder(const QUrl& folderUrl) const;
+    // Slideshow dialog, one picture's place in the frame. picture: its own placement as JSON
+    // text, empty for the slideshow's default (defaultFit: "fit", "fill", "custom").
+    // {own, fit ("fit", "fill", "custom"), x, y, width, height (the box it gets in the frame,
+    // fractions), cropLeft, cropRight, cropTop, cropBottom}.
+    [[nodiscard]] Q_INVOKABLE QVariantMap slidePlacement(const QString& file, const QString& picture,
+                                                         const QString& defaultFit) const;
+    // The picture's own placement (JSON text) after an edit as on the Picture panel:
+    // "fit", "fill", "stretch"; "box" (x, y, width, height in a–d); "crop_left", "crop_right",
+    // "crop_top", "crop_bottom" (a). "default" gives the empty text.
+    [[nodiscard]] Q_INVOKABLE QString editSlidePlacement(const QString& file, const QString& picture,
+                                                         const QString& defaultFit, const QString& edit,
+                                                         double a = 0, double b = 0, double c = 0, double d = 0) const;
     // Adds an input per file (dropped on the Inputs panel), in the given order. Files that
     // cannot be added are named together in lastError; the others are added all the same.
     Q_INVOKABLE void addFiles(const QList<QUrl>& fileUrls);
@@ -277,6 +306,8 @@ signals:
     void reconnectRequested(const QUuid& inputId);
 
 private:
+    // Width / height of the project's picture (16:9 without a project).
+    [[nodiscard]] double canvasShape() const;
     [[nodiscard]] inputs::InputSource::SinkKind sinkKind(QVideoSink* sink) const;
     void onInputsChanged();
     void onSourceReplaced(const QUuid& inputId);

@@ -12,6 +12,20 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   (27.2.1), arm64`. The commit is read at every build (`cmake/build_info.cmake`); builds
   from a shallow clone (CI checks) leave the build number out, release packages fetch the
   whole history.
+- Image slideshow input (*Add Input › Image Slideshow*): pictures one after the other,
+  added as files or a whole folder (in name order), moved up and down, each shown for the
+  default time or its own. The dialog shows the chosen picture as it goes on air; each
+  picture can have its own place in the frame, as on the Picture panel (fit, fill,
+  stretch, X/Y/W/H box, crop), or use the slideshow's default, and one place can be given
+  to all pictures. Transitions between pictures: cut, fade, fade through black,
+  push left/right/up/down, wipe left/right, zoom in or random, with their own time (at
+  most half a picture's time). By default pictures fit the frame with black bars, fill it
+  or are stretched over it; photos are turned by their orientation; loop and shuffle. It
+  plays on air and pauses off air like a clip; previous and next picture with the picture
+  number on the tile, under the monitors and in the tile menu. Changes apply while it
+  runs. A picture that cannot be read shows black and a message on the tile.
+- Picture panel: its edits (fit, fill, stretch, box, crop) are shared functions of
+  `application::picture_placement`, also used by the slideshow dialog.
 
 ### Changed
 - CI: GitHub actions moved off Node.js 20, which GitHub has deprecated (checkout v7, cache

@@ -1388,14 +1388,19 @@ void GstInputSource::startPageRenderer()
         next.pageCount = count;
         setPlayback(next);
     });
+    connect(m_pageRenderer.get(), &PageRenderer::pageChanged, this, [this](int page) {
+        inputs::PlaybackState next = playback();
+        next.page = page;
+        setPlayback(next);
+    });
     connect(m_pageRenderer.get(), &PageRenderer::loaded, this, [this]() {
         if (status() == inputs::InputStatus::Disconnected) {
             setStatus(inputs::InputStatus::Starting); // Running with the next frame
         }
     });
     m_pageRenderer->start();
-    // Credits played before there was a renderer (on air while starting).
-    if (application::isCredits(m_definition)) {
+    // Credits or a slideshow played before there was a renderer (on air while starting).
+    if (transportInRenderer()) {
         if (playback().positionMs > 0) {
             m_pageRenderer->textSeek(playback().positionMs);
         }
@@ -1521,9 +1526,9 @@ bool GstInputSource::playsFile() const
     return application::playsFile(m_definition);
 }
 
-bool GstInputSource::rollsCredits() const
+bool GstInputSource::transportInRenderer() const
 {
-    return application::isCredits(m_definition);
+    return application::isCredits(m_definition) || m_definition.type == InputType::Slideshow;
 }
 
 void GstInputSource::onRollChanged(qint64 positionMs, qint64 durationMs, bool ended)
@@ -1562,7 +1567,7 @@ void GstInputSource::postState(int state)
 
 void GstInputSource::play()
 {
-    if (rollsCredits()) {
+    if (transportInRenderer()) {
         if (playback().playing) {
             return;
         }
@@ -1596,7 +1601,7 @@ void GstInputSource::play()
 
 void GstInputSource::pause()
 {
-    if (rollsCredits()) {
+    if (transportInRenderer()) {
         if (!playback().playing) {
             return;
         }
@@ -1621,7 +1626,7 @@ void GstInputSource::pause()
 
 void GstInputSource::seek(qint64 positionMs)
 {
-    if (rollsCredits()) {
+    if (transportInRenderer()) {
         inputs::PlaybackState next = playback();
         next.positionMs = std::clamp<qint64>(positionMs, 0, std::max<qint64>(0, next.durationMs));
         next.ended = false;
@@ -1651,6 +1656,13 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
 {
     if (definition.type != m_definition.type) {
         return false;
+    }
+    // A slideshow takes changed pictures and options in its running renderer: the picture
+    // shown stays, Program does not flicker.
+    if (definition.type == InputType::Slideshow && m_pageRenderer) {
+        m_definition = definition;
+        m_pageRenderer->updateInput(definition);
+        return true;
     }
     // Options that do not change what the pipeline produces apply live (a clip's loop and
     // auto-play, ISO recording, replay lengths); any other setting (the file, the device)
@@ -2249,6 +2261,7 @@ Result<GstInputSource::Pipeline> GstInputSource::buildPipeline()
     case InputType::Browser:
     case InputType::Text:
     case InputType::Document:
+    case InputType::Slideshow:
         return buildBrowser();
     case InputType::Window:
         return buildWindow();
@@ -2532,6 +2545,9 @@ Result<GstInputSource::Pipeline> GstInputSource::buildVideoFile(const QString& p
 
 Result<GstInputSource::Pipeline> GstInputSource::buildBrowser()
 {
+    if (!m_pageRenderers && m_definition.type == InputType::Slideshow) {
+        return makeError(ErrorCode::NotFound, kModule, tr("Slideshows cannot be shown here."));
+    }
     if (!m_pageRenderers && m_definition.type == InputType::Document) {
         return makeError(ErrorCode::NotFound, kModule,
                          tr("This build cannot show documents (Qt PDF is missing)."),

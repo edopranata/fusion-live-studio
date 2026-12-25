@@ -41,6 +41,7 @@ public:
     // Renders the pages of document inputs (Qt PDF); without one they report that this build
     // cannot show documents.
     void setDocumentRendererFactory(PageRendererFactory factory) { m_documentRenderers = std::move(factory); }
+    void setSlideshowRendererFactory(PageRendererFactory factory) { m_slideshowRenderers = std::move(factory); }
 
     // Blocks until all pending pipeline operations have finished (tests, shutdown).
     void waitIdle() { m_executor.waitIdle(); }
@@ -56,6 +57,7 @@ private:
     core::SecretStore* m_secrets = nullptr;
     PageRendererFactory m_pageRenderers;
     PageRendererFactory m_documentRenderers;
+    PageRendererFactory m_slideshowRenderers;
     WindowCaptureSystem* m_windowSystem = nullptr;
     // Declared before the executor: destroyed after it, i.e. after every pipeline stopped.
     SampleHub m_sampleHub;

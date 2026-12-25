@@ -26,8 +26,9 @@ GstInputSourceFactory::create(const application::InputDefinition& input,
     auto source = std::make_unique<GstInputSource>(input, format, monitor, m_executor,
                                                    &m_sampleHub, &m_audioHub);
     source->setSecretStore(m_secrets);
-    source->setPageRendererFactory(input.type == application::InputType::Document ? m_documentRenderers
-                                                                                  : m_pageRenderers);
+    source->setPageRendererFactory(input.type == application::InputType::Document    ? m_documentRenderers
+                                   : input.type == application::InputType::Slideshow ? m_slideshowRenderers
+                                                                                     : m_pageRenderers);
     source->setWindowCaptureSystem(m_windowSystem);
     source->setAudioMonitor(m_audioMonitor);
     return source;

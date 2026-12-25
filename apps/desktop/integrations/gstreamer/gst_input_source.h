@@ -76,8 +76,8 @@ public:
     [[nodiscard]] bool hasPlayback() const override;
     // A video file or replay clip: its pipeline is paused and sought.
     [[nodiscard]] bool playsFile() const;
-    // A credits roll: play, pause and seek go to its page.
-    [[nodiscard]] bool rollsCredits() const;
+    // A credits roll or a slideshow: play, pause and seek go to its renderer.
+    [[nodiscard]] bool transportInRenderer() const;
     void play() override;
     void pause() override;
     void seek(qint64 positionMs) override;

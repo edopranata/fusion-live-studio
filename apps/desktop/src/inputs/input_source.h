@@ -32,7 +32,8 @@ struct PlaybackState {
     bool ended = false;       // stopped on the last frame (end without loop)
     qint64 positionMs = 0;
     qint64 durationMs = 0;    // 0 while unknown
-    int pageCount = 0;        // document input: number of pages, 0 while unknown
+    int pageCount = 0;        // document input: number of pages, 0 while unknown; slideshow: pictures
+    int page = 0;             // slideshow: the picture shown, from 1; 0 while unknown
 
     bool operator==(const PlaybackState&) const = default;
 };
