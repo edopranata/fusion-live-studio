@@ -900,6 +900,13 @@ merged after release 0.2.0.
   page appeared was ignored there while it was still loading. The test now sends Back and
   Forward again every 2 s until the page shows (within 20 s). Both pass on the Mac (local
   runs, the browser tests three times in a row and on Metal).
+- Version and build number in the log (user request 2026-12-14, asked for now on 2026-12-25):
+  the first log line names version, build number (commits up to HEAD), commit, local
+  changes, build type, Qt (in use and built with), system and processor
+  (`core::describeBuild`, `core::describeRuntime`; `BuildInfo.*`). `cmake/build_info.cmake`
+  runs at every build and rewrites `fusion_build_info.h` only when it changes; shallow
+  clones have no build number, so `release.yml` checks out the whole history. Checked in an
+  offscreen run on the Mac (scratch home).
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 

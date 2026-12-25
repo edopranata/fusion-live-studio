@@ -192,7 +192,24 @@ target_include_directories(fusion_live_studio PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/viewmodels)
 
 target_compile_definitions(fusion_live_studio PRIVATE
-    FUSION_VERSION="${PROJECT_VERSION}")
+    FUSION_VERSION="${PROJECT_VERSION}"
+    FUSION_BUILD_TYPE="$<CONFIG>")
+
+# Build number and commit for the log (fusion_build_info.h), brought up to date at every build.
+find_package(Git QUIET)
+set(FUSION_BUILD_INFO_HEADER ${CMAKE_CURRENT_BINARY_DIR}/generated/fusion_build_info.h)
+add_custom_target(fusion_build_info
+    COMMAND ${CMAKE_COMMAND}
+        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+        -DTEMPLATE=${PROJECT_SOURCE_DIR}/cmake/fusion_build_info.h.in
+        -DOUTPUT=${FUSION_BUILD_INFO_HEADER}
+        -P ${PROJECT_SOURCE_DIR}/cmake/build_info.cmake
+    BYPRODUCTS ${FUSION_BUILD_INFO_HEADER}
+    COMMENT "Build number and commit"
+    VERBATIM)
+add_dependencies(fusion_live_studio fusion_build_info)
+target_include_directories(fusion_live_studio PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 target_link_libraries(fusion_live_studio PRIVATE
     fusion_ptz_onvif

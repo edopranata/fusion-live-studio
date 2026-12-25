@@ -27,6 +27,7 @@ add_executable(fusion_unit_tests
     unit/core/test_countdown.cpp
     unit/core/test_folder_usage.cpp
     unit/core/test_lag_stats.cpp
+    unit/core/test_build_info.cpp
     unit/storage/test_database.cpp
     unit/storage/test_migrations.cpp
     unit/application/test_project.cpp
