@@ -10,6 +10,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   website is built with Node.js 24. The Windows jobs set up MSVC with
   `scripts/ci/windows_msvc_env.ps1` (vswhere and `vcvars64.bat`) instead of the
   `ilammy/msvc-dev-cmd` action, which still runs on Node.js 20 and is no longer updated.
+- Tests on the macOS CI runner: `RecordingSyncTest` is left out there with the other
+  real-time tests (sound and picture measured 55-138 ms apart with both encoders on the
+  virtual machine, limit 45 ms; it still runs on Linux, Windows and Macs), and the browser
+  test's link to a new window gets 40 s instead of 20 s (it took just over 20 s there).
 
 ## [0.3.0] - 2026-12-25
 

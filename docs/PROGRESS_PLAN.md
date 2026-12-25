@@ -892,6 +892,11 @@ merged after release 0.2.0.
   `scripts/ci/windows_msvc_env.ps1` instead of `ilammy/msvc-dev-cmd`. Checked by the
   pull request's Desktop and Desktop release runs (both packages built as artifacts); the
   website workflow runs after the merge.
+- Timing tests on the macOS CI runner (user approval 2026-12-25): `RecordingSyncTest` failed
+  on three pull requests in a row there (55-138 ms, limit 45 ms) and joins the real-time
+  tests left out on the macOS runner (`-E` in `desktop.yml`; the full suite runs on a Mac);
+  `BrowserInputTest.LinksAndNavigationStayInThePage` waits 40 s for the link to a new window
+  (just over 20 s on the runner). Both pass on the Mac (local run).
 
 ## Opened projects start stopped (2026-12-12): Done (user check pending)
 

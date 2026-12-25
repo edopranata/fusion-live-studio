@@ -433,8 +433,8 @@ TEST_F(BrowserInputTest, LinksAndNavigationStayInThePage)
                                                   "style='position:absolute;left:110px;top:60px;width:100px;height:60px;background:red'></a></body></html>")),
                          true);
     source->start();
-    const auto shows = [&](quint32 color) {
-        return QTest::qWaitFor([&]() { return (frame().pixel(160, 90) & 0xffffff) == color; }, kTimeoutMs);
+    const auto shows = [&](quint32 color, int timeoutMs = kTimeoutMs) {
+        return QTest::qWaitFor([&]() { return (frame().pixel(160, 90) & 0xffffff) == color; }, timeoutMs);
     };
     ASSERT_TRUE(shows(0xff0000));
     for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
@@ -442,7 +442,9 @@ TEST_F(BrowserInputTest, LinksAndNavigationStayInThePage)
                           type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
         source->interact(event);
     }
-    EXPECT_TRUE(shows(0x00ff00)) << "a link to a new window opens in the page";
+    // The link to a new window took just over 20 s on a busy macOS CI runner (2026-12-25;
+    // Back and Forward then worked): it gets twice the time.
+    EXPECT_TRUE(shows(0x00ff00, 2 * kTimeoutMs)) << "a link to a new window opens in the page";
     source->pageCommand(inputs::InputSource::PageCommand::Back);
     EXPECT_TRUE(shows(0xff0000));
     source->pageCommand(inputs::InputSource::PageCommand::Forward);
