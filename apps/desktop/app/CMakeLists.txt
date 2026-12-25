@@ -6,6 +6,8 @@ qt_add_executable(fusion_live_studio
     health_logger.cpp
     icon_provider.h
     icon_provider.cpp
+    single_instance.h
+    single_instance.cpp
     viewmodels/project_view_model.h
     viewmodels/project_view_model.cpp
     viewmodels/input_list_model.h

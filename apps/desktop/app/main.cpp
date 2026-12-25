@@ -44,6 +44,7 @@
 #include "streaming/streaming_manager.h"
 #include "switcher/switcher.h"
 #include "endurance_driver.h"
+#include "single_instance.h"
 #include "fusion_build_info.h"
 #include "health_logger.h"
 #include "icon_provider.h"
@@ -80,6 +81,7 @@
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QFileInfo>
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QTimer>
@@ -124,12 +126,31 @@ int main(int argc, char* argv[])
                                  QStringLiteral("[project]"));
     parser.process(app);
 
+    // One application per user: a second start (another click on the icon, a project file
+    // opened from the desktop) hands its project over to the running one, which comes to the
+    // front. Screenshots and the endurance test run beside it.
+    std::unique_ptr<ui::SingleInstance> singleInstance;
+    if (!parser.isSet(screenshotOption) && ui::EnduranceDriver::folderFromEnvironment().isEmpty()) {
+        singleInstance = std::make_unique<ui::SingleInstance>(
+            ui::SingleInstance::nameFor(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
+        const QString project = parser.positionalArguments().isEmpty()
+                                    ? QString()
+                                    : QFileInfo(parser.positionalArguments().constFirst()).absoluteFilePath();
+        if (singleInstance->handOver(project)) {
+            return EXIT_SUCCESS; // before the log: the running application has it
+        }
+    }
+
     const QString logDirectory =
         QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
             .filePath(QStringLiteral("logs"));
     if (auto logging = core::logging::initialize({logDirectory, true, 20}); !logging) {
         // Console logging still works; continue without a log file.
         qCWarning(lcCore).noquote() << logging.error().toString();
+    }
+    if (singleInstance && !singleInstance->listen()) {
+        qCWarning(lcCore).noquote() << "Another start of the application cannot find this one:"
+                                    << singleInstance->errorString();
     }
     const core::BuildInfo build{QStringLiteral(FUSION_VERSION), FUSION_BUILD_NUMBER, QStringLiteral(FUSION_BUILD_COMMIT),
                                 FUSION_BUILD_CHANGES, QStringLiteral(FUSION_BUILD_TYPE)};
@@ -426,6 +447,31 @@ int main(int argc, char* argv[])
                                      qCInfo(lcUi) << "Main window closed; quitting";
                                      displayOutputModel.close();
                                      QCoreApplication::quit();
+                                 }
+                             });
+        }
+    }
+
+    if (singleInstance) {
+        const auto roots = engine.rootObjects();
+        if (auto* mainWindow = roots.isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(roots.constFirst())) {
+            app.installEventFilter(singleInstance.get());
+            QObject::connect(singleInstance.get(), &ui::SingleInstance::activationRequested, mainWindow,
+                             [mainWindow, &projectManager](const QString& projectPath) {
+                                 qCInfo(lcUi) << "Another start of the application: this window comes to the front";
+                                 // Minimised: shown again in its own state (full screen, maximised).
+                                 if (mainWindow->windowStates() & Qt::WindowMinimized) {
+                                     mainWindow->setWindowStates(mainWindow->windowStates() & ~Qt::WindowMinimized);
+                                 }
+                                 if (!mainWindow->isVisible()) {
+                                     mainWindow->show();
+                                 }
+                                 mainWindow->raise();
+                                 mainWindow->requestActivate();
+                                 if (!projectPath.isEmpty() && projectPath != projectManager.currentFilePath()) {
+                                     // As File › Open Recent: unsaved changes are asked about first.
+                                     QMetaObject::invokeMethod(mainWindow, "openRecent",
+                                                               Q_ARG(QVariant, QVariant(projectPath)));
                                  }
                              });
         }
