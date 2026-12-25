@@ -255,10 +255,13 @@ TEST_F(RemoteGuestTest, WaitingInputServesItsPageOnlyAtItsLink)
     EXPECT_EQ(request(m_network, "POST", link(QStringLiteral("offer")), "{}").status, 400);
     EXPECT_FALSE(live(QStringLiteral("nothing")));
 
-    // The certificate is kept, readable only by the user.
+    // The certificate is kept, readable only by the user (on Windows Qt does not read the
+    // NTFS rights; the file is in the user's own AppData there).
     QFile certificate(certificateFile());
     ASSERT_TRUE(certificate.exists());
+#ifndef Q_OS_WIN
     EXPECT_EQ(certificate.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther), QFileDevice::Permissions());
+#endif
 
     // Stopped: the link is gone, and with the last guest input the server stops listening.
     m_source->stop();
