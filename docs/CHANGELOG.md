@@ -7,8 +7,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ### Changed
 - Tests on the macOS CI runner: `RecordingSyncTest` is left out there with the other
   real-time tests (sound and picture measured 55-138 ms apart with both encoders on the
-  virtual machine, limit 45 ms; it still runs on Linux, Windows and Macs), and the browser
-  test's link to a new window gets 40 s instead of 20 s (it took just over 20 s there).
+  virtual machine, limit 45 ms; it still runs on Linux, Windows and Macs). The browser
+  test sends Back and Forward again until the page shows: there Back right after the
+  second page appeared was ignored while it was still loading.
 
 ## [0.3.0] - 2026-12-25
 

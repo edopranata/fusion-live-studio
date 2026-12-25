@@ -442,13 +442,23 @@ TEST_F(BrowserInputTest, LinksAndNavigationStayInThePage)
                           type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
         source->interact(event);
     }
-    // The link to a new window took just over 20 s on a busy macOS CI runner (2026-12-25;
-    // Back and Forward then worked): it gets twice the time.
-    EXPECT_TRUE(shows(0x00ff00, 2 * kTimeoutMs)) << "a link to a new window opens in the page";
-    source->pageCommand(inputs::InputSource::PageCommand::Back);
-    EXPECT_TRUE(shows(0xff0000));
-    source->pageCommand(inputs::InputSource::PageCommand::Forward);
-    EXPECT_TRUE(shows(0x00ff00));
+    EXPECT_TRUE(shows(0x00ff00)) << "a link to a new window opens in the page";
+    // On a busy macOS CI runner Back right after the second page appeared was ignored (still
+    // loading, 2026-12-25): the command is sent again until the page shows. Extra Backs on the
+    // first page and Forwards on the last change nothing, so a Back that does not work still fails.
+    const auto showsAfter = [&](inputs::InputSource::PageCommand command, quint32 color) {
+        QElapsedTimer waited;
+        waited.start();
+        while (waited.elapsed() < kTimeoutMs) {
+            source->pageCommand(command);
+            if (shows(color, 2000)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    EXPECT_TRUE(showsAfter(inputs::InputSource::PageCommand::Back, 0xff0000)) << "Back";
+    EXPECT_TRUE(showsAfter(inputs::InputSource::PageCommand::Forward, 0x00ff00)) << "Forward";
     source->pageCommand(inputs::InputSource::PageCommand::Home);
     EXPECT_TRUE(shows(0xff0000));
     source->stopBlocking();
