@@ -26,6 +26,9 @@ inline constexpr std::array<AudioBus, kAudioBusCount> kAudioBuses{AudioBus::Mast
 [[nodiscard]] QString audioBusLabel(AudioBus bus);
 // Id under which the engine publishes the bus mix to the audio hub (encoders read it).
 [[nodiscard]] QUuid audioBusHubId(AudioBus bus);
+// Id under which the audio engine publishes a remote guest's mix-minus (the master without
+// the guest's own sound) to the audio hub.
+[[nodiscard]] QUuid mixMinusHubId(const QUuid& guestInput);
 
 // Three-band equalizer of a channel: low shelf 120 Hz, peak 1 kHz, high shelf 8 kHz.
 struct EqualizerSettings {

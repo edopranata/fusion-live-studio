@@ -816,6 +816,8 @@ QVariantMap InputListModel::remoteGuestSettings(const QString& inputId) const
     const auto available = media::webrtcAvailability();
     return {
         {QStringLiteral("name"), known ? found->name : uniqueName(tr("Guest"))},
+        {QStringLiteral("quality"), QStringLiteral("%1p").arg(known ? application::guestVideo(*found).height
+                                                                   : application::GuestVideo{}.height)},
         {QStringLiteral("links"), m_guestServer && !token.isEmpty() ? m_guestServer->links(token) : QStringList()},
         {QStringLiteral("port"), m_guestServer ? m_guestServer->port() : guest::GuestServer::kDefaultPort},
         {QStringLiteral("connected"), s && s->status() == inputs::InputStatus::Running},
@@ -829,12 +831,18 @@ QVariantMap InputListModel::remoteGuestSettings(const QString& inputId) const
 QString InputListModel::saveRemoteGuest(const QString& inputId, const QVariantMap& values)
 {
     const QString name = values.value(QStringLiteral("name")).toString().trimmed();
-    if (!inputId.isEmpty()) {
-        return changeInput(inputId, InputType::RemoteGuest, name, {}) ? inputId : QString();
+    QString quality = values.value(QStringLiteral("quality")).toString();
+    if (!application::guestQualities().contains(quality)) {
+        quality = QStringLiteral("720p");
     }
+    const QJsonObject settings{{QLatin1String(keys::kGuestQuality), quality}};
+    if (!inputId.isEmpty()) {
+        return changeInput(inputId, InputType::RemoteGuest, name, settings) ? inputId : QString();
+    }
+    QJsonObject created = settings;
+    created.insert(QLatin1String(keys::kGuestToken), guest::makeGuestToken());
     const InputDefinition input = application::makeInputDefinition(
-        InputType::RemoteGuest, uniqueName(name.isEmpty() ? tr("Guest") : name),
-        QJsonObject{{QLatin1String(keys::kGuestToken), guest::makeGuestToken()}});
+        InputType::RemoteGuest, uniqueName(name.isEmpty() ? tr("Guest") : name), created);
     const auto added = m_projectManager.addInput(input);
     report(static_cast<bool>(added), added ? QString() : added.error().userMessage());
     return added ? idText(added.value().id) : QString();

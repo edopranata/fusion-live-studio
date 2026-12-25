@@ -11,12 +11,14 @@
 #include "gstreamer/device_in_use.h"
 #include "gstreamer/gst_frame_converter.h"
 #include "gstreamer/gst_ndi.h"
+#include "gstreamer/gst_program_output.h"
 #include "gstreamer/gst_runtime.h"
 #include "gstreamer/gst_utils.h"
 #include "gstreamer/sample_hub.h"
 #include "gstreamer/sound_picture.h"
 #include "gstreamer/webrtc_guest.h"
 #include "guest/guest_link.h"
+#include "guest/guest_offer.h"
 
 #include <QByteArray>
 #include <QFileInfo>
@@ -1429,6 +1431,7 @@ void GstInputSource::start()
         m_soundSrc = GST_ELEMENT(gst_object_ref(soundSrc));
     }
     followBusSound(built.value().busSoundSrc);
+    followGuestReturn(built.value());
     if (GstElement* webrtc = built.value().webrtc) {
         m_webrtc = GST_ELEMENT(gst_object_ref(webrtc));
     }
@@ -1876,7 +1879,8 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
         return true;
     }
     // Options that do not change what the pipeline produces apply live (a clip's loop and
-    // auto-play, ISO recording, replay lengths); any other setting (the file, the device)
+    // auto-play, ISO recording, replay lengths, a remote guest's camera quality: its next
+    // join); any other setting (the file, the device)
     // needs a new pipeline.
     // The picture delay changes live in its queue (held down, the delay buttons step every
     // 0.2 s: opening the camera again each time broke its sound for seconds).
@@ -1893,7 +1897,7 @@ bool GstInputSource::updateDefinition(const application::InputDefinition& defini
     const auto withoutOptions = [delayLive](QJsonObject settings) {
         for (const char* key : {keys::kLoop, keys::kAutoPlay, keys::kAutoPause, keys::kIsoRecord,
                                 keys::kBufferSeconds, keys::kReplaySeconds, keys::kLayerPosition, keys::kPicture,
-                                keys::kPage, keys::kMini, keys::kSoundPicture}) {
+                                keys::kPage, keys::kMini, keys::kSoundPicture, keys::kGuestQuality}) {
             settings.remove(QLatin1String(key));
         }
         if (delayLive) {
@@ -2062,6 +2066,7 @@ void GstInputSource::updatePosition()
 void GstInputSource::teardown(bool blocking)
 {
     stopBusSound();
+    stopGuestReturn();
     if (m_pageRenderer) {
         m_pageRenderer->stop();
         disconnect(m_pageRenderer.get(), nullptr, this, nullptr);
@@ -2889,8 +2894,8 @@ GstPadProbeReturn keepFramePace(GstPad*, GstPadProbeInfo* info, gpointer data)
     return GST_PAD_PROBE_OK;
 }
 
-// Hands the sound of a mixer bus from the audio hub to a visualizer's appsrc (on the audio
-// engine's thread).
+// Hands the samples of one source of a hub to an appsrc (on the publisher's thread): the
+// sound of a mixer bus to a visualizer, Program and a mix-minus to a remote guest.
 struct BusSoundFeed {
     BusSoundFeed(GstElement* source, const QUuid& id) : src(GST_ELEMENT(gst_object_ref(source))), bus(id) {}
     ~BusSoundFeed()
@@ -3536,7 +3541,141 @@ Result<GstInputSource::Pipeline> GstInputSource::buildRemoteGuest()
     built.appSink = e[3];
     built.audioSink = tail.sink;
     built.webrtc = webrtc;
+    if (!addGuestReturn(GST_BIN(pipeline), webrtc, built)) {
+        gst_object_unref(gst_object_ref_sink(pipeline));
+        return linkFailure(m_definition.name);
+    }
     return built;
+}
+
+namespace {
+
+// The return feed: Program at most this wide and this often, and its bit rates. Small, so
+// it leaves room for the guest's own picture on a home or mobile connection.
+constexpr int kReturnWidth = 640;
+constexpr int kReturnFrameRate = 30;
+constexpr int kReturnVideoBitrate = 800'000;
+constexpr int kReturnAudioBitrate = 64'000;
+
+// An appsrc for samples from a hub: live, stamped on arrival, old samples dropped.
+void configureReturnSource(GstElement* src, guint64 maxBytes)
+{
+    g_object_set(src, "is-live", TRUE, "do-timestamp", TRUE, "block", FALSE, "max-bytes", maxBytes, nullptr);
+    gst_util_set_object_arg(G_OBJECT(src), "format", "time");
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(src), "leaky-type")) {
+        gst_util_set_object_arg(G_OBJECT(src), "leaky-type", "downstream");
+    }
+}
+
+GstCaps* rtpCaps(const char* media, const char* encoding, int payload, int clockRate)
+{
+    return gst_caps_new_simple("application/x-rtp", "media", G_TYPE_STRING, media, "encoding-name", G_TYPE_STRING,
+                               encoding, "payload", G_TYPE_INT, payload, "clock-rate", G_TYPE_INT, clockRate,
+                               nullptr);
+}
+
+} // namespace
+
+// Program back to the guest: appsrc ! queue ! videoscale ! videorate ! videoconvert ! caps
+// (640 wide) ! vp8enc ! rtpvp8pay ! caps ! webrtcbin; its mix-minus: appsrc ! queue !
+// audioconvert ! audioresample ! opusenc ! rtpopuspay ! caps ! webrtcbin. Each on the
+// payload type of the guest's offer, so the answer sends it (sendrecv); a guest whose
+// offer does not take it (the page of an older version) gets nothing back.
+bool GstInputSource::addGuestReturn(GstBin* bin, GstElement* webrtc, Pipeline& built)
+{
+    const guest::GuestOfferMedia offer = guest::readGuestOffer(m_guestOffer);
+    if (offer.sendsVideoBack()) {
+        auto made = makeElements({"appsrc", "queue", "videoscale", "videorate", "videoconvert", "capsfilter", "vp8enc",
+                                  "rtpvp8pay", "capsfilter"},
+                                 kModule);
+        if (!made) {
+            qCWarning(lcGuest).noquote() << made.error().description;
+            return false;
+        }
+        auto& e = made.value();
+        configureReturnSource(e[0], 2 * 1920 * 1080 * 3 / 2);
+        g_object_set(e[1], "max-size-buffers", 2u, "max-size-bytes", 0u, "max-size-time", static_cast<guint64>(0),
+                     nullptr);
+        gst_util_set_object_arg(G_OBJECT(e[1]), "leaky", "downstream");
+        g_object_set(e[3], "drop-only", TRUE, "max-rate", kReturnFrameRate, nullptr);
+        configureConverter(e[4]);
+        GstCaps* caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "I420", "width", G_TYPE_INT,
+                                            kReturnWidth, "pixel-aspect-ratio", GST_TYPE_FRACTION, 1, 1, nullptr);
+        g_object_set(e[5], "caps", caps, nullptr);
+        gst_caps_unref(caps);
+        g_object_set(e[6], "deadline", static_cast<gint64>(1), "cpu-used", 8, "target-bitrate", kReturnVideoBitrate,
+                     "keyframe-max-dist", 2 * kReturnFrameRate, nullptr);
+        gst_util_set_object_arg(G_OBJECT(e[6]), "end-usage", "cbr");
+        caps = rtpCaps("video", "VP8", offer.videoPayload, 90000);
+        g_object_set(e[8], "caps", caps, nullptr);
+        gst_caps_unref(caps);
+        for (GstElement* element : e) {
+            gst_bin_add(bin, element);
+        }
+        if (!gst_element_link_many(e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], webrtc, nullptr)) {
+            return false;
+        }
+        built.returnVideoSrc = e[0];
+    }
+    if (offer.sendsAudioBack()) {
+        auto made = makeElements({"appsrc", "queue", "audioconvert", "audioresample", "opusenc", "rtpopuspay",
+                                  "capsfilter"},
+                                 kModule);
+        if (!made) {
+            qCWarning(lcGuest).noquote() << made.error().description;
+            return false;
+        }
+        auto& e = made.value();
+        configureReturnSource(e[0], static_cast<guint64>(48000 * 2 * sizeof(float)) / 2);
+        g_object_set(e[1], "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time",
+                     static_cast<guint64>(200 * GST_MSECOND), nullptr);
+        gst_util_set_object_arg(G_OBJECT(e[1]), "leaky", "downstream");
+        g_object_set(e[4], "bitrate", kReturnAudioBitrate, nullptr);
+        GstCaps* caps = rtpCaps("audio", "OPUS", offer.audioPayload, 48000);
+        g_object_set(e[6], "caps", caps, nullptr);
+        gst_caps_unref(caps);
+        for (GstElement* element : e) {
+            gst_bin_add(bin, element);
+        }
+        if (!gst_element_link_many(e[0], e[1], e[2], e[3], e[4], e[5], e[6], webrtc, nullptr)) {
+            return false;
+        }
+        built.returnAudioSrc = e[0];
+    }
+    return true;
+}
+
+void GstInputSource::followGuestReturn(const Pipeline& built)
+{
+    stopGuestReturn();
+    if (built.returnVideoSrc && m_sampleHub) {
+        auto feed = std::make_shared<BusSoundFeed>(built.returnVideoSrc, GstProgramOutput::programId());
+        m_returnVideoConsumer = m_sampleHub->addConsumer([feed](const QUuid& id, GstSample* sample) {
+            if (id == feed->bus) {
+                feed->push(sample);
+            }
+        });
+    }
+    if (built.returnAudioSrc && m_audioHub) {
+        auto feed = std::make_shared<BusSoundFeed>(built.returnAudioSrc, application::mixMinusHubId(inputId()));
+        m_returnAudioConsumer = m_audioHub->addConsumer([feed](const QUuid& id, GstSample* sample) {
+            if (id == feed->bus) {
+                feed->push(sample);
+            }
+        });
+    }
+}
+
+void GstInputSource::stopGuestReturn()
+{
+    if (m_returnVideoConsumer != 0 && m_sampleHub) {
+        m_sampleHub->removeConsumer(m_returnVideoConsumer); // no push runs after this
+    }
+    if (m_returnAudioConsumer != 0 && m_audioHub) {
+        m_audioHub->removeConsumer(m_returnAudioConsumer);
+    }
+    m_returnVideoConsumer = 0;
+    m_returnAudioConsumer = 0;
 }
 
 void GstInputSource::waitForGuest()
@@ -3636,7 +3775,8 @@ void GstInputSource::answerGuest()
                     return;
                 }
                 if (done) {
-                    done(Answer{answer.value(), session});
+                    const application::GuestVideo video = application::guestVideo(owner->m_definition);
+                    done(Answer{answer.value(), session, video.height, video.maxBitrate});
                 }
             },
             Qt::QueuedConnection);

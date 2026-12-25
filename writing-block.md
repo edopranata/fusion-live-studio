@@ -489,8 +489,10 @@ Requirements:
 WebRTC integration is an advanced milestone.
 
 Status: in parts since 2026-12-25. Part 1 (local network: guest page by a link, picture and
-sound as an input, disconnect) is implemented; the guest seeing and hearing the show, and
-guests over the internet (TURN/relay server), follow.
+sound as an input, disconnect) is implemented, and so is part 2 (2026-12-26: the guest sees
+Program and hears a mix-minus, ON AIR on the guest page, camera and microphone choice, the
+guest's camera quality chosen by the host, several guests at once); guests over the
+internet (TURN/relay server) follow.
 
 ## 4.13 Automation
 

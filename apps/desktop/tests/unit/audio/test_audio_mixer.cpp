@@ -186,6 +186,32 @@ TEST(MixState, MasterAndMonitorFactors)
         << "solo never changes the master";
 }
 
+TEST(MixState, MixMinusLeavesOutTheGuestAndKeepsTheMasterFader)
+{
+    const QUuid guest = QUuid::createUuid();
+    const QUuid host = QUuid::createUuid();
+    MixState state;
+    state.channels = {ChannelMix{guest, 1.0, 1.0, true, false}, ChannelMix{host, 0.5, 1.0, false, false}};
+    state.onAir = {guest};
+    state.busGains[0] = 0.5;
+    state.mixMinus = {guest};
+    const auto now = Clock::now();
+    EXPECT_DOUBLE_EQ(audio::masterFactor(state, state.channels[0], now), 1.0);
+    EXPECT_DOUBLE_EQ(audio::mixMinusFactor(state, state.channels[0], guest, now), 0.0) << "not its own sound";
+    EXPECT_DOUBLE_EQ(audio::mixMinusFactor(state, state.channels[1], guest, now), 0.25) << "fader × master";
+    state.channels[1].routes = {false, true, false};
+    EXPECT_DOUBLE_EQ(audio::mixMinusFactor(state, state.channels[1], guest, now), 0.0) << "only what the master has";
+}
+
+TEST_F(AudioMixerTest, RemoteGuestGetsAMixMinus)
+{
+    EXPECT_TRUE(m_engine.state.mixMinus.empty());
+    const QUuid guest = addInput(InputType::RemoteGuest,
+                                 QJsonObject{{QLatin1String(keys::kGuestToken), QStringLiteral("AAAAAAAAAAAAAAAAAAAAAA")}});
+    ASSERT_NE(find(guest), nullptr);
+    EXPECT_EQ(m_engine.state.mixMinus, std::vector<QUuid>{guest});
+}
+
 TEST_F(AudioMixerTest, StartsEngineAtProjectRateWithChannelsOfInputsWithAudio)
 {
     EXPECT_TRUE(m_engine.running);

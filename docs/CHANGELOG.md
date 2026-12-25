@@ -5,6 +5,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Remote guest, part 2: the guest sees and hears the show. The guest page shows Program
+  (sent back small: 640 pixels wide, VP8) and plays its sound: the master without the
+  guest's own channel (mix-minus, made by the audio engine for every remote guest, so
+  nobody hears their own voice late). An ON AIR mark shows when the guest is on Program, a
+  visible layer or in a running transition. On the page the guest chooses the camera
+  (front or back on a phone) and microphone, also during the call, and can mute the show.
+  The host chooses the picture of the guest's camera in the input's dialog (480p, 720p or
+  1080p; from the guest's next join). Several guests can be on at once, each in their own
+  input. A guest page of the previous version still works (without the show).
 - Remote guest input, part 1: on the local network (*Add Input › Network › Remote Guest*).
   The input's dialog shows a guest link (one per address of this computer) to send to the
   guest, who opens it in Chrome, Edge, Safari or Firefox on a phone or computer, allows the
@@ -14,8 +23,7 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   server (HTTPS, port 7443, `remote_guest.port` in the settings) runs only while a remote
   guest input does. Its certificate is made by the computer itself, so the guest's browser
   warns once that the connection is not private. WebRTC through GStreamer's `webrtcbin`
-  (macOS: `brew install libnice-gstreamer`). Guests over the internet, and the guest seeing
-  and hearing the show, come in later parts.
+  (macOS: `brew install libnice-gstreamer`). Guests over the internet come in a later part.
 - MIDI controller (*Settings › MIDI Controller*): choose the controller's port, then Learn:
   press a button or move a fader to map it to CUT, AUTO, an input on Preview (1–9), the
   master fader and mute, or the fader and mute of an audio channel (1–8). Buttons can be

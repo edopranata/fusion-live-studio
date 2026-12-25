@@ -616,15 +616,17 @@ directly. NDI discovery browses the local network (macOS may ask for local-netwo
 access), so it starts only when the user opens *Add Input › NDI Source*. NDI inputs need
 no discovery: `ndisrc` looks the source up by name.
 
-## Remote guest (Milestone 7n, part 1: local network)
+## Remote guest (Milestone 7n, parts 1 and 2: local network)
 
 | Component | Location | Role |
 |---|---|---|
-| `GuestServer`, `GuestEndpoint` | `src/guest/guest_server.*` | HTTPS on port 7443 (`remote_guest.port`), listening only while a remote guest input runs. `GET /guest/<token>`: the guest page; `POST …/offer` {sdp, name} → {sdp, session}; `GET …/status?session=`; `POST …/leave`. Minimal HTTP/1.1 (`http_request.*`), one request per connection |
+| `GuestServer`, `GuestEndpoint` | `src/guest/guest_server.*` | HTTPS on port 7443 (`remote_guest.port`), listening only while a remote guest input runs. `GET /guest/<token>`: the guest page; `POST …/offer` {sdp, name} → {sdp, session, video: {height, maxBitrate}}; `GET …/status?session=` → {live, onAir}; `POST …/leave`. Minimal HTTP/1.1 (`http_request.*`), one request per connection |
 | `makeSelfSignedPem` | `src/guest/self_signed_certificate.*` | ECDSA P-256 certificate for a year (OpenSSL), kept in `<app data>/guest/certificate.pem` (0600) and made again 30 days before it expires |
-| `guest_page.html` | `src/guest` (Qt resource) | `getUserMedia`, `RTCPeerConnection` (send only, VP8 and Opus first), waits for ICE gathering, posts the offer, polls the status every 3 s, Leave |
+| `guest_page.html` | `src/guest` (Qt resource) | `getUserMedia`, `RTCPeerConnection` (sendrecv, VP8 and Opus first), waits for ICE gathering, posts the offer, polls the status every second (ON AIR), plays the show from the host, camera and microphone choice (`replaceTrack`, no new offer), the host's camera quality by `applyConstraints` and `maxBitrate`, Leave |
+| `readGuestOffer` | `src/guest/guest_offer.*` | The offer's payload types of VP8 and Opus and whether the guest takes them back (sendrecv/recvonly): webrtcbin's answer sends only on a payload type of the offer |
 | `InputType::RemoteGuest` (`guest_token`) | `src/application/input_definition.*` | Video and audio, ISO-recordable |
-| `GstInputSource` (remote guest), `webrtc_guest.*` | `integrations/gstreamer` | Registers the token while it runs (Disconnected: waiting). An offer builds `webrtcbin` (max-bundle, receive only) with a `decodebin` per stream into the IP camera's branches; `answerGuestOffer` runs on the pipeline executor and answers with all candidates. Connection states come as application messages on the bus: Failed ends the call, Disconnected after 10 s |
+| `GstInputSource` (remote guest), `webrtc_guest.*` | `integrations/gstreamer` | Registers the token while it runs (Disconnected: waiting). An offer builds `webrtcbin` (max-bundle, receive only) with a `decodebin` per stream into the IP camera's branches; `answerGuestOffer` runs on the pipeline executor and answers with all candidates. Connection states come as application messages on the bus: Failed ends the call, Disconnected after 10 s. Return feed (part 2), linked before the offer is set: Program from the video hub (`GstProgramOutput::programId()`) ! videoscale ! videorate (≤ 30 fps) ! 640 wide I420 ! vp8enc (realtime, CBR 0.8 Mbit/s) ! rtpvp8pay, and the guest's mix-minus from the audio hub (`application::mixMinusHubId`) ! opusenc ! rtpopuspay, each into webrtcbin on the offer's payload type. `setOnAir` (from the `PlaybackDirector`) answers the page's status |
+| Mix-minus | `audio/mix_state.*`, `GstAudioEngine` | `MixState::mixMinus`: the remote guest inputs (from `AudioMixer`). Per guest a mixer fed from every channel's tee but its own, pad volume `mixMinusFactor` (as in the master, with the master fader), published to the audio hub; a guest added or removed builds the audio pipeline again |
 | `InputListModel` (remote guest), `RemoteGuestDialog.qml` | `app` | Links with Copy, status, *Disconnect Guest* |
 
 No STUN or TURN server yet: guests on the same network only (host candidates). Tests

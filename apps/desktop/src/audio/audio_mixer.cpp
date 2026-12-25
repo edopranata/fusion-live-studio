@@ -129,7 +129,11 @@ void AudioMixer::publish()
             channel.delayMs = input.audio.delayMs + application::pictureDelayMs(input);
             channel.processing = input.audio;
             next.channels.push_back(std::move(channel));
+            if (input.type == application::InputType::RemoteGuest) {
+                next.mixMinus.push_back(input.id);
+            }
         }
+        std::sort(next.mixMinus.begin(), next.mixMinus.end());
         m_solo.intersect(present); // solo of removed channels ends
         for (application::AudioBus bus : application::kAudioBuses) {
             const application::BusAudio& settings = application::busAudio(*project, bus);

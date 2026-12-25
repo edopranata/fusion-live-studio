@@ -122,6 +122,7 @@ started by a person, and there is no Linux package yet.
 |---|---|---|---|---|
 | Virtual camera | ⚪ | ⚪ | ⚪ | Deferred; to be built on Windows first |
 | Remote guest (local network) | 🟡 | 🟡 | 🟡 | Part 1 built 2026-12-25 on the Mac: tested with a GStreamer guest and with Chromium (Qt WebEngine, test devices) on this computer; needs a check with a phone or a second computer on the network. Windows and Linux: builds on CI |
+| Remote guest: return feed (Program, mix-minus, ON AIR, device choice) | 🟡 | 🟡 | 🟡 | Part 2 built 2026-12-26 on the Mac: tested with GStreamer guests (two at once) and Chromium (Qt WebEngine) on this computer; needs a check with a phone (echo, front/back camera) |
 | MIDI controller | 🟡 | 🟡 | ⚪ | Implemented 2026-12-25 (CoreMIDI, winmm); macOS tested with a virtual source; needs a check with a controller or a virtual port (IAC Driver, loopMIDI); not on Linux yet |
 | AI features (M8) | ⚪ | ⚪ | ⚪ | Later milestone |
 
