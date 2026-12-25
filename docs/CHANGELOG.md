@@ -58,6 +58,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   test sends Back and Forward again until the page shows: there Back right after the
   second page appeared was ignored while it was still loading.
 
+### Fixed
+- Audio playlist: the picture of the sound went away when the next file began by itself
+  and came back only after as long as the files before had played (minutes with songs).
+  playbin starts the next file's times at 0 without a flush, and the frame-rate keeper
+  (videorate) still waited for the last file's times; the picture now keeps its 30 frames
+  a second with its own pace that starts again with every file.
+
 ## [0.3.0] - 2026-12-25
 
 Third pre-release: one Settings window, Lucide icons, credits, master output apart from

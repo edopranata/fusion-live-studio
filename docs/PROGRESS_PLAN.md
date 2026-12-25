@@ -269,6 +269,7 @@ one after the other. Its own input type, like the slideshow.
 | Dialog (add files or a folder, order, loop, shuffle), tile, monitor bar and tile menu | Implemented | Offscreen screenshots; needs a check in the native app (by ear) |
 | Pictures of the sound (asked by the user after a first try, like a hi-fi LED spectrum): seven styles (LED bars, bars, mirror bars, dots, circle, neon waves, waves; a glowing line of the wave was dropped after the user's try: at 35 ms a frame it held up the sound) for playlists and sound-only clips; spectrum from 40 Hz to 16 kHz, rises at once, falls slowly, peaks hold | Done | `SoundPicture.*` (unit 2, integration 6: LED colours, silence, fall, every style, drawing time under 15 ms a 1280×720 frame, element frame size) |
 | The picture in the program's shape (at most 720 lines, 30 fps); the style changes while it plays, without a restart | Done | `PlaylistInputTest.SoundPictureHasTheProgramShapeAndChangesWhilePlaying`; needs a look in the native app |
+| The picture goes on when the next file begins by itself (found by the user: it went away until as long as the files before had played) | Done | `PlaylistInputTest.SoundPictureGoesOnInTheNextFile` |
 
 ## Image slideshow (2026-12-25): Implemented (needs a check in the native app)
 
