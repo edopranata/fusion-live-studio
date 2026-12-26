@@ -105,6 +105,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: when the host's answer does not send Program or the mix-minus back to a
+  guest whose offer takes them, the log says so ("the answer does not send … back to the
+  guest"). Once on the Linux CI the guest got no return feed at all; the test now prints
+  the answer when that happens.
 - Audio mix: an input whose sound stopped (an NDI source that failed and was tried
   again, a remote guest who muted the microphone) held up the whole mix: the master left
   the mixer about 50 ms late, and the other inputs were heard that much later, with a

@@ -74,4 +74,46 @@ GuestOfferMedia readGuestOffer(const QByteArray& sdp)
     return offer;
 }
 
+GuestAnswerMedia readGuestAnswer(const QByteArray& sdp)
+{
+    GuestAnswerMedia answer;
+    bool videoSeen = false;
+    bool audioSeen = false;
+    Media media = Media::Other;
+    bool sends = true; // no direction attribute: sendrecv
+    const auto finish = [&]() {
+        if (media == Media::Video && !videoSeen) {
+            videoSeen = true;
+            answer.sendsVideo = sends;
+        } else if (media == Media::Audio && !audioSeen) {
+            audioSeen = true;
+            answer.sendsAudio = sends;
+        }
+    };
+    bool inMedia = false;
+    for (QByteArray line : sdp.split('\n')) {
+        line = line.trimmed();
+        if (line.startsWith("m=")) {
+            if (inMedia) {
+                finish();
+            }
+            inMedia = true;
+            sends = true;
+            media = line.startsWith("m=video ") ? Media::Video
+                    : line.startsWith("m=audio ") ? Media::Audio
+                                                  : Media::Other;
+        } else if (!inMedia) {
+            continue;
+        } else if (line == "a=recvonly" || line == "a=inactive") {
+            sends = false;
+        } else if (line == "a=sendrecv" || line == "a=sendonly") {
+            sends = true;
+        }
+    }
+    if (inMedia) {
+        finish();
+    }
+    return answer;
+}
+
 } // namespace fusion::guest

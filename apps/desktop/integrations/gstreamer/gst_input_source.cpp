@@ -3890,6 +3890,7 @@ void GstInputSource::answerGuest()
                     owner->endGuestCall(answer.error().description);
                     return;
                 }
+                owner->checkGuestAnswer(answer.value());
                 if (done) {
                     const application::GuestVideo video = application::guestVideo(owner->m_definition);
                     done(Answer{answer.value(), session, video.height, video.maxBitrate});
@@ -3897,6 +3898,22 @@ void GstInputSource::answerGuest()
             },
             Qt::QueuedConnection);
     });
+}
+
+void GstInputSource::checkGuestAnswer(const QString& answerSdp) const
+{
+    // A return stream the offer takes but the answer does not send (GStreamer did not put
+    // its branch on the offer's section): the guest gets no Program or no mix-minus.
+    const guest::GuestOfferMedia offer = guest::readGuestOffer(m_guestOffer);
+    const guest::GuestAnswerMedia answer = guest::readGuestAnswer(answerSdp.toUtf8());
+    if (offer.sendsVideoBack() && !answer.sendsVideo) {
+        qCWarning(lcGuest).noquote() << "Remote guest input" << m_definition.name
+                                     << ": the answer does not send Program back to the guest";
+    }
+    if (offer.sendsAudioBack() && !answer.sendsAudio) {
+        qCWarning(lcGuest).noquote() << "Remote guest input" << m_definition.name
+                                     << ": the answer does not send the mix-minus back to the guest";
+    }
 }
 
 void GstInputSource::onGuestConnection(int state)
