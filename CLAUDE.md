@@ -122,5 +122,13 @@ use the native platform to check video visually.
 - Each change: build, run `ctest`, update `docs/CHANGELOG.md` and `docs/PROGRESS_PLAN.md`.
   A feature is done only when it builds, tests pass and acceptance criteria are met;
   mark hardware-dependent work as "needs hardware validation".
+- Platform-specific code: everything used only on one OS (variables, functions, constants,
+  includes, lambdas) goes inside the same platform check as its use (`#ifdef _WIN32`,
+  `#ifdef __APPLE__`, `#ifdef __linux__`), or into a platform file (`.mm`, `_win.cpp`); in the
+  other branch, mark parameters with `Q_UNUSED`. The macOS CI job builds with
+  `FUSION_WARNINGS_AS_ERRORS=ON` (clang `-Werror`): code that is unused on macOS stops the
+  build there, though MSVC and GCC accept it (PR #62: `g_exitCode`, used only on Windows).
+  Work done on one computer is built on the other platforms only by CI: before asking to
+  merge, all three CI jobs must have built it.
 - Before adding a dependency, document purpose, license and platform support in
   `docs/TECH_STACK.md`, and list it in `THIRD_PARTY.md` (the project is to become open source).
