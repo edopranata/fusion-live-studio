@@ -48,6 +48,10 @@ constexpr GstClockTime kMixerLatency = 40 * GST_MSECOND;
 // An input block whose arrival time deviates more than this from the continuation of the
 // previous block is restamped at its arrival time (below kMixerLatency, so it is never late).
 constexpr GstClockTime kResyncThreshold = 30 * GST_MSECOND;
+// An input whose sound stops coming for longer than this (a failing source, a muted remote
+// microphone) is filled with silence up to the present, every output block, until its sound
+// comes back: the mixers would otherwise wait their whole latency for it on every block.
+constexpr GstClockTime kStallThreshold = kResyncThreshold;
 // Breaks in an input's sound (restamps) are logged at most this often per input.
 constexpr GstClockTime kBreakReportInterval = 10 * GST_SECOND;
 constexpr GstClockTime kOutputBlock = 10 * GST_MSECOND;
@@ -77,6 +81,7 @@ struct GstAudioEngine::Shared {
         QHash<QUuid, GstPad*> minusPads;   // owned references, per remote guest's mix-minus
         GstCaps* caps = nullptr;           // caps last set on appSrc; owned reference
         GstClockTime next = GST_CLOCK_TIME_NONE; // running time where the next block continues
+        bool stalled = false;              // filled with silence until its sound comes back
         // Restamps since the last report (each one is a gap or an overlap: a click).
         int breaks = 0;
         GstClockTime largestBreak = 0;
@@ -189,6 +194,17 @@ GstClockTime runningTime(GstElement* pipeline)
     return now > base ? now - base : 0;
 }
 
+// The channel's delay (lip-sync) in the mix state. Needs shared.mutex.
+int channelDelayMs(const GstAudioEngine::Shared& shared, const QUuid& inputId)
+{
+    for (const audio::ChannelMix& mix : shared.state.channels) {
+        if (mix.id == inputId) {
+            return mix.delayMs;
+        }
+    }
+    return 0;
+}
+
 void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample)
 {
     GstBuffer* input = gst_sample_get_buffer(sample);
@@ -221,13 +237,8 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
             return; // not playing yet
         }
         Channel& channel = it.value();
-        int delayMs = 0;
-        for (const audio::ChannelMix& mix : shared->state.channels) {
-            if (mix.id == inputId) {
-                delayMs = mix.delayMs;
-                break;
-            }
-        }
+        const int delayMs = channelDelayMs(*shared, inputId);
+        channel.stalled = false;
         pts = now;
         if (GST_CLOCK_TIME_IS_VALID(channel.next)) {
             const GstClockTime diff = channel.next > now ? channel.next - now : now - channel.next;
@@ -278,6 +289,77 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
     GST_BUFFER_FLAG_UNSET(buffer, GST_BUFFER_FLAG_DISCONT);
     gst_app_src_push_buffer(GST_APP_SRC(appSrc), buffer);
     gst_object_unref(appSrc);
+}
+
+// Every output block (from the master's silence source): channels whose sound stopped coming
+// get silence up to the present, so the mixers never wait for them. When their sound comes
+// back it continues the silence (see pushSample).
+GstPadProbeReturn onMixTick(GstPad*, GstPadProbeInfo*, gpointer data)
+{
+    const SharedPtr& shared = *static_cast<SharedPtr*>(data);
+    struct Fill {
+        GstElement* appSrc;
+        GstBuffer* buffer;
+    };
+    std::vector<Fill> fills;
+    std::vector<QUuid> newlyStalled;
+    std::lock_guard pushLock(shared->pushMutex);
+    {
+        std::lock_guard lock(shared->mutex);
+        if (!shared->owner) {
+            return GST_PAD_PROBE_OK;
+        }
+        const GstClockTime now = runningTime(shared->pipeline);
+        if (!GST_CLOCK_TIME_IS_VALID(now)) {
+            return GST_PAD_PROBE_OK;
+        }
+        for (auto it = shared->channels.begin(); it != shared->channels.end(); ++it) {
+            Channel& channel = it.value();
+            if (!GST_CLOCK_TIME_IS_VALID(channel.next) || !channel.caps || channel.next >= now ||
+                (!channel.stalled && now - channel.next <= kStallThreshold)) {
+                continue;
+            }
+            GstAudioInfo info;
+            if (!gst_audio_info_from_caps(&info, channel.caps) || info.bpf <= 0 || info.rate <= 0) {
+                continue;
+            }
+            const guint64 frames = gst_util_uint64_scale(now - channel.next, info.rate, GST_SECOND);
+            if (frames == 0) {
+                continue;
+            }
+            const GstClockTime duration = gst_util_uint64_scale_int(frames, GST_SECOND, info.rate);
+            const gsize size = static_cast<gsize>(frames) * static_cast<gsize>(info.bpf);
+            GstBuffer* buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
+            GstMapInfo map;
+            if (!buffer || !gst_buffer_map(buffer, &map, GST_MAP_WRITE)) {
+                if (buffer) {
+                    gst_buffer_unref(buffer);
+                }
+                continue;
+            }
+            gst_audio_format_info_fill_silence(info.finfo, map.data, map.size);
+            gst_buffer_unmap(buffer, &map);
+            GST_BUFFER_PTS(buffer) =
+                channel.next + static_cast<GstClockTime>(channelDelayMs(*shared, it.key())) * GST_MSECOND;
+            GST_BUFFER_DURATION(buffer) = duration;
+            GST_BUFFER_FLAG_SET(buffer, GST_BUFFER_FLAG_GAP);
+            if (!channel.stalled) {
+                channel.stalled = true;
+                newlyStalled.push_back(it.key());
+            }
+            channel.next += duration;
+            fills.push_back({GST_ELEMENT(gst_object_ref(channel.appSrc)), buffer});
+        }
+    }
+    for (const QUuid& id : newlyStalled) {
+        qCInfo(lcAudio).noquote() << "Audio of input" << id.toString(QUuid::WithoutBraces)
+                                  << "stopped coming; silence in its place until it comes back";
+    }
+    for (const Fill& fill : fills) {
+        gst_app_src_push_buffer(GST_APP_SRC(fill.appSrc), fill.buffer);
+        gst_object_unref(fill.appSrc);
+    }
+    return GST_PAD_PROBE_OK;
 }
 
 // Called by the master mixer before it mixes each output block: applies channel gains,
@@ -931,6 +1013,15 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
                        : gst_element_link_many(mixer, t[0], t[1], t[2], t[3], nullptr);
         if (!linked || !addSilence(bin, mixer, sampleRate, busElementName(bus, "silence"))) {
             return fail(buildFailure());
+        }
+        if (bus == application::AudioBus::Master) {
+            // Its blocks come at the mix's pace, also while no input delivers sound.
+            GstElement* silence = gst_bin_get_by_name(bin, busElementName(bus, "silence"));
+            if (!silence) {
+                return fail(buildFailure());
+            }
+            addBufferProbe(silence, &onMixTick, new SharedPtr(sharedPtr), &deleteSharedNotify);
+            gst_object_unref(silence);
         }
         auto* limiter = new LimiterProbe;
         limiter->shared = sharedPtr;
