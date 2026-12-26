@@ -40,6 +40,9 @@ public:
     virtual void offerFromGuest(const QString& sdp, const QString& guestName, AnswerCallback done) = 0;
     // The guest's page asks every few seconds whether its call still runs.
     [[nodiscard]] virtual bool guestSessionLive(const QString& session) const = 0;
+    // Whether a guest's call runs (or is starting): the page of an ended one learns that the
+    // link was opened on another device.
+    [[nodiscard]] virtual bool guestCallActive() const { return false; }
     // Whether the guest is on air (Program, a layer or a running transition): its page shows it.
     [[nodiscard]] virtual bool guestOnAir() const { return false; }
     virtual void guestLeft(const QString& session) = 0;
@@ -48,7 +51,7 @@ public:
 // HTTPS server of remote guests on the local network: serves the guest page at
 // /guest/<token> and takes its offer (POST /guest/<token>/offer, JSON {sdp, name} →
 // {sdp, session, video: {height, maxBitrate}}), status (GET /guest/<token>/status?session=…
-// → {live, onAir}) and leave (POST /guest/<token>/leave). It listens only while a remote guest input is registered.
+// → {live, onAir, replaced}) and leave (POST /guest/<token>/leave). It listens only while a remote guest input is registered.
 //
 // Browsers open the camera only on secure pages, so it speaks TLS with a self-signed
 // certificate, kept in a file (made once by makePem, again when it expires): the guest

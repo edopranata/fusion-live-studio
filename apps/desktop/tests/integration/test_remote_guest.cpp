@@ -167,6 +167,9 @@ public:
     std::atomic<int> returnFrames{0};
     std::atomic<int> returnSounds{0};
     std::atomic<int> returnWidth{0};
+    // Decoded sound blocks that do not start where the one before ended (more than 5 ms
+    // apart: a gap or an overlap the guest hears as a break).
+    std::atomic<int> soundBreaks{0};
 
 private:
     // A stream from the host: decoded into a fakesink that counts it.
@@ -219,19 +222,30 @@ private:
         ++self->returnFrames;
         return GST_PAD_PROBE_OK;
     }
-    static GstPadProbeReturn countSound(GstPad*, GstPadProbeInfo*, gpointer data)
+    static GstPadProbeReturn countSound(GstPad*, GstPadProbeInfo* info, gpointer data)
     {
-        ++static_cast<FakeGuest*>(data)->returnSounds;
+        auto* self = static_cast<FakeGuest*>(data);
+        GstBuffer* buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+        if (buffer && GST_BUFFER_PTS_IS_VALID(buffer) && GST_BUFFER_DURATION_IS_VALID(buffer)) {
+            const auto pts = static_cast<gint64>(GST_BUFFER_PTS(buffer));
+            if (self->m_soundEnd >= 0 && std::abs(pts - self->m_soundEnd) > 5 * GST_MSECOND) {
+                ++self->soundBreaks;
+            }
+            self->m_soundEnd = pts + static_cast<gint64>(GST_BUFFER_DURATION(buffer));
+        }
+        ++self->returnSounds;
         return GST_PAD_PROBE_OK;
     }
 
     GstElement* m_pipeline = nullptr;
     GstElement* m_webrtc = nullptr;
+    gint64 m_soundEnd = -1; // streaming thread only
 };
 
 // Publishes Program (grey 1280×720 NV12 at 30 fps) to the video hub and a mix-minus (10 ms
-// blocks of a quiet constant) to the audio hub, as the program output and the audio engine
-// do, until destroyed.
+// blocks of a 1 kHz square) to the audio hub, as the program output and the audio engine
+// do, until destroyed: timestamped evenly, but they arrive in bursts (four sound blocks every
+// 40 ms), as the engine's do.
 class ReturnFeedSource {
 public:
     ReturnFeedSource(media::SampleHub& video, media::SampleHub& audio, const QUuid& guestInput)
@@ -241,9 +255,12 @@ public:
             GstCaps* audioCaps = gst_caps_from_string("audio/x-raw,format=F32LE,layout=interleaved,channels=2,rate=48000");
             auto next = std::chrono::steady_clock::now();
             for (int tick = 0; m_running; ++tick) {
+                const auto pts = static_cast<GstClockTime>(tick) * 10 * GST_MSECOND;
                 if (tick % 3 == 0) {
                     GstBuffer* frame = gst_buffer_new_allocate(nullptr, 1280 * 720 * 3 / 2, nullptr);
                     gst_buffer_memset(frame, 0, 0x80, 1280 * 720 * 3 / 2);
+                    GST_BUFFER_PTS(frame) = pts;
+                    GST_BUFFER_DURATION(frame) = GST_SECOND / 30;
                     GstSample* sample = gst_sample_new(frame, videoCaps, nullptr, nullptr);
                     video.publish(media::GstProgramOutput::programId(), sample);
                     gst_sample_unref(sample);
@@ -256,12 +273,16 @@ public:
                     reinterpret_cast<float*>(map.data)[i] = (i / 2) % 48 < 24 ? 0.1F : -0.1F; // 1 kHz square
                 }
                 gst_buffer_unmap(block, &map);
+                GST_BUFFER_PTS(block) = pts;
+                GST_BUFFER_DURATION(block) = 10 * GST_MSECOND;
                 GstSample* sample = gst_sample_new(block, audioCaps, nullptr, nullptr);
                 audio.publish(application::mixMinusHubId(guestInput), sample);
                 gst_sample_unref(sample);
                 gst_buffer_unref(block);
-                next += std::chrono::milliseconds(10);
-                std::this_thread::sleep_until(next);
+                if (tick % 4 == 3) {
+                    next += std::chrono::milliseconds(40);
+                    std::this_thread::sleep_until(next);
+                }
             }
             gst_caps_unref(videoCaps);
             gst_caps_unref(audioCaps);
@@ -440,6 +461,12 @@ TEST_F(RemoteGuestTest, GuestSeesProgramAndHearsItsMixMinus)
     EXPECT_TRUE(QTest::qWaitFor([&] { return fake.returnFrames > 20 && fake.returnSounds > 20; }, kTimeoutMs))
         << "return pictures " << fake.returnFrames << ", sound blocks " << fake.returnSounds;
     EXPECT_EQ(fake.returnWidth, 640) << "Program is sent back small";
+    // The sound arrives in bursts, but the guest hears it without breaks.
+    const int sounds = fake.returnSounds;
+    const int breaks = fake.soundBreaks;
+    QTest::qWait(2000);
+    EXPECT_GT(fake.returnSounds - sounds, 50);
+    EXPECT_LE(fake.soundBreaks - breaks, 1) << "of " << fake.returnSounds - sounds << " sound blocks";
 
     // The guest's page shows when it is on air.
     EXPECT_FALSE(status(session).value(QStringLiteral("onAir")).toBool());
@@ -522,7 +549,13 @@ TEST_F(RemoteGuestTest, GuestWhoLeavesCanJoinAgain)
     const QString next = join(reloaded);
     EXPECT_NE(next, session);
     EXPECT_FALSE(live(session));
+    EXPECT_TRUE(status(session).value(QStringLiteral("replaced")).toBool())
+        << "the page of the first device says that the link was opened on another one";
     EXPECT_TRUE(live(next));
+    EXPECT_FALSE(status(next).value(QStringLiteral("replaced")).toBool());
+
+    m_source->disconnectGuest();
+    EXPECT_FALSE(status(next).value(QStringLiteral("replaced")).toBool()) << "the host ended this call";
 }
 
 TEST_F(RemoteGuestTest, CertificateIsKeptForTheNextStart)

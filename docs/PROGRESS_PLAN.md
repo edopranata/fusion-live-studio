@@ -1416,6 +1416,8 @@ asks every second.
 | The audio engine publishes a mix-minus per remote guest: the master without the guest's own sound, with the master fader | Done | `AudioEngineTest.RemoteGuestHearsTheMasterWithoutItsOwnSound`, `MixState.MixMinusLeavesOutTheGuestAndKeepsTheMasterFader`, `AudioMixerTest.RemoteGuestGetsAMixMinus` |
 | Two guests: each hears the other, not themselves | Done | `AudioEngineTest.TwoGuestsEachHearTheOtherButNotThemselves` |
 | The guest receives Program (640 wide) and its mix-minus | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (GStreamer guest) |
+| The mix-minus reaches the guest without breaks, also when it arrives in bursts (broken sound found in the first phone test) | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (continuous decoded sound); needs a check with a phone |
+| A link opened on another device: the call moves there, the first page says so | Done | `RemoteGuestTest.GuestWhoLeavesCanJoinAgain` (status `replaced`) |
 | The guest page plays the show and shows ON AIR | Done | `RemoteGuestTest.BrowserGuestJoinsAndLeavesFromTheGuestPage` (Chromium of Qt WebEngine) |
 | A guest page that only sends (version 0.3) still works | Done | `RemoteGuestTest.GuestWhoLeavesCanJoinAgain`, `GuestOfferTest.*` |
 | The host chooses the guest's camera quality (480p, 720p, 1080p) | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (answer), `RemoteGuestInputTest.CameraQualityChosenByTheHost` |

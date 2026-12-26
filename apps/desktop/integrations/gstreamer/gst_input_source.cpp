@@ -19,6 +19,7 @@
 #include "gstreamer/webrtc_guest.h"
 #include "guest/guest_link.h"
 #include "guest/guest_offer.h"
+#include "output/timestamp_mapper.h"
 
 #include <QByteArray>
 #include <QFileInfo>
@@ -2894,8 +2895,8 @@ GstPadProbeReturn keepFramePace(GstPad*, GstPadProbeInfo* info, gpointer data)
     return GST_PAD_PROBE_OK;
 }
 
-// Hands the samples of one source of a hub to an appsrc (on the publisher's thread): the
-// sound of a mixer bus to a visualizer, Program and a mix-minus to a remote guest.
+// Hands the sound of a mixer bus from the audio hub to a visualizer's appsrc (on the audio
+// engine's thread).
 struct BusSoundFeed {
     BusSoundFeed(GstElement* source, const QUuid& id) : src(GST_ELEMENT(gst_object_ref(source))), bus(id) {}
     ~BusSoundFeed()
@@ -3557,15 +3558,85 @@ constexpr int kReturnFrameRate = 30;
 constexpr int kReturnVideoBitrate = 800'000;
 constexpr int kReturnAudioBitrate = 64'000;
 
-// An appsrc for samples from a hub: live, stamped on arrival, old samples dropped.
+// An appsrc for samples from a hub: live, timestamped by its ReturnFeed, old samples dropped.
 void configureReturnSource(GstElement* src, guint64 maxBytes)
 {
-    g_object_set(src, "is-live", TRUE, "do-timestamp", TRUE, "block", FALSE, "max-bytes", maxBytes, nullptr);
+    g_object_set(src, "is-live", TRUE, "do-timestamp", FALSE, "block", FALSE, "max-bytes", maxBytes, nullptr);
     gst_util_set_object_arg(G_OBJECT(src), "format", "time");
     if (g_object_class_find_property(G_OBJECT_GET_CLASS(src), "leaky-type")) {
         gst_util_set_object_arg(G_OBJECT(src), "leaky-type", "downstream");
     }
 }
+
+// Feeds a remote guest's return branch (Program or its mix-minus) from a hub. The samples
+// keep their own spacing, mapped into this pipeline's running time (as the encoders do):
+// they arrive unevenly (several sound blocks at once), and stamped on arrival such blocks
+// got almost one time, so the payloader sent Opus packets
+// with one RTP timestamp twice and the guest's browser dropped them (broken sound).
+struct ReturnFeed {
+    ReturnFeed(GstElement* source, const QUuid& id) : src(GST_ELEMENT(gst_object_ref(source))), hubId(id) {}
+    ~ReturnFeed()
+    {
+        if (caps) {
+            gst_caps_unref(caps);
+        }
+        gst_object_unref(src);
+    }
+    ReturnFeed(const ReturnFeed&) = delete;
+    ReturnFeed& operator=(const ReturnFeed&) = delete;
+
+    void push(GstSample* sample)
+    {
+        GstBuffer* buffer = gst_sample_get_buffer(sample);
+        GstCaps* sampleCaps = gst_sample_get_caps(sample);
+        if (!buffer || !sampleCaps || !GST_BUFFER_PTS_IS_VALID(buffer)) {
+            return;
+        }
+        GstClock* clock = gst_element_get_clock(src);
+        if (!clock) {
+            return; // not playing yet
+        }
+        const GstClockTime now = gst_clock_get_time(clock);
+        gst_object_unref(clock);
+        const GstClockTime base = gst_element_get_base_time(src);
+        if (now < base) {
+            return;
+        }
+        std::lock_guard lock(mutex);
+        if (!caps || !gst_caps_is_equal(caps, sampleCaps)) {
+            gst_caps_replace(&caps, sampleCaps);
+            gst_app_src_set_caps(GST_APP_SRC(src), sampleCaps);
+        }
+        gint64 duration = GST_BUFFER_DURATION_IS_VALID(buffer) ? static_cast<gint64>(GST_BUFFER_DURATION(buffer)) : 0;
+        if (duration <= 0) {
+            GstAudioInfo audio;
+            GstVideoInfo video;
+            if (gst_audio_info_from_caps(&audio, caps) && audio.bpf > 0 && audio.rate > 0) {
+                const guint64 frames = gst_buffer_get_size(buffer) / static_cast<guint64>(audio.bpf);
+                duration = static_cast<gint64>(gst_util_uint64_scale(frames, GST_SECOND, static_cast<guint64>(audio.rate)));
+            } else if (gst_video_info_from_caps(&video, caps) && video.fps_n > 0) {
+                duration = static_cast<gint64>(gst_util_uint64_scale(GST_SECOND, static_cast<guint64>(video.fps_d),
+                                                                     static_cast<guint64>(video.fps_n)));
+            }
+        }
+        const auto mapped = mapper.map(static_cast<gint64>(GST_BUFFER_PTS(buffer)), static_cast<gint64>(now - base),
+                                       duration);
+        if (!mapped) {
+            return;
+        }
+        GstBuffer* copy = gst_buffer_copy(buffer); // shares the memory
+        GST_BUFFER_PTS(copy) = static_cast<GstClockTime>(*mapped);
+        GST_BUFFER_DTS(copy) = GST_CLOCK_TIME_NONE;
+        GST_BUFFER_DURATION(copy) = duration > 0 ? static_cast<GstClockTime>(duration) : GST_CLOCK_TIME_NONE;
+        gst_app_src_push_buffer(GST_APP_SRC(src), copy);
+    }
+
+    GstElement* src;
+    const QUuid hubId;
+    std::mutex mutex;
+    GstCaps* caps = nullptr;
+    output::TimestampMapper mapper;
+};
 
 GstCaps* rtpCaps(const char* media, const char* encoding, int payload, int clockRate)
 {
@@ -3630,7 +3701,8 @@ bool GstInputSource::addGuestReturn(GstBin* bin, GstElement* webrtc, Pipeline& b
         g_object_set(e[1], "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time",
                      static_cast<guint64>(200 * GST_MSECOND), nullptr);
         gst_util_set_object_arg(G_OBJECT(e[1]), "leaky", "downstream");
-        g_object_set(e[4], "bitrate", kReturnAudioBitrate, nullptr);
+        // Timestamps counted from the samples (no jitter of the input's into the RTP times).
+        g_object_set(e[4], "bitrate", kReturnAudioBitrate, "perfect-timestamp", TRUE, nullptr);
         GstCaps* caps = rtpCaps("audio", "OPUS", offer.audioPayload, 48000);
         g_object_set(e[6], "caps", caps, nullptr);
         gst_caps_unref(caps);
@@ -3649,17 +3721,17 @@ void GstInputSource::followGuestReturn(const Pipeline& built)
 {
     stopGuestReturn();
     if (built.returnVideoSrc && m_sampleHub) {
-        auto feed = std::make_shared<BusSoundFeed>(built.returnVideoSrc, GstProgramOutput::programId());
+        auto feed = std::make_shared<ReturnFeed>(built.returnVideoSrc, GstProgramOutput::programId());
         m_returnVideoConsumer = m_sampleHub->addConsumer([feed](const QUuid& id, GstSample* sample) {
-            if (id == feed->bus) {
+            if (id == feed->hubId) {
                 feed->push(sample);
             }
         });
     }
     if (built.returnAudioSrc && m_audioHub) {
-        auto feed = std::make_shared<BusSoundFeed>(built.returnAudioSrc, application::mixMinusHubId(inputId()));
+        auto feed = std::make_shared<ReturnFeed>(built.returnAudioSrc, application::mixMinusHubId(inputId()));
         m_returnAudioConsumer = m_audioHub->addConsumer([feed](const QUuid& id, GstSample* sample) {
-            if (id == feed->bus) {
+            if (id == feed->hubId) {
                 feed->push(sample);
             }
         });
@@ -3840,6 +3912,11 @@ void GstInputSource::disconnectGuest()
 bool GstInputSource::guestSessionLive(const QString& session) const
 {
     return !session.isEmpty() && session == m_guestSession;
+}
+
+bool GstInputSource::guestCallActive() const
+{
+    return !m_guestSession.isEmpty();
 }
 
 void GstInputSource::guestLeft(const QString& session)

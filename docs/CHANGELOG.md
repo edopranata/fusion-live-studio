@@ -13,7 +13,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   (front or back on a phone) and microphone, also during the call, and can mute the show.
   The host chooses the picture of the guest's camera in the input's dialog (480p, 720p or
   1080p; from the guest's next join). Several guests can be on at once, each in their own
-  input. A guest page of the previous version still works (without the show).
+  input. A guest page of the previous version still works (without the show). One link
+  is for one guest: when it is opened on another device, the call moves there and the
+  first device's page says so. The show's sound reaches the guest without breaks (the
+  return feed keeps the engine's timing; blocks that arrived together were sent with one
+  time and the browser dropped them).
 - Remote guest input, part 1: on the local network (*Add Input › Network › Remote Guest*).
   The input's dialog shows a guest link (one per address of this computer) to send to the
   guest, who opens it in Chrome, Edge, Safari or Firefox on a phone or computer, allows the

@@ -283,7 +283,8 @@
       const response = await fetch(base + "/status?session=" + encodeURIComponent(session), { cache: "no-store" });
       const status = await response.json();
       if (!status.live) {
-        end("The host ended the call.", false);
+        end(status.replaced ? "This link was opened on another device, so the call moved there."
+                            : "The host ended the call.", false);
         return;
       }
       setOnAir(!!status.onAir);

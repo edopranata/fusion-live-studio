@@ -103,6 +103,7 @@ public:
     void disconnectGuest() override;
     void offerFromGuest(const QString& sdp, const QString& guestName, AnswerCallback done) override;
     [[nodiscard]] bool guestSessionLive(const QString& session) const override;
+    [[nodiscard]] bool guestCallActive() const override;
     [[nodiscard]] bool guestOnAir() const override { return m_onAir; }
     void guestLeft(const QString& session) override;
     void setOnAir(bool onAir) override { m_onAir = onAir; }

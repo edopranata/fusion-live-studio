@@ -356,8 +356,13 @@ void GuestServer::handle(QSslSocket* socket, const HttpRequest& request)
     if (action == "status" && request.method == "GET") {
         const QString session = QString::fromUtf8(queryValue(request.query, "session"));
         const bool live = !session.isEmpty() && endpoint->guestSessionLive(session);
+        // Not live while another call runs: the link was opened on another device, which took
+        // the call's place.
+        const bool replaced = !live && !session.isEmpty() && endpoint->guestCallActive();
         reply(socket, 200, "application/json",
-              json({{QStringLiteral("live"), live}, {QStringLiteral("onAir"), live && endpoint->guestOnAir()}}));
+              json({{QStringLiteral("live"), live},
+                    {QStringLiteral("onAir"), live && endpoint->guestOnAir()},
+                    {QStringLiteral("replaced"), replaced}}));
         return;
     }
     if (request.method != "POST") {
