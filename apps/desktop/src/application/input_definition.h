@@ -61,6 +61,7 @@ inline constexpr auto kPageHeight = "page_height"; // Browser: page height in pi
 inline constexpr auto kPageFps = "page_fps";       // Browser, Text: frames per second, default 30
 inline constexpr auto kTransparent = "transparent"; // Browser, Visualizer: bool, clear the background (overlays), default false
 inline constexpr auto kGuestToken = "guest_token";  // RemoteGuest: secret part of the guest link (guest::makeGuestToken)
+inline constexpr auto kGuestQuality = "guest_quality"; // RemoteGuest: "480p", "720p" (default) or "1080p"
 inline constexpr auto kAudioBus = "audio_bus";      // Visualizer: name of the AudioBus it shows, default master
 inline constexpr auto kCustomCss = "custom_css";   // Browser: CSS added to the page
 inline constexpr auto kPageAudio = "page_audio";   // Browser: bool, the page's sound as a mixer channel, default false
@@ -127,6 +128,16 @@ enum class SoundPicture {
 [[nodiscard]] SoundPicture soundPicture(const InputDefinition& input);
 // The mixer bus a visualizer shows (Master when not set or unknown).
 [[nodiscard]] AudioBus visualizerBus(const InputDefinition& input);
+// The picture a remote guest's camera sends (setting guest_quality): its height and the
+// most bits per second the guest's browser uses for it.
+struct GuestVideo {
+    int height = 720;
+    int maxBitrate = 2'500'000;
+    bool operator==(const GuestVideo&) const = default;
+};
+[[nodiscard]] GuestVideo guestVideo(const InputDefinition& input);
+// The values of guest_quality, lowest first.
+[[nodiscard]] const QStringList& guestQualities();
 // Playback options of a clip (settings with defaults).
 [[nodiscard]] bool loops(const InputDefinition& input);
 [[nodiscard]] bool autoPlays(const InputDefinition& input);

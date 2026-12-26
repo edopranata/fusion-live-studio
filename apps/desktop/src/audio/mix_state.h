@@ -55,6 +55,9 @@ struct MixState {
     application::AudioBus monitorBus = application::AudioBus::Master;
     std::vector<QUuid> onAir;    // inputs on Program when no fade runs
     std::optional<AfvFade> fade; // running AUTO fade
+    // Remote guests (sorted): each hears the master without its own channel (mix-minus),
+    // published to the audio hub under application::mixMinusHubId.
+    std::vector<QUuid> mixMinus;
 
     [[nodiscard]] bool anySolo() const;
     [[nodiscard]] double busGain(application::AudioBus bus) const
@@ -87,5 +90,10 @@ using application::onAirInputs;
 // Factor of the channel in the monitor mix: the monitored bus (with its fader), or with any
 // channel soloed only the soloed channels at their trim (pre-fader listen).
 [[nodiscard]] double monitorFactor(const MixState& state, const ChannelMix& channel, Clock::time_point now);
+
+// Factor of the channel in the mix-minus of a remote guest: as in the master (with the
+// master fader), and 0 for the guest's own channel.
+[[nodiscard]] double mixMinusFactor(const MixState& state, const ChannelMix& channel, const QUuid& guest,
+                                    Clock::time_point now);
 
 } // namespace fusion::audio

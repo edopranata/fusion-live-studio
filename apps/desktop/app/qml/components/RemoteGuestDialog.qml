@@ -28,6 +28,7 @@ FlatDialog {
         editId = inputId
         info = inputModel.remoteGuestSettings(inputId)
         nameField.text = info.name
+        qualityCombo.currentIndex = Math.max(0, qualityCombo.model.indexOf(info.quality))
         errorText.text = ""
     }
     function openAdd() {
@@ -40,7 +41,7 @@ FlatDialog {
     }
 
     onAccepted: {
-        const id = inputModel.saveRemoteGuest(editId, { name: nameField.text })
+        const id = inputModel.saveRemoteGuest(editId, { name: nameField.text, quality: qualityCombo.currentText })
         if (id.length === 0) {
             errorText.text = inputModel.lastError
             Qt.callLater(root.open)
@@ -85,6 +86,24 @@ FlatDialog {
                 id: nameField
                 Layout.fillWidth: true
                 maximumLength: 100
+            }
+
+            FieldLabel { text: qsTr("Guest camera") }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                FlatCombo {
+                    id: qualityCombo
+                    Layout.preferredWidth: 110
+                    model: ["480p", "720p", "1080p"]
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("Lower is steadier on a weak Wi-Fi or a phone; the guest's next join uses it.")
+                    wrapMode: Text.WordWrap
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontSmall
+                }
             }
         }
 
@@ -170,7 +189,7 @@ FlatDialog {
 
         Note {
             visible: root.editing
-            text: qsTr("The guest opens the link in Chrome, Edge, Safari or Firefox, on the same network as this computer. The browser warns once that the connection is not private, because this computer made its own certificate: the guest chooses Advanced › Proceed (Show Details › visit this website on an iPhone). Guests over the internet are not supported yet.")
+            text: qsTr("The guest sees and hears the show (Program, and the master without their own sound) and sees when they are on air. The guest opens the link in Chrome, Edge, Safari or Firefox, on the same network as this computer. The browser warns once that the connection is not private, because this computer made its own certificate: the guest chooses Advanced › Proceed (Show Details › visit this website on an iPhone). Guests over the internet are not supported yet.")
         }
         Note {
             visible: root.info.problem.length > 0

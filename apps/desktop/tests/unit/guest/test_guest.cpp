@@ -1,5 +1,6 @@
 #include "application/input_definition.h"
 #include "guest/guest_link.h"
+#include "guest/guest_offer.h"
 #include "guest/http_request.h"
 
 #include <gtest/gtest.h>
@@ -91,4 +92,50 @@ TEST(RemoteGuestInputTest, NeedsItsLinkAndHasSound)
     EXPECT_TRUE(application::hasAudio(input));
     EXPECT_TRUE(application::canRecordIso(input));
     EXPECT_FALSE(application::hasPlayback(input));
+}
+
+TEST(RemoteGuestInputTest, CameraQualityChosenByTheHost)
+{
+    auto input = application::makeInputDefinition(
+        application::InputType::RemoteGuest, QStringLiteral("Guest"),
+        QJsonObject{{QLatin1String(application::input_settings::kGuestToken), QStringLiteral("AAAAAAAAAAAAAAAAAAAAAA")}});
+    EXPECT_EQ(application::guestVideo(input), (application::GuestVideo{720, 2'500'000})) << "default";
+    input.settings.insert(QLatin1String(application::input_settings::kGuestQuality), QStringLiteral("480p"));
+    EXPECT_EQ(application::guestVideo(input).height, 480);
+    input.settings.insert(QLatin1String(application::input_settings::kGuestQuality), QStringLiteral("1080p"));
+    EXPECT_EQ(application::guestVideo(input).height, 1080);
+    input.settings.insert(QLatin1String(application::input_settings::kGuestQuality), QStringLiteral("4K"));
+    EXPECT_EQ(application::guestVideo(input).height, 720) << "unknown: the default";
+    EXPECT_EQ(application::guestQualities(), (QStringList{QStringLiteral("480p"), QStringLiteral("720p"), QStringLiteral("1080p")}));
+}
+
+TEST(GuestOfferTest, ReadsTheReturnFeedOfABrowserOffer)
+{
+    // As a browser offers: sound first, several codecs, CRLF line ends.
+    const QByteArray offer = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+                             "m=audio 9 UDP/TLS/RTP/SAVPF 63 111 9\r\na=mid:0\r\na=sendrecv\r\n"
+                             "a=rtpmap:63 red/48000/2\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:9 G722/8000\r\n"
+                             "m=video 9 UDP/TLS/RTP/SAVPF 96 97 98\r\na=mid:1\r\na=sendrecv\r\n"
+                             "a=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=rtpmap:98 VP8/90000\r\n";
+    const guest::GuestOfferMedia media = guest::readGuestOffer(offer);
+    EXPECT_EQ(media.audioPayload, 111);
+    EXPECT_EQ(media.videoPayload, 96) << "the first VP8";
+    EXPECT_TRUE(media.sendsAudioBack());
+    EXPECT_TRUE(media.sendsVideoBack());
+}
+
+TEST(GuestOfferTest, SendsNothingBackToAGuestThatOnlySends)
+{
+    const QByteArray offer = "v=0\nm=video 9 UDP/TLS/RTP/SAVPF 100\na=sendonly\na=rtpmap:100 VP8/90000\n"
+                             "m=audio 9 UDP/TLS/RTP/SAVPF 101\na=rtpmap:101 OPUS/48000/2\n"
+                             "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\n";
+    const guest::GuestOfferMedia media = guest::readGuestOffer(offer);
+    EXPECT_EQ(media.videoPayload, 100);
+    EXPECT_FALSE(media.sendsVideoBack()) << "sendonly";
+    EXPECT_TRUE(media.sendsAudioBack()) << "no direction: sendrecv";
+
+    const guest::GuestOfferMedia h264 =
+        guest::readGuestOffer("m=video 9 UDP/TLS/RTP/SAVPF 102\na=rtpmap:102 H264/90000\n");
+    EXPECT_FALSE(h264.sendsVideoBack()) << "no VP8";
+    EXPECT_FALSE(guest::readGuestOffer({}).sendsAudioBack());
 }

@@ -28,6 +28,9 @@ public:
     struct Answer {
         QString sdp;     // with all of this side's ICE candidates
         QString session; // the guest's call, until it ends
+        // The picture the host wants from the guest's camera: its height and bit rate.
+        int videoHeight = 720;
+        int videoMaxBitrate = 2'500'000;
     };
     using AnswerCallback = std::function<void(core::Result<Answer>)>;
 
@@ -37,13 +40,18 @@ public:
     virtual void offerFromGuest(const QString& sdp, const QString& guestName, AnswerCallback done) = 0;
     // The guest's page asks every few seconds whether its call still runs.
     [[nodiscard]] virtual bool guestSessionLive(const QString& session) const = 0;
+    // Whether a guest's call runs (or is starting): the page of an ended one learns that the
+    // link was opened on another device.
+    [[nodiscard]] virtual bool guestCallActive() const { return false; }
+    // Whether the guest is on air (Program, a layer or a running transition): its page shows it.
+    [[nodiscard]] virtual bool guestOnAir() const { return false; }
     virtual void guestLeft(const QString& session) = 0;
 };
 
 // HTTPS server of remote guests on the local network: serves the guest page at
 // /guest/<token> and takes its offer (POST /guest/<token>/offer, JSON {sdp, name} →
-// {sdp, session}), status (GET /guest/<token>/status?session=…) and leave (POST
-// /guest/<token>/leave). It listens only while a remote guest input is registered.
+// {sdp, session, video: {height, maxBitrate}}), status (GET /guest/<token>/status?session=…
+// → {live, onAir, replaced}) and leave (POST /guest/<token>/leave). It listens only while a remote guest input is registered.
 //
 // Browsers open the camera only on secure pages, so it speaks TLS with a self-signed
 // certificate, kept in a file (made once by makePem, again when it expires): the guest

@@ -29,7 +29,8 @@ by the user on 2026-12-12 ("sudah berhasil").
 the remaining M7 parts. They will be developed on Windows first, later (see "Deferred M7
 parts" below). No code for them yet. **MIDI controller** started on 2026-12-25 on the Mac,
 in parts, after the user asked to go on with the rest of M7 ("M7m: MIDI controller" below).
-**Remote guest** started on 2026-12-25 on the Mac, in parts ("M7n: Remote guest" below).
+**Remote guest** started on 2026-12-25 on the Mac, in parts ("M7n: Remote guest" below):
+part 1 (local network) and part 2 (the guest sees and hears the show) are implemented.
 **Virtual camera** built on 2026-12-26 on Windows 11 ("M7o: Virtual camera" below).
 
 ## M0: Development environment: Done
@@ -1116,6 +1117,7 @@ installed; the NDI runtime is not (it is the user's install, not shipped).
 | NDI sources not listed as cameras/microphones | Done | `NdiTest.ProviderIsKeptOutOfGenericDeviceMonitors` |
 | Loopback send/receive | Pending | `NdiTest.LoopbackSendsAndReceivesVideoAndAudio` with NDI Tools installed and `FUSION_TEST_NDI=1` |
 | UI | Done | Offscreen screenshot: NDI button in the header; NDI submenu and Output Settings section load without QML errors (smoke test) |
+| Even sound from a source over Wi-Fi (fixed 2026-12-26) | Done on Windows; Windows → Mac pending | Sound from the Mac's Fusion broke 1–22 times in 10 s (arrival up to 115 ms after its timestamp, queues of 3 frames). Now sync at timestamp + 150 ms (`kNdiJitterTime`), queues of 600 ms. User check on Windows: 10 min Mac → Windows on Program, 2 breaks of 30 ms, arrival 176–179 ms (sound) / 186–191 ms (picture), 60 fps, sound clean by ear. Not covered by an automated test (the loopback test needs `FUSION_TEST_NDI=1`) |
 | Getting the runtime (asked by the user 2026-12-24): Windows installer task that downloads NDI's runtime installer; *Get NDI Runtime* in Add Input and Output Settings | Implemented; installer task needs a check with the installer | `NdiTest.TheRuntimeDownloadIsOfferedOnlyWhenTheRuntimeIsMissing`; NDI output checked on Windows with NDI Tools 6 (2026-12-24) |
 
 ## Diagnostics after the lag report (2026-12-12): Implemented
@@ -1426,6 +1428,39 @@ application chooses); dark grey while Fusion sends nothing.
 The dev build's component was registered by hand (`regsvr32`, with the user's consent) from
 `apps/desktop/build/debug`; `regsvr32 /u` removes it.
 
+## M7n: Remote guest, part 2: the guest sees and hears the show (2026-12-26): Implemented (needs a check with a phone)
+
+Asked by the user (2026-12-25, "iya boleh, mulai Tahap 2 setelah #55 dan #56 merge"), with
+the scope proposed for it: mix-minus return sound, Program back to the guest, ON AIR on the
+guest page, camera and microphone choice on the page, the guest's camera quality chosen
+by the host, two guests at once. Decisions: the return feed is sent on the same streams
+(sendrecv), on the payload types of the browser's offer (webrtcbin's answer drops a
+stream whose payload type differs: checked with a prototype); Program is sent back small
+(640 wide, VP8 at 0.8 Mbit/s, at most 30 fps) to leave room for the guest's picture; the
+mix-minus is the master (with its fader and AFV) without the guest's own channel, made in
+the audio engine per remote guest input; a guest added or removed builds the audio
+pipeline again (a short break in the sound, only then); on air is told to every source
+by the `PlaybackDirector` (Program, visible layers, both sides of a transition); the page
+asks every second.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| The audio engine publishes a mix-minus per remote guest: the master without the guest's own sound, with the master fader | Done | `AudioEngineTest.RemoteGuestHearsTheMasterWithoutItsOwnSound`, `MixState.MixMinusLeavesOutTheGuestAndKeepsTheMasterFader`, `AudioMixerTest.RemoteGuestGetsAMixMinus` |
+| Two guests: each hears the other, not themselves | Done | `AudioEngineTest.TwoGuestsEachHearTheOtherButNotThemselves` |
+| The guest receives Program (640 wide) and its mix-minus | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (GStreamer guest) |
+| The mix-minus reaches the guest without breaks, also when it arrives in bursts (broken sound found in the first phone test) | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (continuous decoded sound); needs a check with a phone |
+| A link opened on another device: the call moves there, the first page says so | Done | `RemoteGuestTest.GuestWhoLeavesCanJoinAgain` (status `replaced`) |
+| Return feed together with NACK (#58): Program reaches a browser that offers retransmission; the return sound stays unbroken | Done | `RemoteGuestTest.BrowserGuestJoinsAndLeavesFromTheGuestPage` (failed after merging #58: answer had `ssrc-group:FID 0`), `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (NACK taken off the sound's transceiver), `RemoteGuestTest.LostPacketsAreAskedForAgainAndBringANewKeyframe` (also on GStreamer 1.24, Linux CI) |
+| Switching to the back camera on a phone | Implemented | First phone test: NotReadableError (two cameras at once); old camera now closed first; needs a check with a phone |
+| The guest page plays the show and shows ON AIR | Done | `RemoteGuestTest.BrowserGuestJoinsAndLeavesFromTheGuestPage` (Chromium of Qt WebEngine) |
+| A guest page that only sends (version 0.3) still works | Done | `RemoteGuestTest.GuestWhoLeavesCanJoinAgain`, `GuestOfferTest.*` |
+| The host chooses the guest's camera quality (480p, 720p, 1080p) | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (answer), `RemoteGuestInputTest.CameraQualityChosenByTheHost` |
+| Sources are told when they are on air | Done | `PlaybackDirectorTest.SourcesAreToldWhenTheyAreOnAir` |
+| Two guests at once, each in their own input; one leaving does not end the other's call | Done | `RemoteGuestTest.TwoGuestsAtOnceEachInTheirOwnInput` |
+| Camera and microphone choice on the page (front/back on a phone), also during the call | Implemented | Needs a check with a phone |
+| Echo: the show's sound from the guest's speaker in their microphone | Implemented | Browser echo cancellation; needs a check with a phone (headphones advised on the page) |
+| Quality choice in the Remote Guest dialog | Implemented | Needs a check in the native app |
+
 ## M7n: Remote guest, part 1: local network (2026-12-25): Implemented (needs a check with a phone or a second computer)
 
 Asked by the user (2026-12-25, "lanjut kerjakan remote guest bertahap"). Parts agreed: 1.
@@ -1464,7 +1499,7 @@ signing identity and only the Command Line Tools (no Xcode).
 | Part | Specification | Notes for the Windows work |
 |---|---|---|
 | Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Built for Windows 11 on 2026-12-26 (see "M7o: Virtual camera"). Notes from 2026-12-12: Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
-| Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | Part 1 (local network) built on 2026-12-25 on the Mac (see "M7n: Remote guest"); internet needs a TURN/relay server (decide hosting and cost first) |
+| Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | Part 1 (local network) built on 2026-12-25 and part 2 (return feed, ON AIR, device choice) on 2026-12-26 on the Mac (see "M7n: Remote guest"); internet needs a TURN/relay server (decide hosting and cost first) |
 | MIDI controller | Integration list, `midi_mappings` table | Built on 2026-12-25 (see "M7m: MIDI controller"): system APIs instead of a library (CoreMIDI, winmm), mappings in the application settings |
 
 ## Open items carried forward

@@ -60,6 +60,7 @@ public:
         lastSeek = positionMs;
     }
     bool updateDefinition(const InputDefinition&) override { return m_clip; }
+    void setOnAir(bool next) override { onAir = next; }
     // Plays to the end: stops on the last frame.
     void finish()
     {
@@ -71,6 +72,7 @@ public:
 
     int plays = 0;
     int pauses = 0;
+    bool onAir = false;
     qint64 lastSeek = -1;
 
 private:
@@ -221,6 +223,16 @@ TEST_F(PlaybackDirectorTest, LiveSourcesAreNotTouched)
     cutTo(m_clipA);
     EXPECT_EQ(source(m_camera).plays, 0);
     EXPECT_EQ(source(m_camera).pauses, 0);
+}
+
+TEST_F(PlaybackDirectorTest, SourcesAreToldWhenTheyAreOnAir)
+{
+    cutTo(m_camera);
+    EXPECT_TRUE(source(m_camera).onAir) << "a live source too (a remote guest's page shows it)";
+    EXPECT_FALSE(source(m_clipA).onAir);
+    cutTo(m_clipA);
+    EXPECT_FALSE(source(m_camera).onAir);
+    EXPECT_TRUE(source(m_clipA).onAir);
 }
 
 TEST_F(PlaybackDirectorTest, ChangingClipOptionsDoesNotRestartIt)
