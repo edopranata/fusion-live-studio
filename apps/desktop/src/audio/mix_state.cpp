@@ -64,4 +64,12 @@ double monitorFactor(const MixState& state, const ChannelMix& channel, Clock::ti
     return busFactor(state, channel, state.monitorBus, now) * state.busGain(state.monitorBus);
 }
 
+double mixMinusFactor(const MixState& state, const ChannelMix& channel, const QUuid& guest, Clock::time_point now)
+{
+    if (channel.id == guest) {
+        return 0.0;
+    }
+    return masterFactor(state, channel, now) * state.busGain(application::AudioBus::Master);
+}
+
 } // namespace fusion::audio

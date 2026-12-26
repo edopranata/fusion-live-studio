@@ -116,6 +116,11 @@ QUuid audioBusHubId(AudioBus bus)
     return ids[static_cast<std::size_t>(busIndex(bus))];
 }
 
+QUuid mixMinusHubId(const QUuid& guestInput)
+{
+    return QUuid::createUuidV5(guestInput, QStringLiteral("fusion.audio.mix_minus"));
+}
+
 double decibelsToAmplitude(double decibels)
 {
     if (!std::isfinite(decibels)) {

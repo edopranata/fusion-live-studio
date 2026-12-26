@@ -5,6 +5,8 @@ add_library(fusion_guest STATIC
     http_request.cpp
     guest_link.h
     guest_link.cpp
+    guest_offer.h
+    guest_offer.cpp
     guest_server.h
     guest_server.cpp
     self_signed_certificate.h
