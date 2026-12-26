@@ -43,13 +43,19 @@ add_library(fusion_gstreamer STATIC
     sound_picture.h
     sound_picture.cpp
     webrtc_guest.h
-    webrtc_guest.cpp)
+    webrtc_guest.cpp
+    virtual_camera.h
+    virtual_camera.cpp)
 
 target_include_directories(fusion_gstreamer PUBLIC ${PROJECT_SOURCE_DIR}/integrations)
 target_link_libraries(fusion_gstreamer
     PUBLIC fusion_output fusion_audio fusion_scenes fusion_inputs fusion_switcher fusion_core Qt6::Core Qt6::Multimedia PkgConfig::GSTREAMER)
 fusion_set_warnings(fusion_gstreamer)
 target_link_libraries(fusion_gstreamer PUBLIC fusion_guest)
+if(WIN32)
+    # The virtual camera: its shared memory and the Media Foundation registration.
+    target_link_libraries(fusion_gstreamer PRIVATE fusion_vcam_shared mfplat mfuuid ole32 advapi32)
+endif()
 if(FUSION_HAS_WEBRTC)
     target_link_libraries(fusion_gstreamer PRIVATE PkgConfig::GST_WEBRTC)
     target_compile_definitions(fusion_gstreamer PRIVATE FUSION_HAS_WEBRTC=1)

@@ -58,6 +58,8 @@ qt_add_executable(fusion_live_studio
     viewmodels/midi_model.cpp
     viewmodels/ndi_output_model.h
     viewmodels/ndi_output_model.cpp
+    viewmodels/virtual_camera_model.h
+    viewmodels/virtual_camera_model.cpp
     viewmodels/ptz_view_model.h
     viewmodels/ptz_view_model.cpp)
 

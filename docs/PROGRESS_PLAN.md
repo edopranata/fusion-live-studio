@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
@@ -30,6 +30,7 @@ the remaining M7 parts. They will be developed on Windows first, later (see "Def
 parts" below). No code for them yet. **MIDI controller** started on 2026-12-25 on the Mac,
 in parts, after the user asked to go on with the rest of M7 ("M7m: MIDI controller" below).
 **Remote guest** started on 2026-12-25 on the Mac, in parts ("M7n: Remote guest" below).
+**Virtual camera** built on 2026-12-26 on Windows 11 ("M7o: Virtual camera" below).
 
 ## M0: Development environment: Done
 
@@ -1395,6 +1396,36 @@ port and the mappings belong to the machine (application settings), not to a pro
 | Windows: winmm ports | Implemented | Builds on CI; needs a check with loopMIDI or a controller |
 | Commands work the switcher and the mixer | Implemented | Needs a check in the native app (IAC Driver) |
 
+## M7o: Virtual camera, Windows 11 (2026-12-26): Implemented (installer check pending)
+
+Asked by the user on Windows (2026-12-26, "apakah kita bisa langsung jadikan camera
+external? tanpa NDI Webcam?"), after Program reached Teams through the NDI output and NDI
+Webcam. Decisions: Media Foundation virtual camera (`MFCreateVirtualCamera`, session
+lifetime, current user) with a media source of our own (`integrations/virtualcam`,
+`fusion_vcam.dll`); Windows 11 only (Windows 10 has no such API); picture only (a virtual
+microphone would be a signed audio driver: for sound, the master output can go to a virtual
+audio cable the user installs, e.g. VB-CABLE, or NDI Webcam Audio). The component runs in
+Windows' camera service (Frame Server, Local Service account): it creates the shared memory
+("Global\" name, readable and writable by interactive users) and reads the newest of three
+frames; the application opens it and writes Program only while an application shows the
+camera. Formats offered: 1920 × 1080 and 1280 × 720 at 30 and 60 fps, NV12 (the other
+application chooses); dark grey while Fusion sends nothing.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| The camera "Fusion Live Studio" in other applications, with the Program picture | Done (dev build) | User check 2026-12-26: shown in Teams; log "Virtual camera: an application shows it" (three times as the dialog opened), Program 60 fps, no camera service error. CPU 100–119 %, about as without the camera (through NDI Webcam: 147–168 %) |
+| Start/stop, device status | Done | CAMERA button in the header (Windows only): off, starting, on (tooltip: ready or shown), error with the reason; off at every start; stopped at exit (shutdown step "virtual camera") |
+| Configurable resolution and FPS | Done (by the other application) | 4 media types; `VirtualCameraTest.OffersAColourCaptureStreamIn1080pAnd720p`; Program is scaled (bilinear, black borders for another shape) |
+| Media source behaves as Windows expects (events, stream state, rate, token, shutdown) | Done | `VirtualCameraTest.*` (4 tests: the DLL loaded into the test process without registration): grey before the first picture, then Program's colour at 720p, sample duration and token, 10 samples at 30 fps take 300–1000 ms, stop and shutdown |
+| Shared memory and scaling | Done | `VirtualCameraFrames.*` (4 unit tests) |
+| Fusion's own camera not offered as an input (Program inside itself) | Done | `DeviceMonitor::isOwnVirtualCamera`; `VirtualCameraListing.TheOwnCameraIsNotOfferedAsAnInput`. Found in the user's check: the camera list had "Fusion Live Studio (Windows Virtual Camera)" |
+| Installer registers the component (all-users installation), uninstaller removes it | Implemented, needs a check with the installer | `fusion_live_studio.iss` (`regserver`, `IsAdminInstallMode`); `package.ps1` copies the DLL, `check_package.ps1` checks it needs only Windows DLLs |
+| Clear message without Windows 11 or without the component | Done | `VirtualCamera::unavailableReason`; shown in an error dialog and the button's tooltip |
+| macOS, Linux | Not built | macOS needs a CoreMediaIO camera extension signed with a paid Apple Developer account; Linux v4l2loopback later |
+
+The dev build's component was registered by hand (`regsvr32`, with the user's consent) from
+`apps/desktop/build/debug`; `regsvr32 /u` removes it.
+
 ## M7n: Remote guest, part 1: local network (2026-12-25): Implemented (needs a check with a phone or a second computer)
 
 Asked by the user (2026-12-25, "lanjut kerjakan remote guest bertahap"). Parts agreed: 1.
@@ -1432,7 +1463,7 @@ signing identity and only the Command Line Tools (no Xcode).
 
 | Part | Specification | Notes for the Windows work |
 |---|---|---|
-| Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
+| Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Built for Windows 11 on 2026-12-26 (see "M7o: Virtual camera"). Notes from 2026-12-12: Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
 | Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | Part 1 (local network) built on 2026-12-25 on the Mac (see "M7n: Remote guest"); internet needs a TURN/relay server (decide hosting and cost first) |
 | MIDI controller | Integration list, `midi_mappings` table | Built on 2026-12-25 (see "M7m: MIDI controller"): system APIs instead of a library (CoreMIDI, winmm), mappings in the application settings |
 
