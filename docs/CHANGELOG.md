@@ -100,6 +100,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Audio mix: an input whose sound stopped (an NDI source that failed and was tried
+  again, a remote guest who muted the microphone) held up the whole mix: the master left
+  the mixer about 50 ms late, and the other inputs were heard that much later, with a
+  jump when the input stopped and came back. Its place is now filled with silence until
+  its sound comes back (input-to-master time of the other inputs 59 ms → ~19 ms in
+  `InputThatStoppedSendingDoesNotDelayTheMix`).
 - NDI input: sound from another computer over Wi-Fi broke up, more often the longer it ran
   (up to 22 breaks in 10 s), because the frames came in bursts and were handed on as they
   arrived, through queues of 3 frames. Picture and sound now leave at their time, 150 ms
