@@ -100,6 +100,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: when the host's answer does not send Program or the mix-minus back to a
+  guest whose offer takes them, the log says so ("the answer does not send … back to the
+  guest"). Once on the Linux CI the guest got no return feed at all; the test now prints
+  the answer when that happens.
 - NDI input: sound from another computer over Wi-Fi broke up, more often the longer it ran
   (up to 22 breaks in 10 s), because the frames came in bursts and were handed on as they
   arrived, through queues of 3 frames. Picture and sound now leave at their time, 150 ms

@@ -139,3 +139,17 @@ TEST(GuestOfferTest, SendsNothingBackToAGuestThatOnlySends)
     EXPECT_FALSE(h264.sendsVideoBack()) << "no VP8";
     EXPECT_FALSE(guest::readGuestOffer({}).sendsAudioBack());
 }
+
+TEST(GuestOfferTest, ReadsWhatTheAnswerSends)
+{
+    const QByteArray answer = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendrecv\r\na=rtpmap:96 VP8/90000\r\n"
+                              "m=audio 0 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\na=rtpmap:111 OPUS/48000/2\r\n";
+    const guest::GuestAnswerMedia media = guest::readGuestAnswer(answer);
+    EXPECT_TRUE(media.sendsVideo);
+    EXPECT_FALSE(media.sendsAudio) << "recvonly: nothing goes back";
+
+    const guest::GuestAnswerMedia plain = guest::readGuestAnswer("m=audio 9 RTP/AVP 0\n");
+    EXPECT_TRUE(plain.sendsAudio) << "no direction: sendrecv";
+    EXPECT_FALSE(plain.sendsVideo) << "no video section";
+    EXPECT_FALSE(guest::readGuestAnswer("m=video 9 RTP/AVP 96\na=inactive\n").sendsVideo);
+}

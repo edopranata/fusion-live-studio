@@ -19,4 +19,13 @@ struct GuestOfferMedia {
 
 [[nodiscard]] GuestOfferMedia readGuestOffer(const QByteArray& sdp);
 
+// What the host's answer (SDP) sends: whether its first video and first audio section is
+// sendrecv or sendonly. A return stream the answer does not send never reaches the guest.
+struct GuestAnswerMedia {
+    bool sendsVideo = false;
+    bool sendsAudio = false;
+};
+
+[[nodiscard]] GuestAnswerMedia readGuestAnswer(const QByteArray& sdp);
+
 } // namespace fusion::guest
