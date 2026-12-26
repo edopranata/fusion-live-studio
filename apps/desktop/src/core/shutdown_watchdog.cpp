@@ -88,9 +88,12 @@ void ShutdownWatchdog::forceExit(const QString& step, std::chrono::milliseconds 
     endProcess(exitCode);
 }
 
+#ifdef _WIN32
 namespace {
+// The exit code for endWithoutLibraryCleanup's exit function (Windows only).
 std::atomic<int> g_exitCode{0};
-}
+} // namespace
+#endif
 
 void ShutdownWatchdog::endProcess(int exitCode)
 {
