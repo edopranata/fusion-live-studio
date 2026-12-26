@@ -84,6 +84,14 @@ QString promiseError(GstPromise* promise)
     return QString();
 }
 
+// Each stream of the guest asks again for packets lost on the way (RTCP NACK; the browser
+// offers it and resends them): over Wi-Fi a lost packet otherwise damages the picture
+// until the next keyframe.
+void askForLostPackets(GstElement*, GstWebRTCRTPTransceiver* transceiver, gpointer)
+{
+    g_object_set(transceiver, "do-nack", TRUE, nullptr);
+}
+
 #endif
 
 } // namespace
@@ -112,6 +120,7 @@ GstElement* makeGuestWebRtc(bool loopbackOnly)
         return nullptr;
     }
     gst_util_set_object_arg(G_OBJECT(webrtc), "bundle-policy", "max-bundle");
+    g_signal_connect(webrtc, "on-new-transceiver", G_CALLBACK(askForLostPackets), nullptr);
     if (loopbackOnly) {
         // Candidates of the loopback address only: the media never leave this computer.
         GstWebRTCICE* ice = nullptr;

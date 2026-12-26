@@ -76,16 +76,33 @@ Response request(QNetworkAccessManager& network, const QByteArray& method, const
 // The guest's side: a webrtcbin sending a test picture and a tone, as a browser would.
 class FakeGuest {
 public:
-    FakeGuest()
+    // losesPackets: some of the picture's packets are lost on the way, once (as over Wi-Fi).
+    explicit FakeGuest(bool losesPackets = false)
     {
+        // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
         m_pipeline = gst_parse_launch(
             "webrtcbin name=w bundle-policy=max-bundle "
             "videotestsrc is-live=true pattern=ball ! video/x-raw,width=640,height=360,framerate=30/1 ! "
-            "vp8enc deadline=1 ! rtpvp8pay ! application/x-rtp,media=video,encoding-name=VP8,payload=96 ! w. "
+            "vp8enc name=enc deadline=1 keyframe-max-dist=100000 ! rtpvp8pay name=pay ! "
+            "application/x-rtp,media=video,encoding-name=VP8,payload=96,"
+            "rtcp-fb-nack=(boolean)true,rtcp-fb-nack-pli=(boolean)true ! w. "
             "audiotestsrc is-live=true wave=sine freq=440 ! audio/x-raw,rate=48000,channels=2 ! opusenc ! rtpopuspay ! "
             "application/x-rtp,media=audio,encoding-name=OPUS,payload=111 ! w.",
             nullptr);
         m_webrtc = gst_bin_get_by_name(GST_BIN(m_pipeline), "w");
+        GstElement* encoder = gst_bin_get_by_name(GST_BIN(m_pipeline), "enc");
+        GstPad* encoded = gst_element_get_static_pad(encoder, "src");
+        gst_pad_add_probe(encoded, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM, &FakeGuest::countKeyframeRequests, this, nullptr);
+        gst_object_unref(encoded);
+        gst_object_unref(encoder);
+        if (losesPackets) {
+            GstElement* payloader = gst_bin_get_by_name(GST_BIN(m_pipeline), "pay");
+            GstPad* packets = gst_element_get_static_pad(payloader, "src");
+            gst_pad_add_probe(packets, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
+                              &FakeGuest::loseSomePackets, this, nullptr);
+            gst_object_unref(packets);
+            gst_object_unref(payloader);
+        }
         GstWebRTCICE* ice = nullptr;
         g_object_get(m_webrtc, "ice-agent", &ice, nullptr);
         gboolean added = FALSE;
@@ -146,9 +163,45 @@ public:
         return true;
     }
 
+    // Times the host asked this guest's encoder for a new keyframe (RTCP PLI).
+    [[nodiscard]] int keyframeRequests() const { return m_keyframeRequests; }
+    [[nodiscard]] int packetsSent() const { return m_packets; }
+
 private:
+    static GstPadProbeReturn countKeyframeRequests(GstPad*, GstPadProbeInfo* info, gpointer data)
+    {
+        if (gst_event_has_name(GST_PAD_PROBE_INFO_EVENT(info), "GstForceKeyUnit")) {
+            ++static_cast<FakeGuest*>(data)->m_keyframeRequests;
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    // After the call has started, 20 packets in a row never arrive. The payloader sends
+    // packets one by one or in lists (several packets of one picture).
+    [[nodiscard]] bool lost() { return isLost(++m_packets); }
+    static bool isLost(int packet) { return packet > kFirstLostPacket && packet <= kFirstLostPacket + 20; }
+    static GstPadProbeReturn loseSomePackets(GstPad*, GstPadProbeInfo* info, gpointer data)
+    {
+        auto* guest = static_cast<FakeGuest*>(data);
+        if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER_LIST) {
+            GstBufferList* list = gst_buffer_list_make_writable(GST_PAD_PROBE_INFO_BUFFER_LIST(info));
+            GST_PAD_PROBE_INFO_DATA(info) = list;
+            for (guint i = 0; i < gst_buffer_list_length(list);) {
+                if (guest->lost()) {
+                    gst_buffer_list_remove(list, i, 1);
+                } else {
+                    ++i;
+                }
+            }
+            return gst_buffer_list_length(list) == 0 ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+        }
+        return guest->lost() ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+    }
+    static constexpr int kFirstLostPacket = 100;
+
     GstElement* m_pipeline = nullptr;
     GstElement* m_webrtc = nullptr;
+    std::atomic<int> m_keyframeRequests{0};
+    std::atomic<int> m_packets{0};
 };
 
 class RemoteGuestTest : public ::testing::Test {
@@ -212,7 +265,8 @@ protected:
                                     .toJson(QJsonDocument::Compact);
         const Response answer = request(m_network, "POST", link(QStringLiteral("offer")), body);
         EXPECT_EQ(answer.status, 200) << answer.body.constData();
-        EXPECT_TRUE(fake.takeAnswer(answer.json().value(QStringLiteral("sdp")).toString()));
+        m_answer = answer.json().value(QStringLiteral("sdp")).toString();
+        EXPECT_TRUE(fake.takeAnswer(m_answer));
         return answer.json().value(QStringLiteral("session")).toString();
     }
     bool live(const QString& session)
@@ -229,6 +283,7 @@ protected:
     std::unique_ptr<inputs::InputSource> m_source;
     QUuid m_inputId;
     QString m_token;
+    QString m_answer; // the host's last answer (SDP)
     QNetworkAccessManager m_network;
     media::SampleHub::ConsumerId m_videoConsumer = 0;
     media::SampleHub::ConsumerId m_audioConsumer = 0;
@@ -319,6 +374,27 @@ TEST_F(RemoteGuestTest, GuestWhoLeavesCanJoinAgain)
     EXPECT_NE(next, session);
     EXPECT_FALSE(live(session));
     EXPECT_TRUE(live(next));
+}
+
+TEST_F(RemoteGuestTest, LostPacketsAreAskedForAgainAndBringANewKeyframe)
+{
+    startInput();
+    FakeGuest fake(true);
+    join(fake);
+    // The host asks for lost packets again (NACK) on the picture.
+    EXPECT_TRUE(m_answer.contains(QStringLiteral("a=rtcp-fb:96 nack\r\n")) ||
+                m_answer.contains(QStringLiteral("a=rtcp-fb:96 nack\n")))
+        << m_answer.toStdString();
+
+    ASSERT_TRUE(QTest::qWaitFor([&fake] { return fake.packetsSent() > 130; }, kTimeoutMs))
+        << "packets " << fake.packetsSent();
+    // Packets lost for good: the host does not show the damaged pictures but asks the guest
+    // for a keyframe at once (the guest's encoder makes none by itself here), and goes on.
+    ASSERT_TRUE(QTest::qWaitFor([&fake] { return fake.keyframeRequests() > 0; }, kTimeoutMs));
+    const int frames = m_frames;
+    ASSERT_TRUE(QTest::qWaitFor([this, frames] { return m_frames > frames + 30; }, kTimeoutMs))
+        << "the picture goes on after the keyframe";
+    EXPECT_EQ(m_source->status(), InputStatus::Running);
 }
 
 TEST_F(RemoteGuestTest, CertificateIsKeptForTheNextStart)

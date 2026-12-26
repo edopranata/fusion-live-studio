@@ -1418,9 +1418,10 @@ runs. The guest's name is not logged.
 | A real browser joins from the guest page (camera and microphone, its own offer) and leaves | Done | `RemoteGuestTest.BrowserGuestJoinsAndLeavesFromTheGuestPage` (Chromium of Qt WebEngine with its test devices) |
 | Disconnect by the host; the guest's page learns it; the input waits again | Done | `RemoteGuestTest.GuestCallBringsPictureAndSoundUntilTheHostDisconnects` |
 | A guest who leaves can join again; joining again during the call takes its place | Done | `RemoteGuestTest.GuestWhoLeavesCanJoinAgain` |
+| Lost packets (Wi-Fi) are asked for again (NACK); after a loss no damaged picture, a keyframe is asked for at once | Done | `RemoteGuestTest.LostPacketsAreAskedForAgainAndBringANewKeyframe` (fixed 2026-12-26: on Windows a phone's picture showed damaged blocks until the next keyframe; after the fix the user saw a clean picture with the phone, decoder `nvvp8dec`) |
 | A lost connection ends the call after 10 s unless it comes back | Implemented | Needs a check with a phone (Wi-Fi off and on) |
-| Add Input › Network › Remote Guest, the dialog with the links and Copy, tile menu (Guest Link…, Disconnect Guest) | Implemented | Needs a check in the native app |
-| Phone (Safari, Chrome) and second computer on the same network | Not checked | User check |
+| Add Input › Network › Remote Guest, the dialog with the links and Copy, tile menu (Guest Link…, Disconnect Guest) | Done | User's check on Windows 2026-12-26: link, join, fade to Program, Disconnect Guest, join again |
+| Phone (Safari, Chrome) and second computer on the same network | Partly checked | User's phone on Windows 2026-12-26: works; picture 30 fps after the first seconds; the sound breaks up in the first 10 s of a call (open) |
 | Windows and Linux | Implemented | Builds on CI (OpenSSL and GStreamer WebRTC optional: without them the input says why) |
 
 ## Deferred M7 parts (2026-12-12)
