@@ -2,8 +2,20 @@
 
 #include "core/logging.h"
 
+#include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <utility>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace fusion::core {
 
@@ -73,7 +85,33 @@ void ShutdownWatchdog::forceExit(const QString& step, std::chrono::milliseconds 
 {
     qCCritical(lcCore).noquote() << "Shutdown hung in step" << step << "for more than" << budget.count()
                                  << "ms; ending the process";
+    endProcess(exitCode);
+}
+
+namespace {
+std::atomic<int> g_exitCode{0};
+}
+
+void ShutdownWatchdog::endProcess(int exitCode)
+{
+    std::fflush(nullptr);
+#ifdef _WIN32
+    // std::_Exit ends through ExitProcess, which still calls the libraries' clean-up.
+    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(exitCode));
+#endif
     std::_Exit(exitCode);
+}
+
+void ShutdownWatchdog::endWithoutLibraryCleanup(int exitCode)
+{
+#ifdef _WIN32
+    g_exitCode = exitCode;
+    // Registered last, so it runs first of the program's exit functions: after main's
+    // objects are destroyed, before the process exits.
+    std::atexit([] { endProcess(g_exitCode.load()); });
+#else
+    Q_UNUSED(exitCode);
+#endif
 }
 
 } // namespace fusion::core

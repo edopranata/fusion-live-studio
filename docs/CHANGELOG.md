@@ -100,6 +100,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Windows: after an NDI input had run, closing the application sometimes left its process
+  running without a window (after "Shutdown complete" in the log), keeping the program
+  file locked; it could not always be ended. A stack showed the NDI runtime waiting
+  forever in its clean-up, which Windows runs while the process exits, after it has ended
+  the runtime's own threads. The application now ends its process once its own clean-up is
+  done, without the libraries' clean-up (Windows only).
 - NDI input: sound from another computer over Wi-Fi broke up, more often the longer it ran
   (up to 22 breaks in 10 s), because the frames came in bursts and were handed on as they
   arrived, through queues of 3 frames. Picture and sound now leave at their time, 150 ms
