@@ -290,6 +290,13 @@ appsrc (channel) ─ audioconvert ─ audioresample ─ caps (rate) ─ level �
   blocks of a channel continuous while they stay within 30 ms of that time (no clicks
   from arrival jitter). Video is stamped on arrival too, so both paths share one time
   base. Measured input-to-master latency: 1–9 ms (`InputAudioReachesMasterWithLowLatency`).
+- A channel whose sound stops coming for more than 30 ms (`kStallThreshold`: a failing
+  NDI source, a remote guest's muted microphone) is filled with silence up to the
+  present on every output block (`onMixTick`, a probe on the master's silence source),
+  and its sound continues the silence when it comes back. Without it the mixers
+  (`ignore-inactive-pads`: a pad that delivered once is waited for) waited their whole
+  latency (40 ms) for it on every block, and the master left the mixer ~50 ms late.
+  The log notes "Audio of input … stopped coming" once per stop.
 - Gains are the mixer pads' `volume`, set for every output block in the master
   mixer's `samples-selected` callback from the shared `MixState` (mutex-protected,
   updated by `setState` without rebuilding). Channel set, sample rate and monitor

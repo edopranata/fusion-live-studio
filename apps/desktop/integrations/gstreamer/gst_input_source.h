@@ -177,6 +177,7 @@ private:
     // (pipeline executor); ends the call and waits again (or not, when stopped).
     void waitForGuest();
     void answerGuest();
+    void checkGuestAnswer(const QString& answerSdp) const;
     void endGuestCall(const QString& reason);
     void unregisterGuest();
     void onGuestConnection(int state); // GuestConnection, from webrtcbin
