@@ -7,7 +7,6 @@
 
 #include <QSignalSpy>
 #include <QTest>
-#include <QTimer>
 
 #include <gst/audio/audio.h>
 #include <gst/gst.h>
@@ -15,8 +14,10 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <numbers>
+#include <thread>
 #include <vector>
 
 using namespace fusion;
@@ -47,7 +48,10 @@ protected:
     void SetUp() override { ASSERT_TRUE(media::initializeGStreamer()); }
     void TearDown() override
     {
-        m_sound.stop();
+        m_soundRuns.store(false);
+        if (m_sound.joinable()) {
+            m_sound.join();
+        }
         if (m_consumer != 0) {
             m_factory.sampleHub().removeConsumer(m_consumer);
         }
@@ -56,28 +60,37 @@ protected:
         }
     }
 
-    // Publishes a loud 1 kHz tone as the bus would, every 10 ms.
+    // Publishes a loud 1 kHz tone as the bus would, a block every 10 ms, from a thread of
+    // its own that catches up when it was late: the visualizer draws a picture per amount of
+    // sound, so a timer on a busy CI runner (that fires late and never catches up) gave it
+    // too little sound and too few pictures.
     void playBus(AudioBus bus)
     {
         m_busId = application::audioBusHubId(bus);
-        QObject::connect(&m_sound, &QTimer::timeout, [this]() {
-            std::vector<float> samples(static_cast<std::size_t>(kBlock) * 2);
-            for (int i = 0; i < kBlock; ++i, ++m_phase) {
-                const float value = 0.8F * std::sin(2.0F * std::numbers::pi_v<float> * 1000.0F * m_phase / kRate);
-                samples[static_cast<std::size_t>(i) * 2] = value;
-                samples[static_cast<std::size_t>(i) * 2 + 1] = value;
+        m_soundRuns.store(true);
+        m_sound = std::thread([this]() {
+            int phase = 0;
+            auto next = std::chrono::steady_clock::now();
+            while (m_soundRuns.load()) {
+                std::vector<float> samples(static_cast<std::size_t>(kBlock) * 2);
+                for (int i = 0; i < kBlock; ++i, ++phase) {
+                    const float value = 0.8F * std::sin(2.0F * std::numbers::pi_v<float> * 1000.0F * phase / kRate);
+                    samples[static_cast<std::size_t>(i) * 2] = value;
+                    samples[static_cast<std::size_t>(i) * 2 + 1] = value;
+                }
+                GstBuffer* buffer = gst_buffer_new_memdup(samples.data(), samples.size() * sizeof(float));
+                GstCaps* caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, GST_AUDIO_NE(F32),
+                                                    "layout", G_TYPE_STRING, "interleaved", "rate", G_TYPE_INT, kRate,
+                                                    "channels", G_TYPE_INT, 2, nullptr);
+                GstSample* sample = gst_sample_new(buffer, caps, nullptr, nullptr);
+                m_factory.audioHub().publish(m_busId, sample);
+                gst_sample_unref(sample);
+                gst_caps_unref(caps);
+                gst_buffer_unref(buffer);
+                next += std::chrono::milliseconds(10);
+                std::this_thread::sleep_until(next);
             }
-            GstBuffer* buffer = gst_buffer_new_memdup(samples.data(), samples.size() * sizeof(float));
-            GstCaps* caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, GST_AUDIO_NE(F32), "layout",
-                                                G_TYPE_STRING, "interleaved", "rate", G_TYPE_INT, kRate, "channels",
-                                                G_TYPE_INT, 2, nullptr);
-            GstSample* sample = gst_sample_new(buffer, caps, nullptr, nullptr);
-            m_factory.audioHub().publish(m_busId, sample);
-            gst_sample_unref(sample);
-            gst_caps_unref(caps);
-            gst_buffer_unref(buffer);
         });
-        m_sound.start(10);
     }
 
     void start(QJsonObject settings = {})
@@ -122,9 +135,9 @@ protected:
     application::InputDefinition m_input;
     std::unique_ptr<InputSource> m_source;
     media::SampleHub::ConsumerId m_consumer = 0;
-    QTimer m_sound;
+    std::thread m_sound;
+    std::atomic<bool> m_soundRuns{false};
     QUuid m_busId;
-    int m_phase = 0;
     Seen m_seen;
 };
 

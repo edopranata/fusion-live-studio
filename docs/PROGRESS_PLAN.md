@@ -252,7 +252,7 @@ background.
 | Acceptance criterion | Status | Verified by |
 |---|---|---|
 | New input type "visualizer": a bus (Master by default), a sound picture style, transparent or not; no sound of its own (it would come back into the mix) | Done | `Visualizer.ShowsABusWithoutSoundOfItsOwn` |
-| Shows the chosen bus's sound from the audio hub, in the program's shape (at most 720 lines, 30 fps); another bus's sound is not shown | Done | `VisualizerInputTest.ShowsTheMasterBusInTheProgramShape`, `ShowsOnlyTheChosenBus` |
+| Shows the chosen bus's sound from the audio hub, in the program's shape (at most 720 lines, 30 fps); another bus's sound is not shown | Done | `VisualizerInputTest.ShowsTheMasterBusInTheProgramShape`, `ShowsOnlyTheChosenBus` (since 2026-12-26 the test's sound comes from a thread that catches up, not a timer: on the macOS CI runner the timer gave too little sound, 15–18 pictures a second; passes on this Mac also with 20 busy processes) |
 | Transparent background: BGRA frames, only the picture drawn (for layers and scenes) | Done | `VisualizerInputTest.TransparentBackgroundKeepsOnlyThePicture`, `SoundPicture.TransparentFrameKeepsOnlyThePicture`; drawing time also checked transparent |
 | Dialog (name, bus, picture, transparent), *Add Input › Other*, tile settings and menu | Implemented | Offscreen screenshot; needs a check in the native app with the real mixer |
 
