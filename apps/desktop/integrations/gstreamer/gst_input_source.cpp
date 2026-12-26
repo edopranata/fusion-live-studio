@@ -1180,6 +1180,11 @@ constexpr double kCameraMinFps = 5.0;
 // A camera or audio device that fails to open is tried again this many times in a row.
 constexpr int kDeviceErrorRetries = 5;
 constexpr guint kNdiTimeoutMs = 5000;
+// How late an NDI source's frames may arrive after their timestamps and still be handed on
+// evenly. Over Wi-Fi, sound from another computer came up to ~115 ms late.
+constexpr GstClockTime kNdiJitterTime = 150 * GST_MSECOND;
+// What an NDI source's queues hold: that time and some room.
+constexpr guint64 kNdiQueueTime = 600 * GST_MSECOND;
 
 core::Error linkFailure(const QString& inputName)
 {
@@ -3375,22 +3380,29 @@ Result<GstInputSource::Pipeline> GstInputSource::buildNdi()
     auto& e = made.value();
     g_object_set(e[0], "ndi-name", sourceName.toUtf8().constData(), "receiver-ndi-name",
                  "Fusion Live Studio", "connect-timeout", kNdiTimeoutMs, "timeout", kNdiTimeoutMs, nullptr);
-    // Small leaky queues: a late consumer drops old frames instead of delaying the source.
+    // Pictures and sound leave at their time (sync), kNdiJitterTime after it, not when the
+    // network delivered them: over Wi-Fi an NDI source's frames come in bursts, and sound
+    // handed on in bursts breaks up in the mixer. The queues hold that time; leaky and
+    // bounded, so a late consumer drops old data instead of delaying the source.
     for (GstElement* queue : {e[2], e[6]}) {
-        g_object_set(queue, "max-size-buffers", 3u, "max-size-bytes", 0u, "max-size-time",
-                     static_cast<guint64>(0), nullptr);
+        g_object_set(queue, "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time", kNdiQueueTime,
+                     nullptr);
         gst_util_set_object_arg(G_OBJECT(queue), "leaky", "downstream");
     }
     configureConverter(e[3]);
-    configureTail(e[4], e[5], false);
+    configureTail(e[4], e[5], true);
 
     GstElement* pipeline = gst_pipeline_new(nullptr);
     gst_bin_add_many(GST_BIN(pipeline), e[0], e[1], e[2], e[3], e[4], e[5], e[6], nullptr);
-    const AudioTail tail = addAudioTail(GST_BIN(pipeline), false);
+    const AudioTail tail = addAudioTail(GST_BIN(pipeline), true);
     if (!tail.sink || !gst_element_link(e[0], e[1]) || !gst_element_link_many(e[2], e[3], e[4], e[5], nullptr) ||
         !gst_element_link(e[6], tail.first)) {
         gst_object_unref(gst_object_ref_sink(pipeline));
         return linkFailure(m_definition.name);
+    }
+    // The same offset for both: picture and sound stay together.
+    for (GstElement* sink : {e[5], tail.sink}) {
+        g_object_set(sink, "ts-offset", static_cast<gint64>(kNdiJitterTime), nullptr);
     }
     g_signal_connect_data(e[1], "pad-added", G_CALLBACK(linkNdiPad), new StreamBranches{e[2], e[6]},
                           [](gpointer data, GClosure*) { delete static_cast<StreamBranches*>(data); },

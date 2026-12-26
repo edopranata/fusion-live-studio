@@ -1115,6 +1115,7 @@ installed; the NDI runtime is not (it is the user's install, not shipped).
 | NDI sources not listed as cameras/microphones | Done | `NdiTest.ProviderIsKeptOutOfGenericDeviceMonitors` |
 | Loopback send/receive | Pending | `NdiTest.LoopbackSendsAndReceivesVideoAndAudio` with NDI Tools installed and `FUSION_TEST_NDI=1` |
 | UI | Done | Offscreen screenshot: NDI button in the header; NDI submenu and Output Settings section load without QML errors (smoke test) |
+| Even sound from a source over Wi-Fi (fixed 2026-12-26) | Done on Windows; Windows → Mac pending | Sound from the Mac's Fusion broke 1–22 times in 10 s (arrival up to 115 ms after its timestamp, queues of 3 frames). Now sync at timestamp + 150 ms (`kNdiJitterTime`), queues of 600 ms. User check on Windows: 10 min Mac → Windows on Program, 2 breaks of 30 ms, arrival 176–179 ms (sound) / 186–191 ms (picture), 60 fps, sound clean by ear. Not covered by an automated test (the loopback test needs `FUSION_TEST_NDI=1`) |
 | Getting the runtime (asked by the user 2026-12-24): Windows installer task that downloads NDI's runtime installer; *Get NDI Runtime* in Add Input and Output Settings | Implemented; installer task needs a check with the installer | `NdiTest.TheRuntimeDownloadIsOfferedOnlyWhenTheRuntimeIsMissing`; NDI output checked on Windows with NDI Tools 6 (2026-12-24) |
 
 ## Diagnostics after the lag report (2026-12-12): Implemented
