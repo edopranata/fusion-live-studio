@@ -81,6 +81,12 @@ Status of every feature per platform (Mac, Windows, Linux): `PLATFORM_TEST_STATU
   recording or the stream carries only that sound.
 - [ ] **No break when inputs change.** Play music on Program; add and remove another input
   with sound. The music goes on without a gap.
+- [ ] **An input that stops does not delay the others.** Play music (a playlist) on Program,
+  next to an NDI input from another computer and a remote guest. Stop the NDI source (or
+  quit Fusion on the other computer) and mute the guest's microphone for about 30 s, then
+  bring both back. The music goes on without lag or a jump. In the log: "Audio of input …
+  stopped coming" once per stop, and "Timing of the audio mix" stays at about 4 ms (it was
+  about 50 ms while an input had stopped).
 - [ ] **Picture and sound together.** Record a few seconds of a clap in front of a camera with
   its microphone. In the recording, the clap is heard when the hands meet.
 

@@ -660,6 +660,88 @@ TEST_F(AudioEngineTest, InputAudioReachesMasterWithLowLatency)
     EXPECT_LT(latency, 120) << "audio latency " << latency << " ms";
 }
 
+// An input that delivered sound and then stopped (an NDI source that fails, a remote
+// guest's muted microphone) must not hold up the mix: the mixer would wait its whole
+// latency for it on every block, and the other inputs reach the master that much later.
+TEST_F(AudioEngineTest, InputThatStoppedSendingDoesNotDelayTheMix)
+{
+    const QUuid stopping = QUuid::createUuid();
+    const QUuid speaking = QUuid::createUuid();
+    MixState state = stateFor(stopping);
+    ChannelMix other;
+    other.id = speaking;
+    state.channels.push_back(other);
+    state.onAir.push_back(speaking);
+    m_engine->start(kSampleRate);
+    m_engine->setState(state);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
+                                kTimeoutMs));
+
+    std::atomic<bool> stoppingRuns{true};
+    std::atomic<bool> loud{false};
+    std::atomic<bool> running{true};
+    std::atomic<qint64> loudSentMs{-1};
+    std::thread feeder([&]() {
+        auto next = std::chrono::steady_clock::now();
+        while (running.load()) {
+            if (stoppingRuns.load()) {
+                GstSample* block = makeBlock(0.0F);
+                m_factory.audioHub().publish(stopping, block);
+                gst_sample_unref(block);
+            }
+            const bool isLoud = loud.load();
+            if (isLoud && loudSentMs.load() < 0) {
+                loudSentMs.store(m_clock.elapsed());
+            }
+            GstSample* block = makeBlock(isLoud ? 0.5F : 0.0F);
+            m_factory.audioHub().publish(speaking, block);
+            gst_sample_unref(block);
+            next += std::chrono::milliseconds(10);
+            std::this_thread::sleep_until(next);
+        }
+    });
+    // Time from a loud block of the speaking input to the master, over a few tries.
+    const auto worstLatency = [&]() {
+        qint64 worst = -1;
+        for (int i = 0; i < 5; ++i) {
+            loud.store(false);
+            QTest::qWait(200);
+            m_firstLoudMs.store(-1);
+            loudSentMs.store(-1);
+            loud.store(true);
+            if (!QTest::qWaitFor([&]() { return m_firstLoudMs.load() >= 0; }, kTimeoutMs)) {
+                return qint64{-1};
+            }
+            worst = std::max(worst, m_firstLoudMs.load() - loudSentMs.load());
+        }
+        return worst;
+    };
+    QTest::qWait(500);
+    const qint64 bothRun = worstLatency();
+    stoppingRuns.store(false);
+    QTest::qWait(500);
+    m_masterMaxGapMs.store(0);
+    const qint64 oneStopped = worstLatency();
+    // It comes back: its sound joins the mix again without holding it up.
+    stoppingRuns.store(true);
+    QTest::qWait(500);
+    const qint64 backAgain = worstLatency();
+    running.store(false);
+    feeder.join();
+
+    std::cout << "[audio] latency with both inputs " << bothRun << " ms, after one stopped "
+              << oneStopped << " ms, after it came back " << backAgain << " ms\n";
+    ASSERT_GE(bothRun, 0);
+    ASSERT_GE(oneStopped, 0);
+    ASSERT_GE(backAgain, 0);
+    // Without the stopped input filled with silence the mixer waits its latency (40 ms)
+    // for it on every block.
+    EXPECT_LT(oneStopped, bothRun + 25);
+    EXPECT_LT(backAgain, bothRun + 25);
+    EXPECT_LT(m_masterMaxGapMs.load(), 100);
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
+}
+
 // Adding or removing an input with sound while the program runs: its channel joins or
 // leaves the running mix. The master goes on without a pause or a new start of its time
 // stamps, and the tone stays audible.
