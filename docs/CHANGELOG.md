@@ -5,6 +5,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Virtual camera (Windows 11): the CAMERA button in the header makes Program a camera named
+  "Fusion Live Studio" in Teams, Zoom, browsers and other applications, without NDI. The
+  other application chooses 1920 × 1080 or 1280 × 720 at 30 or 60 fps; Program is sent only
+  while an application shows the camera. Picture only: for sound, send the master output to
+  a virtual audio cable. The installer sets the camera up (installation for all users); the
+  camera is not offered as an input of Fusion itself.
 - Remote guest, part 2: the guest sees and hears the show. The guest page shows Program
   (sent back small: 640 pixels wide, VP8) and plays its sound: the master without the
   guest's own channel (mix-minus, made by the audio engine for every remote guest, so

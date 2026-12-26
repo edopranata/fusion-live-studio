@@ -58,6 +58,8 @@ qt_add_executable(fusion_live_studio
     viewmodels/midi_model.cpp
     viewmodels/ndi_output_model.h
     viewmodels/ndi_output_model.cpp
+    viewmodels/virtual_camera_model.h
+    viewmodels/virtual_camera_model.cpp
     viewmodels/ptz_view_model.h
     viewmodels/ptz_view_model.cpp)
 
@@ -247,6 +249,12 @@ target_link_libraries(fusion_live_studio PRIVATE
     Qt6::Svg)
 
 target_link_libraries(fusion_live_studio PRIVATE fusion_slideshow)
+
+if(WIN32)
+    # The virtual camera's component lands next to the executable; the package takes it
+    # from there (it is not linked: Windows' camera service loads it).
+    add_dependencies(fusion_live_studio fusion_vcam)
+endif()
 
 if(FUSION_HAS_KEYCHAIN)
     target_link_libraries(fusion_live_studio PRIVATE fusion_keychain)

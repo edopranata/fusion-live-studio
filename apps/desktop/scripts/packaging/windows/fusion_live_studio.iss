@@ -58,7 +58,12 @@ Type: filesandordirs; Name: "{app}\lib"
 Type: filesandordirs; Name: "{app}\qml"
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "fusion_vcam.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The virtual camera "Fusion Live Studio" (Windows 11): a COM component that Windows' camera
+; service loads, registered for the machine (only when installing for all users; a
+; per-user install has no virtual camera). While an application uses the camera, the
+; service holds the file: then it is replaced or removed at the next restart.
+Source: "{#SourceDir}\fusion_vcam.dll"; DestDir: "{app}"; Flags: ignoreversion regserver restartreplace uninsrestartdelete; Check: IsAdminInstallMode
 
 [Icons]
 Name: "{autoprograms}\Fusion Live Studio"; Filename: "{app}\FusionLiveStudio.exe"

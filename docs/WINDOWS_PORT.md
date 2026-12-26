@@ -55,7 +55,8 @@ a real PC: start, cameras, microphones, a recording, a stream.
 ## Deferred M7 parts (to be built on Windows first)
 
 Virtual camera, remote guest and MIDI controller (decided 2026-12-12, see
-`PROGRESS_PLAN.md`). Not started; they come after the app runs on a Windows PC.
+`PROGRESS_PLAN.md`). MIDI and the remote guest were built on the Mac on 2026-12-25; the
+virtual camera on Windows on 2026-12-26 ("M7o" in `PROGRESS_PLAN.md`).
 
 ## Order of work
 

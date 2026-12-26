@@ -47,6 +47,11 @@ public:
     explicit DeviceMonitor(Kind kind = Kind::Camera, QObject* parent = nullptr);
     ~DeviceMonitor() override;
 
+    // The application's own virtual camera ("Fusion Live Studio", Windows lists it as
+    // "Fusion Live Studio (Windows Virtual Camera)"): not listed as a camera, since as an
+    // input it would show Program inside itself.
+    [[nodiscard]] static bool isOwnVirtualCamera(const QString& displayName);
+
     // NdiSource: fails if NDI is not available (see ndiAvailability()); NDI discovery
     // browses the local network, so start it only when NDI is used.
     core::Result<void> start();

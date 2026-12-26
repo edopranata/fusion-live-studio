@@ -57,6 +57,11 @@ try {
     if (-not $exe) { throw "FusionLiveStudio.exe not found under build\release" }
     Write-Host $exe.FullName
     Copy-Item $exe.FullName $Stage
+    # The virtual camera's component, registered by the installer (Windows' camera service
+    # loads it from the application folder).
+    $vcam = Join-Path $exe.DirectoryName "fusion_vcam.dll"
+    if (-not (Test-Path $vcam)) { throw "fusion_vcam.dll not found next to FusionLiveStudio.exe" }
+    Copy-Item $vcam $Stage
 
     Step "Qt (windeployqt)"
     # The second folder names the QML modules that C++ code loads (Qt WebEngine for web pages).

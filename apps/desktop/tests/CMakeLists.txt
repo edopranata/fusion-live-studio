@@ -92,6 +92,10 @@ target_link_libraries(fusion_unit_tests PRIVATE
     Qt6::Sql
     Qt6::Network
     Qt6::Test)
+if(WIN32)
+    target_sources(fusion_unit_tests PRIVATE unit/virtualcam/test_vcam_shared.cpp)
+    target_link_libraries(fusion_unit_tests PRIVATE fusion_vcam_shared)
+endif()
 fusion_set_warnings(fusion_unit_tests)
 
 gtest_discover_tests(fusion_unit_tests DISCOVERY_MODE PRE_TEST)
@@ -160,6 +164,10 @@ endif()
 if(WIN32)
     target_sources(fusion_integration_tests PRIVATE integration/test_windows_capture.cpp)
     target_link_libraries(fusion_integration_tests PRIVATE fusion_capture)
+    # The virtual camera's component, loaded from next to the tests.
+    target_sources(fusion_integration_tests PRIVATE integration/test_virtual_camera.cpp)
+    target_link_libraries(fusion_integration_tests PRIVATE fusion_vcam_shared mfplat mfuuid)
+    add_dependencies(fusion_integration_tests fusion_vcam)
 endif()
 if(FUSION_HAS_PDF)
     target_sources(fusion_integration_tests PRIVATE integration/test_document_input.cpp)
