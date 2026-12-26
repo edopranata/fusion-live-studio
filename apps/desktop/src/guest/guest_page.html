@@ -165,28 +165,39 @@
   }
 
   // Another camera or microphone: the call goes on with it (replaceTrack, no new offer).
+  // A phone opens one camera at a time: the old one is stopped first (else the new one
+  // fails with NotReadableError), and opened again when the new one cannot be.
   async function useDevice(kind, deviceId) {
     if (!stream) return;
     const old = track(kind);
-    let next;
-    try {
-      const got = await navigator.mediaDevices.getUserMedia(
-        kind === "video" ? { video: videoConstraints(deviceId) } : { audio: audioConstraints(deviceId) });
-      next = got.getTracks()[0];
-    } catch (e) {
-      show("That " + (kind === "video" ? "camera" : "microphone") + " could not be opened (" + e.name + ").", true);
-      listDevices();
-      return;
-    }
+    const enabled = old ? old.enabled : true;
+    const oldId = old && old.getSettings ? old.getSettings().deviceId : "";
+    const open = async id => (await navigator.mediaDevices.getUserMedia(
+      kind === "video" ? { video: videoConstraints(id) } : { audio: audioConstraints(id) })).getTracks()[0];
     if (old) {
-      next.enabled = old.enabled; // muted stays muted
       stream.removeTrack(old);
       old.stop();
     }
-    stream.addTrack(next);
+    let next = null, problem = null;
+    try {
+      next = await open(deviceId);
+    } catch (e) {
+      problem = e;
+      try { next = await open(oldId); } catch (e2) { next = null; }
+    }
+    if (next) {
+      next.enabled = enabled; // muted stays muted
+      stream.addTrack(next);
+    }
     if (senders[kind]) await senders[kind].replaceTrack(next).catch(() => {});
     $("preview").srcObject = stream;
     mirrorPreview();
+    if (problem) {
+      show("That " + (kind === "video" ? "camera" : "microphone") + " could not be opened (" + problem.name + ").", true);
+    } else if (state === "live") {
+      show("You are connected. The host can see and hear you now.");
+    }
+    listDevices();
   }
 
   // The host's picture size and bit rate for this guest's camera.
