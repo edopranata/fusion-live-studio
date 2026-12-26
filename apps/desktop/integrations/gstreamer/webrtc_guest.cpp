@@ -86,11 +86,19 @@ QString promiseError(GstPromise* promise)
 
 // The guest's picture asks again for packets lost on the way (RTCP NACK; the browser
 // offers it and resends them): over Wi-Fi a lost packet otherwise damages the picture
-// until the next keyframe. Set once the offer is read, on the transceivers of its video
-// sections only (by their m-line; a transceiver's kind is mostly not known yet): browsers
-// do not resend sound, and NACK on the sound's transceiver broke the return sound (the
-// mix-minus) now and then.
-void askForLostPictureParts(GstElement* webrtcbin, const GstSDPMessage* offer)
+// until the next keyframe. Set on every new transceiver (its kind is mostly not known yet;
+// with GStreamer 1.24 the offer's sections get transceivers of their own), then taken off
+// again once the offer is read on those of its sound sections: browsers do not resend
+// sound, and NACK on the sound's transceiver broke the return sound (the mix-minus) now
+// and then.
+void askForLostPackets(GstElement*, GstWebRTCRTPTransceiver* transceiver, gpointer)
+{
+    GstWebRTCKind kind = GST_WEBRTC_KIND_UNKNOWN;
+    g_object_get(transceiver, "kind", &kind, nullptr);
+    g_object_set(transceiver, "do-nack", kind != GST_WEBRTC_KIND_AUDIO, nullptr);
+}
+
+void noNackForSound(GstElement* webrtcbin, const GstSDPMessage* offer)
 {
     GArray* transceivers = nullptr;
     g_signal_emit_by_name(webrtcbin, "get-transceivers", &transceivers);
@@ -105,8 +113,8 @@ void askForLostPictureParts(GstElement* webrtcbin, const GstSDPMessage* offer)
             continue;
         }
         const GstSDPMedia* media = gst_sdp_message_get_media(offer, mline);
-        if (g_strcmp0(gst_sdp_media_get_media(media), "video") == 0) {
-            g_object_set(transceiver, "do-nack", TRUE, nullptr);
+        if (g_strcmp0(gst_sdp_media_get_media(media), "audio") == 0) {
+            g_object_set(transceiver, "do-nack", FALSE, nullptr);
         }
     }
     g_array_unref(transceivers);
@@ -140,6 +148,7 @@ GstElement* makeGuestWebRtc(bool loopbackOnly)
         return nullptr;
     }
     gst_util_set_object_arg(G_OBJECT(webrtc), "bundle-policy", "max-bundle");
+    g_signal_connect(webrtc, "on-new-transceiver", G_CALLBACK(askForLostPackets), nullptr);
     if (loopbackOnly) {
         // Candidates of the loopback address only: the media never leave this computer.
         GstWebRTCICE* ice = nullptr;
@@ -176,7 +185,7 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
     QString problem = promiseError(promise);
     gst_promise_unref(promise);
     if (problem.isEmpty()) {
-        askForLostPictureParts(webrtcbin, offer->sdp);
+        noNackForSound(webrtcbin, offer->sdp);
     }
     gst_webrtc_session_description_free(offer);
     if (!problem.isEmpty()) {
