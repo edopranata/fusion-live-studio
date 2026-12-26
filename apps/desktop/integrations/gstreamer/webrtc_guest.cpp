@@ -84,6 +84,34 @@ QString promiseError(GstPromise* promise)
     return QString();
 }
 
+// The guest's picture asks again for packets lost on the way (RTCP NACK; the browser
+// offers it and resends them): over Wi-Fi a lost packet otherwise damages the picture
+// until the next keyframe. Set once the offer is read, on the transceivers of its video
+// sections only (by their m-line; a transceiver's kind is mostly not known yet): browsers
+// do not resend sound, and NACK on the sound's transceiver broke the return sound (the
+// mix-minus) now and then.
+void askForLostPictureParts(GstElement* webrtcbin, const GstSDPMessage* offer)
+{
+    GArray* transceivers = nullptr;
+    g_signal_emit_by_name(webrtcbin, "get-transceivers", &transceivers);
+    if (!transceivers) {
+        return;
+    }
+    for (guint i = 0; i < transceivers->len; ++i) {
+        GstWebRTCRTPTransceiver* transceiver = g_array_index(transceivers, GstWebRTCRTPTransceiver*, i);
+        guint mline = G_MAXUINT;
+        g_object_get(transceiver, "mlineindex", &mline, nullptr);
+        if (mline >= gst_sdp_message_medias_len(offer)) {
+            continue;
+        }
+        const GstSDPMedia* media = gst_sdp_message_get_media(offer, mline);
+        if (g_strcmp0(gst_sdp_media_get_media(media), "video") == 0) {
+            g_object_set(transceiver, "do-nack", TRUE, nullptr);
+        }
+    }
+    g_array_unref(transceivers);
+}
+
 #endif
 
 } // namespace
@@ -147,6 +175,9 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
     g_signal_emit_by_name(webrtcbin, "set-remote-description", offer, promise);
     QString problem = promiseError(promise);
     gst_promise_unref(promise);
+    if (problem.isEmpty()) {
+        askForLostPictureParts(webrtcbin, offer->sdp);
+    }
     gst_webrtc_session_description_free(offer);
     if (!problem.isEmpty()) {
         return failed(QStringLiteral("offer"), problem);

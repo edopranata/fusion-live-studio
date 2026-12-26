@@ -17,7 +17,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   is for one guest: when it is opened on another device, the call moves there and the
   first device's page says so. The show's sound reaches the guest without breaks (the
   return feed keeps the engine's timing; blocks that arrived together were sent with one
-  time and the browser dropped them).
+  time and the browser dropped them). With NACK for the guest's picture (see Fixed), the
+  return streams carry a fixed SSRC in the answer (Chrome otherwise waited for SSRC 0 and
+  showed no Program), and NACK is asked only for the picture, not the sound. On a phone
+  the guest switches between front and back camera (the old camera is closed first).
 - Remote guest input, part 1: on the local network (*Add Input › Network › Remote Guest*).
   The input's dialog shows a guest link (one per address of this computer) to send to the
   guest, who opens it in Chrome, Edge, Safari or Firefox on a phone or computer, allows the
@@ -97,6 +100,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: a guest's picture over Wi-Fi showed damaged blocks, on Program too, until
+  the browser's next keyframe (seen on Windows with a phone). Lost packets are now asked
+  for again (RTCP NACK), and after packets lost for good the input holds the last good
+  picture and asks the guest for a keyframe at once, as for IP cameras; decoders drop
+  damaged frames.
 - Audio playlist: the picture of the sound went away when the next file began by itself
   and came back only after as long as the files before had played (minutes with songs).
   playbin starts the next file's times at 0 without a flush, and the frame-rate keeper
