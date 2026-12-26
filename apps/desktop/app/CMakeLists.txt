@@ -250,6 +250,12 @@ target_link_libraries(fusion_live_studio PRIVATE
 
 target_link_libraries(fusion_live_studio PRIVATE fusion_slideshow)
 
+if(WIN32)
+    # The virtual camera's component lands next to the executable; the package takes it
+    # from there (it is not linked: Windows' camera service loads it).
+    add_dependencies(fusion_live_studio fusion_vcam)
+endif()
+
 if(FUSION_HAS_KEYCHAIN)
     target_link_libraries(fusion_live_studio PRIVATE fusion_keychain)
     target_compile_definitions(fusion_live_studio PRIVATE FUSION_HAS_KEYCHAIN=1)

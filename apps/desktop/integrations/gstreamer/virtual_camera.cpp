@@ -34,10 +34,12 @@ namespace fusion::media {
 
 namespace {
 
-// At most about 60 pictures a second go to the camera.
-constexpr qint64 kMinWriteIntervalMs = 15;
 // How often the camera is checked for an application that shows it.
 constexpr int kReaderCheckMs = 1000;
+
+#ifdef _WIN32
+// At most about 60 pictures a second go to the camera.
+constexpr qint64 kMinWriteIntervalMs = 15;
 
 qint64 monotonicMs()
 {
@@ -49,7 +51,6 @@ qint64 monotonicMs()
     return timer.elapsed();
 }
 
-#ifdef _WIN32
 using CreateVirtualCamera = HRESULT(WINAPI*)(MFVirtualCameraType, MFVirtualCameraLifetime, MFVirtualCameraAccess,
                                              LPCWSTR, LPCWSTR, const GUID*, ULONG, IMFVirtualCamera**);
 using IsVirtualCameraTypeSupported = HRESULT(WINAPI*)(MFVirtualCameraType, BOOL*);
@@ -341,6 +342,9 @@ void VirtualCamera::writePicture(void* data)
     gst_video_frame_unmap(&frame);
 #else
     Q_UNUSED(data);
+    // Used on Windows only (clang warns about private members used nowhere).
+    Q_UNUSED(m_lastWriteMs);
+    Q_UNUSED(m_wrongFormatLogged);
 #endif
 }
 
