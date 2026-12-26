@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
@@ -1133,6 +1133,7 @@ two of the user's clips were not readable from the test session).
 | Shutdown watchdog (per-step budget, logged, forced exit) | Done | `ShutdownWatchdog` tests; app run with a simulated 60 s hang: ended after 8 s with "Shutdown hung in step replay buffer" in the log file |
 | Stale replay folders removed at start | Done | `ReplayWorkDirectories` test; app run removed the 2 leftover folders |
 | Cause of the replay-buffer shutdown hang | Fixed 2026-12-13 | End-of-stream waited for the live audio mixer under overload; see "Fixed (2026-12-13)" above and `OutputSinkTest.FinishesWhenTheVideoStopsComingAndTheAudioQueueIsFull` |
+| Windows: process left after "Shutdown complete" with an NDI input | Fixed 2026-12-26 (needs a few more closes with NDI by the user) | Seen 4 times on the user's laptop with an NDI input from a Mac on Program. Stack (cdb, non-invasive): one thread in `ExitProcess` → `LdrShutdownProcess` → `Processing.NDI.Lib.x64.dll` (DllMain) → `WaitForSingleObject`, forever. The watchdog cannot help there (its thread is already ended). Now `ShutdownWatchdog::endWithoutLibraryCleanup`: after main's objects are destroyed the process ends with `TerminateProcess` (also `forceExit`, as `std::_Exit` goes through `ExitProcess`). `ShutdownWatchdogDeathTest.*` |
 
 Full `ctest`: 305/305 on macOS. Windows process check (`OpenProcess`) not built yet.
 

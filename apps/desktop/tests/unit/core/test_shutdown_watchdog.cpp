@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -96,4 +97,25 @@ TEST(ShutdownWatchdog, FinishedOrUnusedWatchdogNeverFires)
     watchdog.step(QStringLiteral("after finish"), 10ms); // ignored
     std::this_thread::sleep_for(150ms);
     EXPECT_EQ(recorder.calls.load(), 0);
+}
+
+TEST(ShutdownWatchdogDeathTest, EndProcessEndsWithTheExitCode)
+{
+    EXPECT_EXIT(ShutdownWatchdog::endProcess(7), testing::ExitedWithCode(7), "");
+}
+
+TEST(ShutdownWatchdogDeathTest, AfterMainReturnsTheLaterCleanupIsSkippedOnWindows)
+{
+    // An exit function registered before stands for the clean-up that comes after main's
+    // objects (on Windows the libraries'): it would end the process with 9.
+    const auto exitAfterMain = [] {
+        std::atexit([] { std::_Exit(9); });
+        ShutdownWatchdog::endWithoutLibraryCleanup(3);
+        std::exit(3);
+    };
+#ifdef _WIN32
+    EXPECT_EXIT(exitAfterMain(), testing::ExitedWithCode(3), "");
+#else
+    EXPECT_EXIT(exitAfterMain(), testing::ExitedWithCode(9), "");
+#endif
 }
