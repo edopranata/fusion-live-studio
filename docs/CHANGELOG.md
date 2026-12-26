@@ -100,6 +100,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- NDI input: sound from another computer over Wi-Fi broke up, more often the longer it ran
+  (up to 22 breaks in 10 s), because the frames came in bursts and were handed on as they
+  arrived, through queues of 3 frames. Picture and sound now leave at their time, 150 ms
+  after it, through queues that hold 600 ms, as for IP cameras; the input is about 150 ms
+  later than before.
 - Remote guest: a guest's picture over Wi-Fi showed damaged blocks, on Program too, until
   the browser's next keyframe (seen on Windows with a phone). Lost packets are now asked
   for again (RTCP NACK), and after packets lost for good the input holds the last good
