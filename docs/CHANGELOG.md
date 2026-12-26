@@ -99,6 +99,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   website is built with Node.js 24. The Windows jobs set up MSVC with
   `scripts/ci/windows_msvc_env.ps1` (vswhere and `vcvars64.bat`) instead of the
   `ilammy/msvc-dev-cmd` action, which still runs on Node.js 20 and is no longer updated.
+- Tests: `VisualizerInputTest` sends its sound from a thread of its own that catches up
+  when it was late, instead of a 10 ms timer. On a busy macOS CI runner the timer fired
+  late and never caught up, so the visualizer got too little sound and drew 15–18
+  pictures a second instead of 30 (`ShowsTheMasterBusInTheProgramShape` failed on #60
+  and #61).
 - Tests on the macOS CI runner: `RecordingSyncTest` is left out there with the other
   real-time tests (sound and picture measured 55-138 ms apart with both encoders on the
   virtual machine, limit 45 ms; it still runs on Linux, Windows and Macs). The browser
@@ -106,6 +111,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: when the host's answer does not send Program or the mix-minus back to a
+  guest whose offer takes them, the log says so ("the answer does not send … back to the
+  guest"). Once on the Linux CI the guest got no return feed at all; the test now prints
+  the answer when that happens.
+- Audio mix: an input whose sound stopped (an NDI source that failed and was tried
+  again, a remote guest who muted the microphone) held up the whole mix: the master left
+  the mixer about 50 ms late, and the other inputs were heard that much later, with a
+  jump when the input stopped and came back. Its place is now filled with silence until
+  its sound comes back (input-to-master time of the other inputs 59 ms → ~19 ms in
+  `InputThatStoppedSendingDoesNotDelayTheMix`).
 - NDI input: sound from another computer over Wi-Fi broke up, more often the longer it ran
   (up to 22 breaks in 10 s), because the frames came in bursts and were handed on as they
   arrived, through queues of 3 frames. Picture and sound now leave at their time, 150 ms

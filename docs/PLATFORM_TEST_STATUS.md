@@ -62,7 +62,7 @@ started by a person, and there is no Linux package yet.
 | Chroma key (green screen) | 🟡 | 🟡 | 🟡 | |
 | Picture of an input: fit, fill, position, crop | 🟢 | 🟡 | 🟡 | |
 | Round corners and shadow | 🟡 | 🟡 | 🟡 | The offscreen check cannot draw them |
-| NDI input | 🟡 | 🟡 | 🟡 | Needs an NDI source and the NDI runtime (NDI Tools) |
+| NDI input | 🟢 | 🟢 | 🟡 | Even sound over Wi-Fi (PR #59, 2026-12-26): Windows → Mac 11.5 min and Mac → Windows 10 min on Program, sound clean by ear, 2–3 breaks of 30 ms; needs the NDI runtime (NDI Tools) |
 
 ## Switching and production
 
@@ -85,6 +85,7 @@ started by a person, and there is no Linux package yet.
 | "Default output" follows the system's choice while running | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): the master output on "Default output" moved between Bluetooth headphones and the MacBook speakers with the system's sound settings (log) |
 | Channel filters: gate, EQ, compressor | 🟡 | 🟡 | 🟡 | Needs a check by ear |
 | Buses A/B and routing to a stream or recording | 🟢 | 🟡 | 🟡 | Mac (2026-12-17): tried by the user |
+| An input that stops sending (failing NDI source, muted guest) does not delay the mix | 🟢 | 🟡 | 🟡 | Fixed 2026-12-26 (`AudioEngineTest.InputThatStoppedSendingDoesNotDelayTheMix`). Mac (2026-12-26): a playlist on Program next to an NDI input from Windows and a remote guest on a phone; the NDI source failed and was tried again, stopped and came back, the guest muted the microphone: the master stayed at −1 to 8 ms (was 51 ms), the music went on smoothly (user, log) |
 | Audio follows video (AFV), backsound files | 🟢 | 🟡 | 🟡 | |
 | Picture and sound in sync in a recording (clap test) | 🟡 | 🟢 | 🟡 | Windows (2026-12-23): clap in step in the recording and in replays, also after the output was switched (PR #29 test build) |
 
