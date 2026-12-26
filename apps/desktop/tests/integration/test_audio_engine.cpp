@@ -818,3 +818,85 @@ TEST_F(AudioEngineTest, MasterLoudnessOfTheTone)
     ASSERT_TRUE(QTest::qWaitFor([&]() { return std::isfinite(m_engine->masterLoudness().integrated); },
                                 kTimeoutMs));
 }
+
+TEST_F(AudioEngineTest, RemoteGuestHearsTheMasterWithoutItsOwnSound)
+{
+    const QUuid guest = addTone();
+    const QUuid host = addTone();
+    std::atomic<int> minusBlocks{0};
+    std::atomic<float> minusPeak{0.0F};
+    const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& id, GstSample* sample) {
+        if (id == application::mixMinusHubId(guest)) {
+            minusBlocks.fetch_add(1);
+            minusPeak.store(samplePeak(sample));
+        }
+    });
+    m_engine->start(kSampleRate);
+
+    // Only the guest on air: the master has its sound, the guest's mix-minus is silent.
+    MixState state = stateFor(guest);
+    state.mixMinus = {guest};
+    m_engine->setState(state);
+    ASSERT_TRUE(waitForMaster(kAudible));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return minusBlocks.load() >= 20; }, kTimeoutMs))
+        << "the mix-minus is published to the audio hub";
+    QTest::qWait(300);
+    EXPECT_LT(minusPeak.load(), 0.001F);
+
+    // The host's sound joins: the guest hears it.
+    ChannelMix hostChannel;
+    hostChannel.id = host;
+    state.channels.push_back(hostChannel);
+    state.onAir.push_back(host);
+    m_engine->setState(state);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return minusPeak.load() > 0.05F; }, kTimeoutMs));
+
+    // The master fader is in the mix-minus too.
+    state.busGains[0] = 0.0;
+    m_engine->setState(state);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return minusPeak.load() < 0.001F; }, kTimeoutMs));
+
+    // Without guests no mix-minus is made.
+    state.busGains[0] = 1.0;
+    state.mixMinus.clear();
+    m_engine->setState(state);
+    ASSERT_TRUE(waitForMaster(kAudible));
+    const int published = minusBlocks.load();
+    QTest::qWait(300);
+    EXPECT_EQ(minusBlocks.load(), published);
+    m_factory.audioHub().removeConsumer(consumer);
+}
+
+TEST_F(AudioEngineTest, TwoGuestsEachHearTheOtherButNotThemselves)
+{
+    const QUuid first = addTone();
+    const QUuid second = addTone();
+    std::atomic<float> firstHears{0.0F};
+    std::atomic<float> secondHears{0.0F};
+    const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& id, GstSample* sample) {
+        if (id == application::mixMinusHubId(first)) {
+            firstHears.store(samplePeak(sample));
+        } else if (id == application::mixMinusHubId(second)) {
+            secondHears.store(samplePeak(sample));
+        }
+    });
+    m_engine->start(kSampleRate);
+    MixState state = stateFor(first);
+    ChannelMix other;
+    other.id = second;
+    state.channels.push_back(other);
+    state.onAir.push_back(second);
+    state.mixMinus = {first, second};
+    std::sort(state.mixMinus.begin(), state.mixMinus.end());
+    m_engine->setState(state);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return firstHears.load() > 0.05F && secondHears.load() > 0.05F; },
+                                kTimeoutMs));
+
+    // The second guest off air (AFV): the first hears nobody, the second still hears the first.
+    state.onAir = {first};
+    m_engine->setState(state);
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return firstHears.load() < 0.001F; }, kTimeoutMs));
+    QTest::qWait(200);
+    EXPECT_GT(secondHears.load(), 0.05F);
+    m_factory.audioHub().removeConsumer(consumer);
+}

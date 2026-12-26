@@ -1,8 +1,11 @@
 // Remote guest input: the guest server (HTTPS, guest page, offers) and a guest's call into
 // the input, on this computer only (loopback address). The "browser" is a GStreamer
-// webrtcbin that sends a test picture (VP8) and a tone (Opus): no camera or microphone.
+// webrtcbin that sends a test picture (VP8) and a tone (Opus): no camera or microphone; it
+// takes the return feed (Program and the mix-minus) as the guest page does.
 
+#include "application/audio_settings.h"
 #include "application/input_definition.h"
+#include "gstreamer/gst_program_output.h"
 #include "gstreamer/gst_input_source_factory.h"
 #include "gstreamer/gst_runtime.h"
 #include "gstreamer/sample_hub.h"
@@ -28,6 +31,7 @@
 #include <QWebEnginePage>
 #include <QWebEnginePermission>
 #include <QWebEngineProfile>
+#include <QWebEngineSettings>
 #endif
 
 #define GST_USE_UNSTABLE_API
@@ -37,7 +41,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 using namespace fusion;
 using application::InputType;
@@ -74,10 +80,12 @@ Response request(QNetworkAccessManager& network, const QByteArray& method, const
 }
 
 // The guest's side: a webrtcbin sending a test picture and a tone, as a browser would.
+// With takesReturn its streams are sendrecv (the guest page), else sendonly (the page of
+// version 0.3); it counts the pictures and sound blocks it decodes from the host.
 class FakeGuest {
 public:
     // losesPackets: some of the picture's packets are lost on the way, once (as over Wi-Fi).
-    explicit FakeGuest(bool losesPackets = false)
+    explicit FakeGuest(bool takesReturn = true, bool losesPackets = false)
     {
         // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
         m_pipeline = gst_parse_launch(
@@ -108,6 +116,16 @@ public:
         gboolean added = FALSE;
         g_signal_emit_by_name(ice, "add-local-ip-address", "127.0.0.1", &added);
         gst_object_unref(ice);
+        GArray* transceivers = nullptr;
+        g_signal_emit_by_name(m_webrtc, "get-transceivers", &transceivers);
+        for (guint i = 0; i < transceivers->len; ++i) {
+            g_object_set(g_array_index(transceivers, GstWebRTCRTPTransceiver*, i), "direction",
+                         takesReturn ? GST_WEBRTC_RTP_TRANSCEIVER_DIRECTION_SENDRECV
+                                     : GST_WEBRTC_RTP_TRANSCEIVER_DIRECTION_SENDONLY,
+                         nullptr);
+        }
+        g_array_unref(transceivers);
+        g_signal_connect(m_webrtc, "pad-added", G_CALLBACK(&FakeGuest::onStream), this);
         gst_element_set_state(m_pipeline, GST_STATE_PLAYING);
     }
     ~FakeGuest()
@@ -163,11 +181,83 @@ public:
         return true;
     }
 
+    std::atomic<int> returnFrames{0};
+    std::atomic<int> returnSounds{0};
+    std::atomic<int> returnWidth{0};
+    // Decoded sound blocks that do not start where the one before ended (more than 5 ms
+    // apart: a gap or an overlap the guest hears as a break).
+    std::atomic<int> soundBreaks{0};
+
     // Times the host asked this guest's encoder for a new keyframe (RTCP PLI).
     [[nodiscard]] int keyframeRequests() const { return m_keyframeRequests; }
     [[nodiscard]] int packetsSent() const { return m_packets; }
 
 private:
+    // A stream from the host: decoded into a fakesink that counts it.
+    static void onStream(GstElement* webrtc, GstPad* pad, gpointer data)
+    {
+        if (GST_PAD_DIRECTION(pad) != GST_PAD_SRC) {
+            return;
+        }
+        auto* self = static_cast<FakeGuest*>(data);
+        GstElement* decoder = gst_element_factory_make("decodebin", nullptr);
+        g_signal_connect(decoder, "pad-added", G_CALLBACK(&FakeGuest::onDecoded), self);
+        GstObject* parent = gst_element_get_parent(webrtc);
+        gst_bin_add(GST_BIN(parent), decoder);
+        gst_object_unref(parent);
+        gst_element_sync_state_with_parent(decoder);
+        GstPad* sink = gst_element_get_static_pad(decoder, "sink");
+        gst_pad_link(pad, sink);
+        gst_object_unref(sink);
+    }
+    static void onDecoded(GstElement* decoder, GstPad* pad, gpointer data)
+    {
+        GstCaps* caps = gst_pad_get_current_caps(pad);
+        if (!caps) {
+            caps = gst_pad_query_caps(pad, nullptr);
+        }
+        const GstStructure* structure = gst_caps_get_structure(caps, 0);
+        const bool video = g_str_has_prefix(gst_structure_get_name(structure), "video");
+        gst_caps_unref(caps);
+        GstElement* sink = gst_element_factory_make("fakesink", nullptr);
+        g_object_set(sink, "sync", FALSE, nullptr);
+        GstObject* parent = gst_element_get_parent(decoder);
+        gst_bin_add(GST_BIN(parent), sink);
+        gst_object_unref(parent);
+        gst_element_sync_state_with_parent(sink);
+        GstPad* sinkPad = gst_element_get_static_pad(sink, "sink");
+        gst_pad_link(pad, sinkPad);
+        gst_pad_add_probe(sinkPad, GST_PAD_PROBE_TYPE_BUFFER,
+                          video ? &FakeGuest::countFrame : &FakeGuest::countSound, data, nullptr);
+        gst_object_unref(sinkPad);
+    }
+    static GstPadProbeReturn countFrame(GstPad* pad, GstPadProbeInfo*, gpointer data)
+    {
+        auto* self = static_cast<FakeGuest*>(data);
+        if (GstCaps* caps = gst_pad_get_current_caps(pad)) {
+            gint width = 0;
+            gst_structure_get_int(gst_caps_get_structure(caps, 0), "width", &width);
+            self->returnWidth = width;
+            gst_caps_unref(caps);
+        }
+        ++self->returnFrames;
+        return GST_PAD_PROBE_OK;
+    }
+    static GstPadProbeReturn countSound(GstPad*, GstPadProbeInfo* info, gpointer data)
+    {
+        auto* self = static_cast<FakeGuest*>(data);
+        GstBuffer* buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+        if (buffer && GST_BUFFER_PTS_IS_VALID(buffer) && GST_BUFFER_DURATION_IS_VALID(buffer)) {
+            const auto pts = static_cast<gint64>(GST_BUFFER_PTS(buffer));
+            if (self->m_soundEnd >= 0 && std::abs(pts - self->m_soundEnd) > 5 * GST_MSECOND) {
+                ++self->soundBreaks;
+            }
+            self->m_soundEnd = pts + static_cast<gint64>(GST_BUFFER_DURATION(buffer));
+        }
+        ++self->returnSounds;
+        return GST_PAD_PROBE_OK;
+    }
+
     static GstPadProbeReturn countKeyframeRequests(GstPad*, GstPadProbeInfo* info, gpointer data)
     {
         if (gst_event_has_name(GST_PAD_PROBE_INFO_EVENT(info), "GstForceKeyUnit")) {
@@ -200,8 +290,68 @@ private:
 
     GstElement* m_pipeline = nullptr;
     GstElement* m_webrtc = nullptr;
+    gint64 m_soundEnd = -1; // streaming thread only
     std::atomic<int> m_keyframeRequests{0};
     std::atomic<int> m_packets{0};
+};
+
+// Publishes Program (grey 1280×720 NV12 at 30 fps) to the video hub and a mix-minus (10 ms
+// blocks of a 1 kHz square) to the audio hub, as the program output and the audio engine
+// do, until destroyed: timestamped evenly, but they arrive in bursts (four sound blocks every
+// 40 ms), as the engine's do.
+class ReturnFeedSource {
+public:
+    ReturnFeedSource(media::SampleHub& video, media::SampleHub& audio, const QUuid& guestInput)
+    {
+        m_thread = std::thread([this, &video, &audio, guestInput] {
+            GstCaps* videoCaps = gst_caps_from_string("video/x-raw,format=NV12,width=1280,height=720,framerate=30/1");
+            GstCaps* audioCaps = gst_caps_from_string("audio/x-raw,format=F32LE,layout=interleaved,channels=2,rate=48000");
+            auto next = std::chrono::steady_clock::now();
+            for (int tick = 0; m_running; ++tick) {
+                const auto pts = static_cast<GstClockTime>(tick) * 10 * GST_MSECOND;
+                if (tick % 3 == 0) {
+                    GstBuffer* frame = gst_buffer_new_allocate(nullptr, 1280 * 720 * 3 / 2, nullptr);
+                    gst_buffer_memset(frame, 0, 0x80, 1280 * 720 * 3 / 2);
+                    GST_BUFFER_PTS(frame) = pts;
+                    GST_BUFFER_DURATION(frame) = GST_SECOND / 30;
+                    GstSample* sample = gst_sample_new(frame, videoCaps, nullptr, nullptr);
+                    video.publish(media::GstProgramOutput::programId(), sample);
+                    gst_sample_unref(sample);
+                    gst_buffer_unref(frame);
+                }
+                GstBuffer* block = gst_buffer_new_allocate(nullptr, 480 * 2 * sizeof(float), nullptr);
+                GstMapInfo map;
+                gst_buffer_map(block, &map, GST_MAP_WRITE);
+                for (gsize i = 0; i < 480 * 2; ++i) {
+                    reinterpret_cast<float*>(map.data)[i] = (i / 2) % 48 < 24 ? 0.1F : -0.1F; // 1 kHz square
+                }
+                gst_buffer_unmap(block, &map);
+                GST_BUFFER_PTS(block) = pts;
+                GST_BUFFER_DURATION(block) = 10 * GST_MSECOND;
+                GstSample* sample = gst_sample_new(block, audioCaps, nullptr, nullptr);
+                audio.publish(application::mixMinusHubId(guestInput), sample);
+                gst_sample_unref(sample);
+                gst_buffer_unref(block);
+                if (tick % 4 == 3) {
+                    next += std::chrono::milliseconds(40);
+                    std::this_thread::sleep_until(next);
+                }
+            }
+            gst_caps_unref(videoCaps);
+            gst_caps_unref(audioCaps);
+        });
+    }
+    ~ReturnFeedSource()
+    {
+        m_running = false;
+        m_thread.join();
+    }
+    ReturnFeedSource(const ReturnFeedSource&) = delete;
+    ReturnFeedSource& operator=(const ReturnFeedSource&) = delete;
+
+private:
+    std::atomic<bool> m_running{true};
+    std::thread m_thread;
 };
 
 class RemoteGuestTest : public ::testing::Test {
@@ -243,11 +393,14 @@ protected:
 
     [[nodiscard]] QString certificateFile() const { return m_folder.filePath(QStringLiteral("guest/certificate.pem")); }
 
-    void startInput()
+    void startInput(const QString& quality = {})
     {
         m_token = guest::makeGuestToken();
-        const auto input = application::makeInputDefinition(InputType::RemoteGuest, QStringLiteral("Guest"),
-                                                            QJsonObject{{QLatin1String(keys::kGuestToken), m_token}});
+        QJsonObject settings{{QLatin1String(keys::kGuestToken), m_token}};
+        if (!quality.isEmpty()) {
+            settings.insert(QLatin1String(keys::kGuestQuality), quality);
+        }
+        const auto input = application::makeInputDefinition(InputType::RemoteGuest, QStringLiteral("Guest"), settings);
         m_source = m_factory.create(input, {1280, 720, {30, 1}});
         m_inputId = m_source->inputId();
         m_source->start();
@@ -267,15 +420,14 @@ protected:
         EXPECT_EQ(answer.status, 200) << answer.body.constData();
         m_answer = answer.json().value(QStringLiteral("sdp")).toString();
         EXPECT_TRUE(fake.takeAnswer(m_answer));
+        m_lastAnswer = answer.json();
         return answer.json().value(QStringLiteral("session")).toString();
     }
-    bool live(const QString& session)
+    QJsonObject status(const QString& session)
     {
-        return request(m_network, "GET", link(QStringLiteral("status?session=") + session))
-            .json()
-            .value(QStringLiteral("live"))
-            .toBool();
+        return request(m_network, "GET", link(QStringLiteral("status?session=") + session)).json();
     }
+    bool live(const QString& session) { return status(session).value(QStringLiteral("live")).toBool(); }
 
     QTemporaryDir m_folder;
     std::unique_ptr<guest::GuestServer> m_server;
@@ -285,6 +437,7 @@ protected:
     QString m_token;
     QString m_answer; // the host's last answer (SDP)
     QNetworkAccessManager m_network;
+    QJsonObject m_lastAnswer;
     media::SampleHub::ConsumerId m_videoConsumer = 0;
     media::SampleHub::ConsumerId m_audioConsumer = 0;
     std::atomic<int> m_frames{0};
@@ -349,11 +502,89 @@ TEST_F(RemoteGuestTest, GuestCallBringsPictureAndSoundUntilTheHostDisconnects)
     EXPECT_LE(m_frames - frames, 1);
 }
 
+TEST_F(RemoteGuestTest, GuestSeesProgramAndHearsItsMixMinus)
+{
+    startInput(QStringLiteral("480p"));
+    ReturnFeedSource feed(m_factory.sampleHub(), m_factory.audioHub(), m_inputId);
+    FakeGuest fake;
+    const QString session = join(fake);
+    ASSERT_FALSE(session.isEmpty());
+    const QJsonObject video = m_lastAnswer.value(QStringLiteral("video")).toObject();
+    EXPECT_EQ(video.value(QStringLiteral("height")).toInt(), 480) << "the host's quality for the guest's camera";
+    EXPECT_EQ(video.value(QStringLiteral("maxBitrate")).toInt(), 1'200'000);
+    ASSERT_TRUE(QTest::qWaitFor([this] { return m_frames > 10; }, kTimeoutMs)) << "the guest's own picture";
+    EXPECT_TRUE(QTest::qWaitFor([&] { return fake.returnFrames > 20 && fake.returnSounds > 20; }, kTimeoutMs))
+        << "return pictures " << fake.returnFrames << ", sound blocks " << fake.returnSounds;
+    EXPECT_EQ(fake.returnWidth, 640) << "Program is sent back small";
+    // The sound arrives in bursts, but the guest hears it without breaks.
+    const int sounds = fake.returnSounds;
+    const int breaks = fake.soundBreaks;
+    QTest::qWait(2000);
+    EXPECT_GT(fake.returnSounds - sounds, 50);
+    EXPECT_LE(fake.soundBreaks - breaks, 1) << "of " << fake.returnSounds - sounds << " sound blocks";
+
+    // The guest's page shows when it is on air.
+    EXPECT_FALSE(status(session).value(QStringLiteral("onAir")).toBool());
+    m_source->setOnAir(true);
+    EXPECT_TRUE(status(session).value(QStringLiteral("onAir")).toBool());
+    m_source->setOnAir(false);
+    EXPECT_FALSE(status(session).value(QStringLiteral("onAir")).toBool());
+}
+
+TEST_F(RemoteGuestTest, TwoGuestsAtOnceEachInTheirOwnInput)
+{
+    startInput();
+    // A second guest input on the same server, with its own link.
+    const QString secondToken = guest::makeGuestToken();
+    const auto secondInput = application::makeInputDefinition(
+        InputType::RemoteGuest, QStringLiteral("Guest 2"), QJsonObject{{QLatin1String(keys::kGuestToken), secondToken}});
+    auto second = m_factory.create(secondInput, {1280, 720, {30, 1}});
+    std::atomic<int> secondFrames{0};
+    const auto consumer = m_factory.sampleHub().addConsumer([&](const QUuid& from, GstSample*) {
+        if (from == secondInput.id) {
+            ++secondFrames;
+        }
+    });
+    second->start();
+    ASSERT_EQ(m_server->links(secondToken).size(), 1);
+
+    ReturnFeedSource firstFeed(m_factory.sampleHub(), m_factory.audioHub(), m_inputId);
+    ReturnFeedSource secondFeed(m_factory.sampleHub(), m_factory.audioHub(), secondInput.id);
+    FakeGuest ann;
+    FakeGuest ben;
+    const QString annSession = join(ann);
+    const QString secondLink = guest::guestLink(QStringLiteral("127.0.0.1"), m_server->port(), secondToken);
+    const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("sdp"), ben.offer()},
+                                                      {QStringLiteral("name"), QStringLiteral("Ben")}})
+                                .toJson(QJsonDocument::Compact);
+    const Response answer = request(m_network, "POST", secondLink + QStringLiteral("/offer"), body);
+    ASSERT_EQ(answer.status, 200) << answer.body.constData();
+    ASSERT_TRUE(ben.takeAnswer(answer.json().value(QStringLiteral("sdp")).toString()));
+
+    EXPECT_TRUE(QTest::qWaitFor([&] { return m_frames > 30 && secondFrames > 30; }, kTimeoutMs))
+        << "frames " << m_frames << " and " << secondFrames;
+    EXPECT_TRUE(QTest::qWaitFor([&] { return ann.returnFrames > 20 && ben.returnFrames > 20 &&
+                                             ann.returnSounds > 20 && ben.returnSounds > 20; },
+                                kTimeoutMs));
+    EXPECT_EQ(m_source->guestName(), QStringLiteral("Ann"));
+    EXPECT_EQ(second->guestName(), QStringLiteral("Ben"));
+    EXPECT_TRUE(live(annSession));
+
+    // One guest leaves: the other's call goes on.
+    second->disconnectGuest();
+    EXPECT_TRUE(live(annSession));
+    const int frames = m_frames;
+    EXPECT_TRUE(QTest::qWaitFor([&] { return m_frames > frames + 10; }, kTimeoutMs));
+    second->stopBlocking();
+    m_factory.sampleHub().removeConsumer(consumer);
+    EXPECT_TRUE(m_server->isListening()) << "the first guest input still runs";
+}
+
 TEST_F(RemoteGuestTest, GuestWhoLeavesCanJoinAgain)
 {
     startInput();
     {
-        FakeGuest first;
+        FakeGuest first{false}; // the page of version 0.3 sends only
         const QString session = join(first);
         ASSERT_TRUE(QTest::qWaitFor([this] { return m_frames > 10; }, kTimeoutMs));
         const QByteArray leave = QJsonDocument(QJsonObject{{QStringLiteral("session"), session}}).toJson();
@@ -373,13 +604,19 @@ TEST_F(RemoteGuestTest, GuestWhoLeavesCanJoinAgain)
     const QString next = join(reloaded);
     EXPECT_NE(next, session);
     EXPECT_FALSE(live(session));
+    EXPECT_TRUE(status(session).value(QStringLiteral("replaced")).toBool())
+        << "the page of the first device says that the link was opened on another one";
     EXPECT_TRUE(live(next));
+    EXPECT_FALSE(status(next).value(QStringLiteral("replaced")).toBool());
+
+    m_source->disconnectGuest();
+    EXPECT_FALSE(status(next).value(QStringLiteral("replaced")).toBool()) << "the host ended this call";
 }
 
 TEST_F(RemoteGuestTest, LostPacketsAreAskedForAgainAndBringANewKeyframe)
 {
     startInput();
-    FakeGuest fake(true);
+    FakeGuest fake(true, true); // takes the return feed, loses packets
     join(fake);
     // The host asks for lost packets again (NACK) on the picture.
     EXPECT_TRUE(m_answer.contains(QStringLiteral("a=rtcp-fb:96 nack\r\n")) ||
@@ -432,8 +669,10 @@ TEST_F(RemoteGuestTest, CertificateIsKeptForTheNextStart)
 TEST_F(RemoteGuestTest, BrowserGuestJoinsAndLeavesFromTheGuestPage)
 {
     startInput();
+    ReturnFeedSource feed(m_factory.sampleHub(), m_factory.audioHub(), m_inputId);
     QWebEngineProfile profile; // off the record: nothing is kept
     QWebEnginePage page(&profile);
+    page.settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
     QObject::connect(&page, &QWebEnginePage::certificateError,
                      [](QWebEngineCertificateError error) { error.acceptCertificate(); });
     QObject::connect(&page, &QWebEnginePage::permissionRequested,
@@ -453,6 +692,21 @@ TEST_F(RemoteGuestTest, BrowserGuestJoinsAndLeavesFromTheGuestPage)
                            [&state](const QVariant& value) { state = value.toString(); });
         return state == QLatin1String("live");
     }, kTimeoutMs)) << state.toStdString();
+
+    // The show comes back to the page, and the page shows when the guest is on air.
+    int programWidth = 0;
+    EXPECT_TRUE(QTest::qWaitFor([&] {
+        page.runJavaScript(QStringLiteral("window.fusionGuest.programWidth()"),
+                           [&programWidth](const QVariant& value) { programWidth = value.toInt(); });
+        return programWidth == 640;
+    }, kTimeoutMs)) << "program width " << programWidth;
+    m_source->setOnAir(true);
+    bool onAir = false;
+    EXPECT_TRUE(QTest::qWaitFor([&] {
+        page.runJavaScript(QStringLiteral("window.fusionGuest.onAir()"),
+                           [&onAir](const QVariant& value) { onAir = value.toBool(); });
+        return onAir;
+    }, kTimeoutMs));
 
     page.runJavaScript(QStringLiteral("window.fusionGuest.leave()"));
     ASSERT_TRUE(QTest::qWaitFor([this] { return m_source->status() == InputStatus::Disconnected; }, kTimeoutMs));

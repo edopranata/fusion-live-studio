@@ -355,8 +355,14 @@ void GuestServer::handle(QSslSocket* socket, const HttpRequest& request)
     }
     if (action == "status" && request.method == "GET") {
         const QString session = QString::fromUtf8(queryValue(request.query, "session"));
+        const bool live = !session.isEmpty() && endpoint->guestSessionLive(session);
+        // Not live while another call runs: the link was opened on another device, which took
+        // the call's place.
+        const bool replaced = !live && !session.isEmpty() && endpoint->guestCallActive();
         reply(socket, 200, "application/json",
-              json({{QStringLiteral("live"), !session.isEmpty() && endpoint->guestSessionLive(session)}}));
+              json({{QStringLiteral("live"), live},
+                    {QStringLiteral("onAir"), live && endpoint->guestOnAir()},
+                    {QStringLiteral("replaced"), replaced}}));
         return;
     }
     if (request.method != "POST") {
@@ -388,8 +394,12 @@ void GuestServer::handle(QSslSocket* socket, const HttpRequest& request)
             reply(guard, 503, "application/json", errorJson(answer.error().userMessage()));
             return;
         }
+        const GuestEndpoint::Answer& given = answer.value();
         reply(guard, 200, "application/json",
-              json({{QStringLiteral("sdp"), answer.value().sdp}, {QStringLiteral("session"), answer.value().session}}));
+              json({{QStringLiteral("sdp"), given.sdp},
+                    {QStringLiteral("session"), given.session},
+                    {QStringLiteral("video"), QJsonObject{{QStringLiteral("height"), given.videoHeight},
+                                                          {QStringLiteral("maxBitrate"), given.videoMaxBitrate}}}}));
     });
 }
 

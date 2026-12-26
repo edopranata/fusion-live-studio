@@ -210,10 +210,11 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap visualizerSettings(const QString& inputId) const;
     [[nodiscard]] Q_INVOKABLE QVariantList audioBuses() const;
     Q_INVOKABLE bool saveVisualizer(const QString& inputId, const QVariantMap& values);
-    // Remote guest (empty id: the defaults of a new one): {name, links (one per address of
-    // this computer), port, connected, waiting, status, guestName, problem (this build or system cannot receive
-    // guests)}. saveRemoteGuest adds one with a new link (empty id) or renames it; returns
-    // its id, empty on failure.
+    // Remote guest (empty id: the defaults of a new one): {name, quality ("480p", "720p",
+    // "1080p": the guest's camera), links (one per address of this computer), port,
+    // connected, waiting, status, guestName, problem (this build or system cannot receive
+    // guests)}. saveRemoteGuest ({name, quality}) adds one with a new link (empty id) or
+    // changes it; returns its id, empty on failure.
     [[nodiscard]] Q_INVOKABLE QVariantMap remoteGuestSettings(const QString& inputId) const;
     Q_INVOKABLE QString saveRemoteGuest(const QString& inputId, const QVariantMap& values);
     Q_INVOKABLE void disconnectGuest(const QString& inputId);

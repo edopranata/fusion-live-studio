@@ -12,14 +12,26 @@
   main { max-width: 760px; margin: 0 auto; padding: 20px 16px 32px; }
   h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
   .lead { color: #9aa1ad; margin: 0 0 16px; font-size: 14px; }
-  .preview { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
-  video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .stage video { width: 100%; height: 100%; display: block; }
+  #program { object-fit: contain; }
+  #preview { object-fit: cover; }
+  .mirror { transform: scaleX(-1); }
+  /* In the call the show fills the stage and the guest's own picture is small in a corner. */
+  .stage.withProgram #preview { position: absolute; right: 10px; bottom: 10px; width: 28%; height: auto;
+                                aspect-ratio: 16 / 9; border-radius: 6px; border: 2px solid #343944; }
+  .stage.withProgram #preview.onAir { border-color: #d23c3c; }
   .badge { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 6px; font-size: 12px;
            font-weight: 600; background: rgba(0,0,0,.6); }
-  .badge.live { background: #d23c3c; }
+  .badge.live { background: #2f7d4f; }
+  #onAir { left: auto; right: 10px; background: #d23c3c; letter-spacing: .06em; }
+  #hear { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
   .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
   input[type=text] { flex: 1 1 200px; padding: 10px 12px; border-radius: 8px; border: 1px solid #343944;
                      background: #1d2027; color: inherit; font-size: 15px; }
+  select { flex: 1 1 180px; min-width: 0; padding: 9px 10px; border-radius: 8px; border: 1px solid #343944;
+           background: #1d2027; color: inherit; font-size: 14px; }
+  label.device { display: flex; flex: 1 1 240px; gap: 8px; align-items: center; font-size: 13px; color: #9aa1ad; }
   button { padding: 10px 16px; border-radius: 8px; border: 1px solid #343944; background: #262a33; color: inherit;
            font-size: 15px; cursor: pointer; }
   button.primary { background: #2f6fed; border-color: #2f6fed; color: #fff; font-weight: 600; }
@@ -34,10 +46,18 @@
 <body>
 <main>
   <h1>Join the show as a guest</h1>
-  <p class="lead">Your camera and microphone go to the host's production. The host decides when you are on air.</p>
-  <div class="preview">
-    <video id="preview" autoplay playsinline muted></video>
+  <p class="lead">Your camera and microphone go to the host's production, and you see and hear the show.
+    The host decides when you are on air. Headphones keep the show's sound out of your microphone.</p>
+  <div class="stage" id="stage">
+    <video id="program" autoplay playsinline hidden></video>
+    <video id="preview" class="mirror" autoplay playsinline muted></video>
     <span id="badge" class="badge">Not connected</span>
+    <span id="onAir" class="badge" hidden>ON AIR</span>
+    <button id="hear" class="primary" hidden>Hear the show</button>
+  </div>
+  <div class="row" id="devices" hidden>
+    <label class="device">Camera <select id="camera"></select></label>
+    <label class="device">Microphone <select id="microphone"></select></label>
   </div>
   <div class="row" id="joinRow">
     <input id="name" type="text" maxlength="60" placeholder="Your name (optional)" autocomplete="name">
@@ -46,6 +66,7 @@
   <div class="row" id="callRow" hidden>
     <button id="mic">Mute microphone</button>
     <button id="cam">Turn camera off</button>
+    <button id="show">Mute the show</button>
     <button id="leave" class="danger">Leave</button>
   </div>
   <div id="status">Allow the camera and microphone when the browser asks.</div>
@@ -55,7 +76,10 @@
   "use strict";
   const base = location.pathname.replace(/\/+$/, "");
   const $ = id => document.getElementById(id);
-  let pc = null, stream = null, session = "", poll = 0, state = "idle";
+  let pc = null, stream = null, session = "", poll = 0, state = "idle", onAir = false;
+  // The picture the host asked for (with the answer); until then 720p.
+  let quality = { height: 720, maxBitrate: 2500000 };
+  const senders = { audio: null, video: null };
 
   function show(text, problem) {
     $("status").textContent = text;
@@ -69,6 +93,12 @@
     $("join").disabled = next === "starting";
     $("badge").textContent = next === "live" ? "Connected" : next === "connecting" ? "Connecting…" : "Not connected";
     $("badge").classList.toggle("live", next === "live");
+    if (!inCall) setOnAir(false);
+  }
+  function setOnAir(next) {
+    onAir = next;
+    $("onAir").hidden = !next;
+    $("preview").classList.toggle("onAir", next);
   }
 
   // VP8 and Opus first: the host decodes them everywhere.
@@ -91,6 +121,112 @@
     });
   }
 
+  function videoConstraints(deviceId) {
+    const v = { width: { ideal: Math.round(quality.height * 16 / 9) }, height: { ideal: quality.height },
+                frameRate: { ideal: 30 } };
+    if (deviceId) v.deviceId = { exact: deviceId };
+    return v;
+  }
+  function audioConstraints(deviceId) {
+    const a = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    if (deviceId) a.deviceId = { exact: deviceId };
+    return a;
+  }
+  function track(kind) { return stream ? stream.getTracks().find(t => t.kind === kind) : null; }
+
+  // A front camera is shown mirrored, as in a mirror; a back camera as it is.
+  function mirrorPreview() {
+    const video = track("video");
+    const facing = video && video.getSettings ? video.getSettings().facingMode : "";
+    $("preview").classList.toggle("mirror", facing !== "environment");
+  }
+
+  // The cameras and microphones of this device (with names once the browser allowed them).
+  async function listDevices() {
+    if (!navigator.mediaDevices.enumerateDevices) return;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const fill = (select, kind, current) => {
+      const list = devices.filter(d => d.kind === kind);
+      select.textContent = "";
+      list.forEach((d, i) => {
+        const option = document.createElement("option");
+        option.value = d.deviceId;
+        option.textContent = d.label || (kind === "videoinput" ? "Camera " : "Microphone ") + (i + 1);
+        select.appendChild(option);
+      });
+      if (current) select.value = current;
+      return list.length;
+    };
+    const cameraId = track("video") && track("video").getSettings ? track("video").getSettings().deviceId : "";
+    const micId = track("audio") && track("audio").getSettings ? track("audio").getSettings().deviceId : "";
+    const cameras = fill($("camera"), "videoinput", cameraId);
+    const microphones = fill($("microphone"), "audioinput", micId);
+    $("devices").hidden = cameras + microphones <= 2; // nothing to choose
+  }
+
+  // Another camera or microphone: the call goes on with it (replaceTrack, no new offer).
+  // A phone opens one camera at a time: the old one is stopped first (else the new one
+  // fails with NotReadableError), and opened again when the new one cannot be.
+  async function useDevice(kind, deviceId) {
+    if (!stream) return;
+    const old = track(kind);
+    const enabled = old ? old.enabled : true;
+    const oldId = old && old.getSettings ? old.getSettings().deviceId : "";
+    const open = async id => (await navigator.mediaDevices.getUserMedia(
+      kind === "video" ? { video: videoConstraints(id) } : { audio: audioConstraints(id) })).getTracks()[0];
+    if (old) {
+      stream.removeTrack(old);
+      old.stop();
+    }
+    let next = null, problem = null;
+    try {
+      next = await open(deviceId);
+    } catch (e) {
+      problem = e;
+      try { next = await open(oldId); } catch (e2) { next = null; }
+    }
+    if (next) {
+      next.enabled = enabled; // muted stays muted
+      stream.addTrack(next);
+    }
+    if (senders[kind]) await senders[kind].replaceTrack(next).catch(() => {});
+    $("preview").srcObject = stream;
+    mirrorPreview();
+    if (problem) {
+      show("That " + (kind === "video" ? "camera" : "microphone") + " could not be opened (" + problem.name + ").", true);
+    } else if (state === "live") {
+      show("You are connected. The host can see and hear you now.");
+    }
+    listDevices();
+  }
+
+  // The host's picture size and bit rate for this guest's camera.
+  async function applyQuality(given) {
+    if (given && given.height > 0) quality = { height: given.height, maxBitrate: given.maxBitrate || quality.maxBitrate };
+    const video = track("video");
+    if (video && video.applyConstraints) await video.applyConstraints(videoConstraints()).catch(() => {});
+    if (senders.video) {
+      const parameters = senders.video.getParameters();
+      if (parameters.encodings && parameters.encodings.length) {
+        parameters.encodings[0].maxBitrate = quality.maxBitrate;
+        await senders.video.setParameters(parameters).catch(() => {});
+      }
+    }
+  }
+
+  // The show from the host (Program and its sound without this guest's own sound).
+  function onTrack(event) {
+    const program = $("program");
+    if (!program.srcObject) program.srcObject = new MediaStream();
+    program.srcObject.addTrack(event.track);
+    if (event.track.kind === "video") {
+      program.hidden = false;
+      $("stage").classList.add("withProgram");
+    }
+    // Sound needs the page's permission to play; a tap gives it where the join did not.
+    program.play().then(() => { $("hear").hidden = true; }).catch(() => { $("hear").hidden = false; });
+  }
+
   async function join() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       show("This browser cannot open the camera here. Open the link exactly as the host sent it (it starts with https://).", true);
@@ -100,8 +236,7 @@
     show("Opening the camera and microphone…");
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: videoConstraints($("camera").value || ""), audio: audioConstraints($("microphone").value || ""),
       });
     } catch (e) {
       setState("idle");
@@ -109,6 +244,8 @@
       return;
     }
     $("preview").srcObject = stream;
+    mirrorPreview();
+    listDevices();
     setState("connecting");
     show("Connecting to the host…");
     try {
@@ -122,17 +259,14 @@
           end("The connection to the host failed. Check that you are on the same network as the host, then join again.", true);
         }
       });
-      for (const track of stream.getTracks()) {
-        const transceiver = pc.addTransceiver(track, { direction: "sendonly", streams: [stream] });
-        prefer(transceiver, track.kind, track.kind === "video" ? "video/vp8" : "audio/opus");
-        if (track.kind === "video") {
-          const parameters = transceiver.sender.getParameters();
-          if (parameters.encodings && parameters.encodings.length) {
-            parameters.encodings[0].maxBitrate = 2500000;
-            transceiver.sender.setParameters(parameters).catch(() => {});
-          }
-        }
+      pc.addEventListener("track", onTrack);
+      for (const t of stream.getTracks()) {
+        // sendrecv: the host sends the show back on the same streams.
+        const transceiver = pc.addTransceiver(t, { direction: "sendrecv", streams: [stream] });
+        prefer(transceiver, t.kind, t.kind === "video" ? "video/vp8" : "audio/opus");
+        senders[t.kind] = transceiver.sender;
       }
+      await applyQuality();
       await pc.setLocalDescription(await pc.createOffer());
       await gathered(pc);
       const response = await fetch(base + "/offer", {
@@ -147,7 +281,8 @@
       }
       session = answer.session || "";
       await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
-      poll = setInterval(checkStatus, 3000);
+      applyQuality(answer.video);
+      poll = setInterval(checkStatus, 1000);
     } catch (e) {
       end("The call could not be started: " + (e.message || e), true);
     }
@@ -158,7 +293,12 @@
     try {
       const response = await fetch(base + "/status?session=" + encodeURIComponent(session), { cache: "no-store" });
       const status = await response.json();
-      if (!status.live) end("The host ended the call.", false);
+      if (!status.live) {
+        end(status.replaced ? "This link was opened on another device, so the call moved there."
+                            : "The host ended the call.", false);
+        return;
+      }
+      setOnAir(!!status.onAir);
     } catch (e) { /* the host's computer may be busy; asked again soon */ }
   }
 
@@ -166,8 +306,15 @@
     clearInterval(poll);
     poll = 0;
     if (pc) { pc.close(); pc = null; }
+    senders.audio = senders.video = null;
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
     $("preview").srcObject = null;
+    const program = $("program");
+    if (program.srcObject) program.srcObject.getTracks().forEach(t => t.stop());
+    program.srcObject = null;
+    program.hidden = true;
+    $("hear").hidden = true;
+    $("stage").classList.remove("withProgram");
     session = "";
     setState("idle");
     show(text, problem);
@@ -186,8 +333,8 @@
 
   function toggle(kind, button, onText, offText) {
     if (!stream) return;
-    for (const track of stream.getTracks()) {
-      if (track.kind === kind) track.enabled = !track.enabled;
+    for (const t of stream.getTracks()) {
+      if (t.kind === kind) t.enabled = !t.enabled;
     }
     const on = stream.getTracks().some(t => t.kind === kind && t.enabled);
     button.textContent = on ? onText : offText;
@@ -198,8 +345,26 @@
   $("leave").addEventListener("click", leave);
   $("mic").addEventListener("click", () => toggle("audio", $("mic"), "Mute microphone", "Unmute microphone"));
   $("cam").addEventListener("click", () => toggle("video", $("cam"), "Turn camera off", "Turn camera on"));
+  $("show").addEventListener("click", () => {
+    const program = $("program");
+    program.muted = !program.muted;
+    $("show").textContent = program.muted ? "Hear the show" : "Mute the show";
+    $("show").classList.toggle("off", program.muted);
+  });
+  $("hear").addEventListener("click", () => {
+    $("program").play().then(() => { $("hear").hidden = true; }).catch(() => {});
+  });
+  $("camera").addEventListener("change", () => useDevice("video", $("camera").value));
+  $("microphone").addEventListener("change", () => useDevice("audio", $("microphone").value));
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", () => { if (stream) listDevices(); });
+  }
   addEventListener("pagehide", () => { if (session) leave(); });
-  window.fusionGuest = { join, leave, state: () => state };
+  window.fusionGuest = {
+    join, leave, state: () => state, onAir: () => onAir,
+    // Width of the show's picture from the host (0 until it arrives), for the tests.
+    programWidth: () => $("program").videoWidth,
+  };
 })();
 </script>
 </body>

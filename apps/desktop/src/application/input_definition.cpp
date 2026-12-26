@@ -460,6 +460,24 @@ AudioBus visualizerBus(const InputDefinition& input)
         .value_or(AudioBus::Master);
 }
 
+GuestVideo guestVideo(const InputDefinition& input)
+{
+    const QString quality = input.settings.value(QLatin1String(input_settings::kGuestQuality)).toString();
+    if (quality == QLatin1String("480p")) {
+        return {480, 1'200'000};
+    }
+    if (quality == QLatin1String("1080p")) {
+        return {1080, 4'500'000};
+    }
+    return {};
+}
+
+const QStringList& guestQualities()
+{
+    static const QStringList qualities{QStringLiteral("480p"), QStringLiteral("720p"), QStringLiteral("1080p")};
+    return qualities;
+}
+
 bool hasPlayback(const InputDefinition& input)
 {
     return playsFile(input) || isCredits(input) || input.type == InputType::Slideshow;

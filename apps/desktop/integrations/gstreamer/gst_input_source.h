@@ -103,7 +103,10 @@ public:
     void disconnectGuest() override;
     void offerFromGuest(const QString& sdp, const QString& guestName, AnswerCallback done) override;
     [[nodiscard]] bool guestSessionLive(const QString& session) const override;
+    [[nodiscard]] bool guestCallActive() const override;
+    [[nodiscard]] bool guestOnAir() const override { return m_onAir; }
     void guestLeft(const QString& session) override;
+    void setOnAir(bool onAir) override { m_onAir = onAir; }
     [[nodiscard]] QString guestName() const override;
     // Audio inputs, for the sound of a camera (setting audio_device_id); not owned.
     void setAudioMonitor(DeviceMonitor* monitor);
@@ -136,6 +139,8 @@ private:
         GstElement* soundSrc = nullptr;  // window or web page with sound: appsrc for the sound; borrowed
         GstElement* busSoundSrc = nullptr; // visualizer: appsrc for the bus's sound from the audio hub; borrowed
         GstElement* webrtc = nullptr;      // remote guest: webrtcbin; borrowed
+        GstElement* returnVideoSrc = nullptr; // remote guest: appsrc of Program sent back; borrowed, or null
+        GstElement* returnAudioSrc = nullptr; // remote guest: appsrc of its mix-minus; borrowed, or null
     };
 
     // Adds an appsrc for sound the application pushes (soundSrc) and its audio tail.
@@ -155,6 +160,11 @@ private:
     [[nodiscard]] core::Result<Pipeline> buildVisualizer();
     void followBusSound(GstElement* busSoundSrc); // audio hub → the visualizer's appsrc
     void stopBusSound();
+    // Remote guest: the branches that send Program and the guest's mix-minus back to it
+    // (as far as its offer takes them).
+    [[nodiscard]] bool addGuestReturn(GstBin* bin, GstElement* webrtc, Pipeline& built);
+    void followGuestReturn(const Pipeline& built); // hubs → the return appsrcs
+    void stopGuestReturn();
     void applySoundPicture(); // the definition's SoundPicture to the running picture
     [[nodiscard]] core::Result<Pipeline> buildImage();
     [[nodiscard]] core::Result<Pipeline> buildAudioDevice();
@@ -253,6 +263,8 @@ private:
     std::unique_ptr<WindowCapturer> m_windowCapturer; // window input, while running
     GstElement* m_soundSrc = nullptr;                 // window input: owned reference
     quint64 m_busSoundConsumer = 0;                    // visualizer: audio hub consumer; 0: none
+    quint64 m_returnVideoConsumer = 0; // remote guest: video hub consumer (Program); 0: none
+    quint64 m_returnAudioConsumer = 0; // remote guest: audio hub consumer (mix-minus); 0: none
     QPointer<guest::GuestServer> m_guestServer;        // remote guest
     QString m_guestToken;      // remote guest: the token registered with the server; empty: none
     QString m_guestSession;    // the guest's call (offer taken); empty: waiting
@@ -260,6 +272,7 @@ private:
     QString m_guestName;       // as the guest entered it (may be empty)
     AnswerCallback m_guestAnswer; // the guest's page waits for the answer
     bool m_guestConnected = false; // the guest's connection was up
+    bool m_onAir = false;          // told by the PlaybackDirector (remote guest: its page shows it)
     GstElement* m_webrtc = nullptr; // remote guest: webrtcbin while the call runs (owned reference)
     QTimer m_guestLostTimer;   // the guest's connection dropped: ends the call unless it comes back
     struct WindowFeed;

@@ -85,6 +85,9 @@ void PlaybackDirector::update()
         }
         const application::InputDefinition* input = m_projectManager.findInput(id);
         inputs::InputSource* source = m_inputManager.source(id);
+        if (source) {
+            source->setOnAir(true);
+        }
         if (input && source && application::autoPlays(*input)) {
             qCInfo(lcInputs).noquote() << "Auto play" << input->name;
             source->play();
@@ -96,6 +99,9 @@ void PlaybackDirector::update()
         }
         const application::InputDefinition* input = m_projectManager.findInput(id);
         inputs::InputSource* source = m_inputManager.source(id);
+        if (source) {
+            source->setOnAir(false);
+        }
         if (input && source && application::autoPauses(*input)) {
             qCInfo(lcInputs).noquote() << "Auto pause" << input->name;
             source->rewind();
@@ -111,6 +117,9 @@ void PlaybackDirector::onSourceReplaced(const QUuid& inputId)
     }
     const application::InputDefinition* input = m_projectManager.findInput(inputId);
     inputs::InputSource* source = m_inputManager.source(inputId);
+    if (source) {
+        source->setOnAir(true); // a new source starts off air
+    }
     if (input && source && application::autoPlays(*input)) {
         source->play();
     }
