@@ -85,6 +85,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: a guest's picture over Wi-Fi showed damaged blocks, on Program too, until
+  the browser's next keyframe (seen on Windows with a phone). Lost packets are now asked
+  for again (RTCP NACK), and after packets lost for good the input holds the last good
+  picture and asks the guest for a keyframe at once, as for IP cameras; decoders drop
+  damaged frames.
 - Audio playlist: the picture of the sound went away when the next file began by itself
   and came back only after as long as the files before had played (minutes with songs).
   playbin starts the next file's times at 0 without a flush, and the frame-rate keeper

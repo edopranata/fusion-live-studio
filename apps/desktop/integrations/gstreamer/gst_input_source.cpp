@@ -776,11 +776,23 @@ GstPadProbeReturn onAacRtpPacket(GstPad* pad, GstPadProbeInfo* info, gpointer da
 // lacks data its decoder needs. Some decoders show such frames: Windows' Direct3D and NVIDIA
 // decoders as green areas until the next keyframe. The depayloader waits for a keyframe
 // after a loss and asks the camera for one at once (RTCP), and decoders drop frames marked
-// corrupted: the picture holds for a moment instead.
-void keepBrokenFramesAway(GstElement* element, const char* factoryName, const QString& camera)
+// corrupted: the picture holds for a moment instead. Remote guests (WebRTC over Wi-Fi, VP8,
+// VP9 or H.264) get the same: their depayloaders have the same two properties.
+bool waitsForKeyframes(const char* factoryName)
+{
+    for (const char* name : {"rtph264depay", "rtph265depay", "rtpvp8depay", "rtpvp8depay2", "rtpvp9depay",
+                             "rtpvp9depay2"}) {
+        if (std::strcmp(factoryName, name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void keepBrokenFramesAway(GstElement* element, const char* factoryName, const QString& source)
 {
     GObjectClass* klass = G_OBJECT_GET_CLASS(element);
-    if (std::strcmp(factoryName, "rtph264depay") == 0 || std::strcmp(factoryName, "rtph265depay") == 0) {
+    if (waitsForKeyframes(factoryName)) {
         if (g_object_class_find_property(klass, "wait-for-keyframe")) {
             g_object_set(element, "wait-for-keyframe", TRUE, nullptr);
         }
@@ -792,7 +804,7 @@ void keepBrokenFramesAway(GstElement* element, const char* factoryName, const QS
         if (discards) {
             g_object_set(element, "discard-corrupted-frames", TRUE, nullptr);
         }
-        qCInfo(lcMedia).noquote() << "IP camera" << camera << "decodes its picture with" << factoryName
+        qCInfo(lcMedia).noquote() << source << "decodes its picture with" << factoryName
                                   << (discards ? "(damaged frames dropped)" : "");
     }
 }
@@ -803,7 +815,8 @@ void onDecoderElement(GstBin*, GstBin*, GstElement* element, gpointer data)
     if (!factory) {
         return;
     }
-    keepBrokenFramesAway(element, GST_OBJECT_NAME(factory), *static_cast<const QString*>(data));
+    keepBrokenFramesAway(element, GST_OBJECT_NAME(factory),
+                         QStringLiteral("IP camera ") + *static_cast<const QString*>(data));
     if (std::strcmp(GST_OBJECT_NAME(factory), "rtpmp4gdepay") != 0) {
         return;
     }
@@ -1072,6 +1085,15 @@ void linkDecodedStream(GstElement*, GstPad* pad, gpointer data)
     gst_object_unref(sinkPad);
 }
 
+// The depayloader and decoder decodebin chose for a guest's stream: no damaged pictures
+// after lost packets (see keepBrokenFramesAway).
+void onGuestDecoderElement(GstBin*, GstBin*, GstElement* element, gpointer)
+{
+    if (GstElementFactory* factory = gst_element_get_factory(element)) {
+        keepBrokenFramesAway(element, GST_OBJECT_NAME(factory), QStringLiteral("Remote guest"));
+    }
+}
+
 // webrtcbin adds a pad per stream of the guest (RTP); a decodebin decodes it, and its
 // picture or sound goes to the branch of its kind.
 void decodeGuestStream(GstElement* webrtc, GstPad* pad, gpointer data)
@@ -1092,6 +1114,7 @@ void decodeGuestStream(GstElement* webrtc, GstPad* pad, gpointer data)
                           new StreamBranches(*static_cast<StreamBranches*>(data)),
                           [](gpointer branches, GClosure*) { delete static_cast<StreamBranches*>(branches); },
                           static_cast<GConnectFlags>(0));
+    g_signal_connect(decoder, "deep-element-added", G_CALLBACK(onGuestDecoderElement), nullptr);
     gst_bin_add(GST_BIN(parent), decoder);
     gst_element_sync_state_with_parent(decoder);
     GstPad* sinkPad = gst_element_get_static_pad(decoder, "sink");
