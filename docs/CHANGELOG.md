@@ -113,11 +113,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Audio: switching the master output or the monitor on or off, choosing another device for
+  them, a device that fails, comes back or is plugged in, and a new system default output no
+  longer break the sound. Only the output's own branch is opened or closed; the mix, the
+  stream, the recordings and the guests' return go on. Before, the whole audio mix was built
+  again each time (several times when the monitor was switched). The audio mix now runs on
+  the system clock, so that outputs can come and go.
 - Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
   mix-minus now joins or leaves the running mix; before, the whole audio mix was built
   again, and the show's sound (monitor, stream, recordings) and every guest's return
-  stopped for a moment. Switching the master output or the monitor on or off still does
-  this (next step).
+  stopped for a moment.
 - Remote guest: a guest whose sound does not come (seen with a phone whose microphone sent
   nothing) now brings its picture. The input waited for the guest's sound before showing
   the picture, so it stayed "starting" with no picture, and the guest heard nothing back.

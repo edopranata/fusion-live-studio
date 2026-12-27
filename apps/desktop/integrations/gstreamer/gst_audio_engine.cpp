@@ -35,7 +35,7 @@ constexpr auto kModule = "media.audio";
 constexpr auto kStateChangeFailed = "fusion-state-change-failed";
 // A channel could not be added to the running mix: the pipeline is built anew.
 constexpr auto kRebuildNeeded = "fusion-audio-rebuild";
-constexpr auto kMonitorPrefix = "monitor-";
+constexpr auto kMonitorPrefix = "monitor-out-";
 constexpr auto kMasterOutPrefix = "master-out-";
 // Between the master mix and its output device: a device that stalls loses sound here, it
 // never holds up the master (stream, recording).
@@ -955,27 +955,139 @@ const char* busElementName(application::AudioBus bus, const char* part)
     return names[static_cast<std::size_t>(application::busIndex(bus))][index];
 }
 
-// The master's own branch to an output device: tee ─ queue ─ appsink (the master as
-// before) and tee ─ leaky queue ─ volume ─ convert ─ resample ─ sink.
-bool addMasterOutput(GstBin* bin, GstElement* level, GstElement* appSink, GstElement* sink, double volume)
+// Brings an element added to the running pipeline to the state the pipeline is going to
+// (its target: the pipeline may still wait for a sink to commit PLAYING, and then
+// gst_element_sync_state_with_parent would leave a live source waiting in PAUSED).
+bool startWithPipeline(GstElement* element, GstElement* pipeline)
 {
-    auto made = makeElements({"tee", "queue", "queue", "volume", "audioconvert", "audioresample"}, kModule);
-    if (!made) {
+    GST_OBJECT_LOCK(pipeline);
+    const GstState target = GST_STATE_TARGET(pipeline);
+    GST_OBJECT_UNLOCK(pipeline);
+    if (target < GST_STATE_PAUSED) {
+        return gst_element_sync_state_with_parent(element);
+    }
+    return gst_element_set_state(element, target) != GST_STATE_CHANGE_FAILURE;
+}
+
+constexpr auto kMasterTee = "master-tee";
+constexpr auto kOutputFailed = "fusion-output-failed";
+constexpr auto kOutputOpened = "fusion-output-opened";
+
+GstPadProbeReturn dropWhenBranchStopped(GstPad* /*pad*/, GstPadProbeInfo* /*info*/, gpointer data)
+{
+    return gst_pad_get_task_state(static_cast<GstPad*>(data)) == GST_TASK_STARTED ? GST_PAD_PROBE_OK
+                                                                                   : GST_PAD_PROBE_DROP;
+}
+constexpr auto kMonitorTee = "monitor-tee";
+
+std::string partName(const char* prefix, const char* part)
+{
+    return std::string(prefix) + part;
+}
+
+// An output device's branch from a tee: leaky queue ─ [volume] ─ convert ─ resample ─ sink,
+// named prefix + part ("master-out-queue", …; the sink is named prefix + "sink" already). A
+// negative volume: no volume element. In a running pipeline (`running`) the branch starts
+// before the tee feeds it, so the mix never meets a stopped branch, and a device that does
+// not open is reported (false) without holding up the mix. On the executor thread.
+bool attachOutputBranch(GstBin* bin, const char* teeName, const char* prefix, GstElement* sink, double volume,
+                        bool running)
+{
+    GstElement* tee = gst_bin_get_by_name(bin, teeName);
+    if (!tee) {
+        gst_object_unref(gst_object_ref_sink(sink));
         return false;
     }
-    auto& e = made.value();
-    gst_object_set_name(GST_OBJECT(e[0]), "master-out-tee");
-    gst_object_set_name(GST_OBJECT(e[1]), "master-out-feed");
-    gst_object_set_name(GST_OBJECT(e[2]), "master-out-queue");
-    gst_object_set_name(GST_OBJECT(e[3]), "master-out-volume");
-    gst_object_set_name(GST_OBJECT(e[4]), "master-out-convert");
-    gst_object_set_name(GST_OBJECT(e[5]), "master-out-resample");
-    g_object_set(e[2], "leaky", 2 /* downstream */, "max-size-buffers", 0u, "max-size-bytes", 0u, "max-size-time",
-                 static_cast<guint64>(kMasterOutQueueTime), nullptr);
-    g_object_set(e[3], "volume", std::clamp(volume, 0.0, 1.0), nullptr);
-    gst_bin_add_many(bin, e[0], e[1], e[2], e[3], e[4], e[5], sink, nullptr);
-    return gst_element_link_many(level, e[0], e[1], appSink, nullptr) &&
-           gst_element_link_many(e[0], e[2], e[3], e[4], e[5], sink, nullptr);
+    auto made = volume >= 0.0 ? makeElements({"queue", "volume", "audioconvert", "audioresample"}, kModule)
+                              : makeElements({"queue", "audioconvert", "audioresample"}, kModule);
+    if (!made) {
+        gst_object_unref(gst_object_ref_sink(sink));
+        gst_object_unref(tee);
+        return false;
+    }
+    std::vector<GstElement*> chain = made.value();
+    gst_object_set_name(GST_OBJECT(chain[0]), partName(prefix, "queue").c_str());
+    g_object_set(chain[0], "leaky", 2 /* downstream */, "max-size-buffers", 0u, "max-size-bytes", 0u,
+                 "max-size-time", static_cast<guint64>(kMasterOutQueueTime), nullptr);
+    std::size_t next = 1;
+    if (volume >= 0.0) {
+        gst_object_set_name(GST_OBJECT(chain[next]), partName(prefix, "volume").c_str());
+        g_object_set(chain[next], "volume", std::clamp(volume, 0.0, 1.0), nullptr);
+        ++next;
+    }
+    if (running) {
+        // Added to a playing pipeline: an asynchronous state change of the sink would take
+        // the whole pipeline back to PAUSED (and give the mix a new base time).
+        if (hasProperty(sink, "async")) {
+            g_object_set(sink, "async", FALSE, nullptr);
+        } else if (GST_IS_BIN(sink)) {
+            g_object_set(sink, "async-handling", TRUE, nullptr);
+        }
+    }
+    gst_object_set_name(GST_OBJECT(chain[next]), partName(prefix, "convert").c_str());
+    gst_object_set_name(GST_OBJECT(chain[next + 1]), partName(prefix, "resample").c_str());
+    chain.push_back(sink);
+    for (GstElement* element : chain) {
+        gst_bin_add(bin, element);
+    }
+    bool linked = true;
+    for (std::size_t k = 0; k + 1 < chain.size() && linked; ++k) {
+        linked = gst_element_link(chain[k], chain[k + 1]);
+    }
+    if (linked && running) {
+        GstElement* pipeline = GST_ELEMENT(bin);
+        for (auto it = chain.rbegin(); it != chain.rend() && linked; ++it) {
+            linked = startWithPipeline(*it, pipeline);
+        }
+    }
+    linked = linked && gst_element_link(tee, chain[0]);
+    if (linked) {
+        // A device that stops (its queue's task ends with an error) must not stop the mix
+        // through the tee before the branch is taken out: its buffers are dropped then.
+        GstPad* queueSink = gst_element_get_static_pad(chain[0], "sink");
+        if (GstPad* teePad = gst_pad_get_peer(queueSink)) {
+            gst_pad_add_probe(teePad, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
+                              &dropWhenBranchStopped, gst_element_get_static_pad(chain[0], "src"), &gst_object_unref);
+            gst_object_unref(teePad);
+        }
+        gst_object_unref(queueSink);
+    }
+    gst_object_unref(tee);
+    return linked;
+}
+
+// Takes an output device's branch (attachOutputBranch) out of the pipeline: the tee lets go
+// of it first, then it stops. Nothing when there is none. On the executor thread.
+void detachOutputBranch(GstElement* pipeline, const char* teeName, const char* prefix)
+{
+    GstBin* bin = GST_BIN(pipeline);
+    GstElement* queue = gst_bin_get_by_name(bin, partName(prefix, "queue").c_str());
+    if (queue) {
+        GstPad* queueSink = gst_element_get_static_pad(queue, "sink");
+        GstPad* teePad = queueSink ? gst_pad_get_peer(queueSink) : nullptr;
+        if (teePad) {
+            gst_pad_unlink(teePad, queueSink);
+            if (GstElement* tee = gst_bin_get_by_name(bin, teeName)) {
+                gst_element_release_request_pad(tee, teePad);
+                gst_object_unref(tee);
+            }
+            gst_object_unref(teePad);
+        }
+        if (queueSink) {
+            gst_object_unref(queueSink);
+        }
+        gst_object_unref(queue);
+    }
+    for (const char* part : {"queue", "volume", "convert", "resample", "sink"}) {
+        GstElement* element = gst_bin_get_by_name(bin, partName(prefix, part).c_str());
+        if (!element) {
+            continue;
+        }
+        gst_element_set_locked_state(element, TRUE);
+        gst_element_set_state(element, GST_STATE_NULL);
+        gst_bin_remove(bin, element);
+        gst_object_unref(element);
+    }
 }
 
 // The mix-minus of a remote guest: mixer (with silence) ─ caps ─ appsink → hub, no fader of
@@ -1019,13 +1131,19 @@ GstElement* addMixMinus(GstAudioEngine::Shared& shared, GstBin* bin, const QUuid
 }
 
 Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& channels,
-                                    const std::vector<QUuid>& mixMinus, GstElement* monitorSink, double monitorVolume,
+                                    const std::vector<QUuid>& mixMinus, GstElement* monitorSink, double monitorGain,
                                     GstElement* masterOutSink, double masterOutVolume,
                                     const SharedPtr& sharedPtr)
 {
     GstAudioEngine::Shared& shared = *sharedPtr;
     GstElement* pipeline = gst_pipeline_new("fusion-audio");
     GstBin* bin = GST_BIN(pipeline);
+    // The system clock, not an output device's: the monitor and the master output can then
+    // be switched on and off (or move to another device) while the mix runs; their sinks
+    // follow this clock.
+    GstClock* systemClock = gst_system_clock_obtain();
+    gst_pipeline_use_clock(GST_PIPELINE(pipeline), systemClock);
+    gst_object_unref(systemClock);
     const auto fail = [pipeline, &monitorSink, &masterOutSink](core::Error error) -> Result<BuiltPipeline> {
         for (GstElement* sink : {monitorSink, masterOutSink}) {
             if (sink) {
@@ -1062,11 +1180,24 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
                      "enable-last-sample", FALSE, nullptr);
         gst_caps_unref(sinkCaps);
         gst_bin_add_many(bin, t[0], t[1], t[2], t[3], nullptr);
-        const bool withOutput = bus == application::AudioBus::Master && masterOutSink;
-        const bool linked =
-            withOutput ? gst_element_link_many(mixer, t[0], t[1], t[2], nullptr) &&
-                             addMasterOutput(bin, t[2], t[3], std::exchange(masterOutSink, nullptr), masterOutVolume)
-                       : gst_element_link_many(mixer, t[0], t[1], t[2], t[3], nullptr);
+        bool linked = false;
+        if (bus == application::AudioBus::Master) {
+            // level ─ tee ─ queue ─ appsink (the master to the hub); the master output's
+            // device branch joins the tee when it is on.
+            GstElement* tee = gst_element_factory_make("tee", kMasterTee);
+            GstElement* feed = gst_element_factory_make("queue", "master-feed");
+            if (tee && feed) {
+                g_object_set(tee, "allow-not-linked", TRUE, nullptr);
+                gst_bin_add_many(bin, tee, feed, nullptr);
+                linked = gst_element_link_many(mixer, t[0], t[1], t[2], tee, feed, t[3], nullptr);
+                if (linked && masterOutSink) {
+                    linked = attachOutputBranch(bin, kMasterTee, kMasterOutPrefix, std::exchange(masterOutSink, nullptr),
+                                                masterOutVolume, false);
+                }
+            }
+        } else {
+            linked = gst_element_link_many(mixer, t[0], t[1], t[2], t[3], nullptr);
+        }
         if (!linked || !addSilence(bin, mixer, sampleRate, busElementName(bus, "silence"))) {
             return fail(buildFailure());
         }
@@ -1092,25 +1223,28 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
     built.masterMixer = mixers[0];
     g_object_set(built.masterMixer, "emit-signals", TRUE, nullptr);
 
-    GstElement* monitorMixer = nullptr;
-    if (monitorSink) {
-        monitorMixer = makeMixer("monitor-mixer");
-        auto out = makeElements({"volume", "audioconvert", "audioresample"}, kModule);
-        if (!monitorMixer || !out) {
-            if (monitorMixer) {
-                gst_object_unref(gst_object_ref_sink(monitorMixer));
+    // The monitor's mix: mixer ─ volume ─ tee; its device branch joins the tee when it is on.
+    GstElement* monitorMixer = makeMixer("monitor-mixer");
+    GstElement* monitorVolume = gst_element_factory_make("volume", "monitor-volume");
+    GstElement* monitorTee = gst_element_factory_make("tee", kMonitorTee);
+    if (!monitorMixer || !monitorVolume || !monitorTee) {
+        for (GstElement* element : {monitorMixer, monitorVolume, monitorTee}) {
+            if (element) {
+                gst_object_unref(gst_object_ref_sink(element));
             }
-            return fail(monitorMixer ? out.error() : missingElement("audiomixer", kModule));
         }
-        auto& o = out.value();
-        gst_object_set_name(GST_OBJECT(o[0]), "monitor-volume");
-        g_object_set(o[0], "volume", clampVolume(monitorVolume), nullptr);
-        GstElement* sink = std::exchange(monitorSink, nullptr);
-        gst_bin_add_many(bin, monitorMixer, o[0], o[1], o[2], sink, nullptr);
-        if (!gst_element_link_many(monitorMixer, o[0], o[1], o[2], sink, nullptr) ||
-            !addSilence(bin, monitorMixer, sampleRate, "monitor-silence")) {
-            return fail(buildFailure());
-        }
+        return fail(missingElement(monitorMixer ? "tee" : "audiomixer", kModule));
+    }
+    g_object_set(monitorVolume, "volume", clampVolume(monitorGain), nullptr);
+    g_object_set(monitorTee, "allow-not-linked", TRUE, nullptr);
+    gst_bin_add_many(bin, monitorMixer, monitorVolume, monitorTee, nullptr);
+    if (!gst_element_link_many(monitorMixer, monitorVolume, monitorTee, nullptr) ||
+        !addSilence(bin, monitorMixer, sampleRate, "monitor-silence")) {
+        return fail(buildFailure());
+    }
+    if (monitorSink &&
+        !attachOutputBranch(bin, kMonitorTee, kMonitorPrefix, std::exchange(monitorSink, nullptr), -1.0, false)) {
+        return fail(buildFailure());
     }
 
     for (const QUuid& guest : mixMinus) {
@@ -1146,20 +1280,6 @@ void connectMixMinusSink(const SharedPtr& shared, const QUuid& guest, GstElement
     callbacks.new_sample = &onBusSample;
     gst_app_sink_set_callbacks(GST_APP_SINK(sink), &callbacks,
                                new BusSink{shared, application::mixMinusHubId(guest), nullptr, {}}, &deleteBusSink);
-}
-
-// Brings an element added to the running pipeline to the state the pipeline is going to
-// (its target: the pipeline may still wait for a sink to commit PLAYING, and then
-// gst_element_sync_state_with_parent would leave a live source waiting in PAUSED).
-bool startWithPipeline(GstElement* element, GstElement* pipeline)
-{
-    GST_OBJECT_LOCK(pipeline);
-    const GstState target = GST_STATE_TARGET(pipeline);
-    GST_OBJECT_UNLOCK(pipeline);
-    if (target < GST_STATE_PAUSED) {
-        return gst_element_sync_state_with_parent(element);
-    }
-    return gst_element_set_state(element, target) != GST_STATE_CHANGE_FAILURE;
 }
 
 // Takes a channel's branch to a mix-minus out of the running pipeline: the tee lets go of
@@ -1446,7 +1566,12 @@ GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor
             const bool masterListed = m_masterOutWaiting && !deviceMissing(m_masterOut.deviceId);
             if ((monitorListed || masterListed) && m_sampleRate > 0) {
                 qCInfo(lcAudio) << "A chosen output device is listed now; opening it";
-                rebuild();
+                if (monitorListed) {
+                    refreshOutput(Output::Monitor);
+                }
+                if (masterListed) {
+                    refreshOutput(Output::Master);
+                }
             }
         });
         // "Default output" follows the system's choice, also while running (a sound card
@@ -1456,7 +1581,12 @@ GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor
             const bool masterFollows = m_masterOut.enabled && m_masterOut.deviceId.isEmpty() && masterOutputActive();
             if ((monitorFollows || masterFollows) && m_sampleRate > 0) {
                 qCInfo(lcAudio) << "The system's default output changed; the outputs that follow it move there";
-                rebuild();
+                if (monitorFollows) {
+                    refreshOutput(Output::Monitor);
+                }
+                if (masterFollows) {
+                    refreshOutput(Output::Master);
+                }
             }
         });
     }
@@ -1558,9 +1688,8 @@ void GstAudioEngine::setMonitor(const audio::MonitorSettings& monitor)
         m_monitorFailed = false;
         m_monitorRetries = 0;
         m_monitorRetry.stop();
-        if (m_sampleRate > 0) {
-            rebuild();
-        }
+        refreshOutput(Output::Monitor);
+        clearOutputMessage();
         return;
     }
     if (previous.volume != monitor.volume && m_pipeline) {
@@ -1578,9 +1707,8 @@ void GstAudioEngine::setMasterOutput(const audio::OutputSettings& output)
         m_masterOutFailed = false;
         m_masterOutRetries = 0;
         m_masterOutRetry.stop();
-        if (m_sampleRate > 0) {
-            rebuild();
-        }
+        refreshOutput(Output::Master);
+        clearOutputMessage();
         return;
     }
     if (previous.volume != output.volume && m_pipeline) {
@@ -1610,11 +1738,11 @@ bool GstAudioEngine::monitorActive() const
     if (!m_pipeline) {
         return false;
     }
-    GstElement* mixer = gst_bin_get_by_name(GST_BIN(m_pipeline), "monitor-mixer");
-    if (mixer) {
-        gst_object_unref(mixer);
+    GstElement* sink = gst_bin_get_by_name(GST_BIN(m_pipeline), "monitor-out-sink");
+    if (sink) {
+        gst_object_unref(sink);
     }
-    return mixer != nullptr;
+    return sink != nullptr;
 }
 
 audio::AudioLevels GstAudioEngine::levels() const
@@ -1664,7 +1792,7 @@ bool GstAudioEngine::deviceMissing(const QString& deviceId) const
 
 GstElement* GstAudioEngine::makeMonitorSink() const
 {
-    return makeOutputSink(m_monitor.deviceId, "monitor-sink", "Monitor");
+    return makeOutputSink(m_monitor.deviceId, "monitor-out-sink", "Monitor");
 }
 
 GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* name, const char* what) const
@@ -1691,11 +1819,17 @@ GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* 
     return sink;
 }
 
-void GstAudioEngine::masterOutputFailed(const QString& message)
+void GstAudioEngine::masterOutputFailed(const QString& message, bool rebuildPipeline)
 {
     m_masterOutFailed = true;
-    rebuild();
-    setStatus(audio::AudioStatus::Starting, message);
+    if (rebuildPipeline) {
+        rebuild();
+        setStatus(audio::AudioStatus::Starting, message);
+    } else {
+        refreshOutput(Output::Master);
+        setStatus(status() == audio::AudioStatus::Running ? audio::AudioStatus::Running : audio::AudioStatus::Starting,
+                  message);
+    }
     const int delay = kOutputRetryMs[std::min<std::size_t>(m_masterOutRetries, std::size(kOutputRetryMs) - 1)];
     if (m_masterOut.enabled) {
         qCInfo(lcAudio) << "Master output tried again in" << delay / 1000 << "s";
@@ -1711,14 +1845,20 @@ void GstAudioEngine::retryMasterOutput()
     ++m_masterOutRetries;
     qCInfo(lcAudio) << "Trying the master output again (" << m_masterOutRetries << ")";
     m_masterOutFailed = false;
-    rebuild();
+    refreshOutput(Output::Master);
 }
 
-void GstAudioEngine::monitorFailed(const QString& message)
+void GstAudioEngine::monitorFailed(const QString& message, bool rebuildPipeline)
 {
     m_monitorFailed = true;
-    rebuild();
-    setStatus(audio::AudioStatus::Starting, message);
+    if (rebuildPipeline) {
+        rebuild();
+        setStatus(audio::AudioStatus::Starting, message);
+    } else {
+        refreshOutput(Output::Monitor);
+        setStatus(status() == audio::AudioStatus::Running ? audio::AudioStatus::Running : audio::AudioStatus::Starting,
+                  message);
+    }
     // Sooner when an output device comes or goes.
     const int delay = kOutputRetryMs[std::min<std::size_t>(m_monitorRetries, std::size(kOutputRetryMs) - 1)];
     if (m_monitor.enabled) {
@@ -1735,12 +1875,57 @@ void GstAudioEngine::retryMonitor()
     ++m_monitorRetries;
     qCInfo(lcAudio) << "Trying the monitor output again (" << m_monitorRetries << ")";
     m_monitorFailed = false;
-    rebuild();
+    refreshOutput(Output::Monitor);
+}
+
+void GstAudioEngine::refreshOutput(Output output)
+{
+    if (!m_pipeline) {
+        return; // opened when the pipeline is built
+    }
+    const bool monitor = output == Output::Monitor;
+    const bool enabled = monitor ? m_monitor.enabled : m_masterOut.enabled;
+    bool& failed = monitor ? m_monitorFailed : m_masterOutFailed;
+    GstElement* sink = nullptr;
+    if (enabled && !failed) {
+        sink = monitor ? makeMonitorSink() : makeOutputSink(m_masterOut.deviceId, "master-out-sink", "Master output");
+        if (!sink) {
+            qCWarning(lcAudio) << "No audio output element available for" << (monitor ? "monitoring" : "the master output");
+            failed = true;
+        }
+    }
+    (monitor ? m_monitorWaiting : m_masterOutWaiting) =
+        enabled && !failed && deviceMissing(monitor ? m_monitor.deviceId : m_masterOut.deviceId);
+    GstElement* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
+    const char* tee = monitor ? kMonitorTee : kMasterTee;
+    const char* prefix = monitor ? kMonitorPrefix : kMasterOutPrefix;
+    const double volume = monitor ? -1.0 : m_masterOut.volume;
+    m_executor.post([pipeline, tee, prefix, sink, volume, monitor]() {
+        detachOutputBranch(pipeline, tee, prefix);
+        if (sink) {
+            const bool opened = attachOutputBranch(GST_BIN(pipeline), tee, prefix, sink, volume, true);
+            if (!opened) {
+                detachOutputBranch(pipeline, tee, prefix);
+            }
+            gst_element_post_message(pipeline, gst_message_new_application(
+                                                   GST_OBJECT(pipeline),
+                                                   gst_structure_new(opened ? kOutputOpened : kOutputFailed, "monitor",
+                                                                     G_TYPE_BOOLEAN, monitor, nullptr)));
+        }
+        gst_object_unref(pipeline);
+    });
+}
+
+void GstAudioEngine::clearOutputMessage()
+{
+    if (status() == audio::AudioStatus::Running && !m_monitorFailed && !m_masterOutFailed) {
+        setStatus(audio::AudioStatus::Running);
+    }
 }
 
 GstElement* GstAudioEngine::monitorSinkForTests() const
 {
-    return m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), "monitor-sink") : nullptr;
+    return m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), "monitor-out-sink") : nullptr;
 }
 
 void GstAudioEngine::rebuild()
@@ -1890,10 +2075,12 @@ void GstAudioEngine::handleBusMessage(GstMessage* message)
         if (newState == GST_STATE_PLAYING && !m_monitorFailed && m_monitorRetries > 0 && monitorActive()) {
             qCInfo(lcAudio) << "Monitor output back after" << m_monitorRetries << "tries";
             m_monitorRetries = 0;
+            clearOutputMessage();
         }
         if (newState == GST_STATE_PLAYING && !m_masterOutFailed && m_masterOutRetries > 0 && masterOutputActive()) {
             qCInfo(lcAudio) << "Master output back after" << m_masterOutRetries << "tries";
             m_masterOutRetries = 0;
+            clearOutputMessage();
         }
         return;
     }
@@ -1905,14 +2092,35 @@ void GstAudioEngine::handleBusMessage(GstMessage* message)
             }
             return;
         }
+        if (structure && gst_structure_has_name(structure, kOutputOpened)) {
+            gboolean monitor = FALSE;
+            gst_structure_get_boolean(structure, "monitor", &monitor);
+            int& retries = monitor ? m_monitorRetries : m_masterOutRetries;
+            if (retries > 0) {
+                qCInfo(lcAudio) << (monitor ? "Monitor output" : "Master output") << "back after" << retries << "tries";
+                retries = 0;
+            }
+            clearOutputMessage();
+            return;
+        }
+        if (structure && gst_structure_has_name(structure, kOutputFailed)) {
+            gboolean monitor = FALSE;
+            gst_structure_get_boolean(structure, "monitor", &monitor);
+            if (monitor && m_monitor.enabled && !m_monitorFailed) {
+                monitorFailed(tr("Monitor output unavailable."));
+            } else if (!monitor && m_masterOut.enabled && !m_masterOutFailed) {
+                masterOutputFailed(tr("Master output unavailable."));
+            }
+            return;
+        }
         if (structure && gst_structure_has_name(structure, kStateChangeFailed)) {
             if (m_monitor.enabled && !m_monitorFailed) {
                 // Most likely the monitor device refused to open: retry without it.
-                monitorFailed(tr("Monitor output unavailable."));
+                monitorFailed(tr("Monitor output unavailable."), true);
                 return;
             }
             if (m_masterOut.enabled && !m_masterOutFailed) {
-                masterOutputFailed(tr("Master output unavailable."));
+                masterOutputFailed(tr("Master output unavailable."), true);
                 return;
             }
             teardown(false);
