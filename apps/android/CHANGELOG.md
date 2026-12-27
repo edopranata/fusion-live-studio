@@ -14,3 +14,6 @@ All notable changes are recorded here. Format based on Keep a Changelog. Release
   show (Program and its sound without the phone's own) back on the phone, ON AIR while the
   host has the phone on Program. Microphone and show sound can be muted; the screen stays
   on; landscape.
+- The log (`adb logcat FusionCall:V`) gives the call's statistics every 5 s (frames
+  encoded and sent, picture size, encoder, keyframes and PLI/NACK from the host, Program
+  decoded, sound packets) and its events: call number, on air, camera switch, end.

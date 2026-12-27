@@ -147,7 +147,11 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
             call.acceptAnswer(answer)
             call.setMicrophoneMuted(_state.value.microphoneMuted)
             call.setShowMuted(_state.value.showMuted)
-            Log.i(TAG, "Answer from ${link.forLog()}: picture ${answer.videoHeight} lines")
+            Log.i(
+                TAG,
+                "Call ${_state.value.callNumber}: answer from ${link.forLog()}, picture ${answer.videoHeight} lines, " +
+                    "at most ${answer.videoMaxBitrate / 1000} kbit/s",
+            )
         } catch (e: Exception) {
             end(e.message ?: "The call could not be started.", problem = true)
             return
@@ -157,8 +161,10 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun pollStatus(guest: GuestApi) {
         var misses = 0
+        var tick = 0
         while (currentCoroutineContextActive()) {
             delay(1000)
+            if (++tick % 5 == 0) session?.logStatistics()
             val status = try {
                 withContext(Dispatchers.IO) { guest.status(guestSession) }.also { misses = 0 }
             } catch (e: Exception) {
@@ -177,6 +183,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 return
             }
+            if (status.onAir != _state.value.onAir) Log.i(TAG, if (status.onAir) "On air" else "Off air")
             _state.update { it.copy(onAir = status.onAir) }
         }
     }
@@ -213,13 +220,17 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchCamera() {
-        session?.switchCamera { front -> viewModelScope.launch { _state.update { it.copy(frontCamera = front) } } }
+        session?.switchCamera { front ->
+            Log.i(TAG, "Camera switched to the ${if (front) "front" else "back"} one")
+            viewModelScope.launch { _state.update { it.copy(frontCamera = front) } }
+        }
     }
 
     /** Leave pressed. */
     fun leave() = end("You left the call.", problem = false)
 
     private fun end(message: String, problem: Boolean) {
+        if (session != null) Log.i(TAG, "Call ends: $message")
         val guest = api
         val left = guestSession
         guestSession = ""

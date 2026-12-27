@@ -164,6 +164,42 @@ class CallSession(
         }
     }
 
+    /**
+     * One log line about what the call sends and receives (for checks with a phone): frames
+     * encoded and sent, picture size, encoder, keyframes the host asked for, and the frames of
+     * the host's picture decoded here.
+     */
+    fun logStatistics() {
+        val connection = peer ?: return
+        connection.getStats { report ->
+            val parts = mutableListOf<String>()
+            for (stats in report.statsMap.values) {
+                val m = stats.members
+                val kind = m["kind"] as? String ?: continue
+                when (stats.type) {
+                    "outbound-rtp" -> if (kind == "video") {
+                        parts += "sent video: ${m["framesEncoded"]} encoded, ${m["framesSent"]} sent, " +
+                            "${m["frameWidth"]}x${m["frameHeight"]} at ${m["framesPerSecond"] ?: 0} fps, " +
+                            "${kib(m["bytesSent"])} KiB, encoder ${m["encoderImplementation"]}, " +
+                            "keyframes ${m["keyFramesEncoded"]}, PLI ${m["pliCount"]}, NACK ${m["nackCount"]}, " +
+                            "limited by ${m["qualityLimitationReason"]}, active ${m["active"]}"
+                    } else {
+                        parts += "sent sound: ${m["packetsSent"]} packets, ${kib(m["bytesSent"])} KiB"
+                    }
+                    "inbound-rtp" -> if (kind == "video") {
+                        parts += "Program: ${m["framesDecoded"]} decoded, ${m["frameWidth"]}x${m["frameHeight"]}, " +
+                            "${kib(m["bytesReceived"])} KiB, lost ${m["packetsLost"]}"
+                    } else {
+                        parts += "show sound: ${m["packetsReceived"]} packets, lost ${m["packetsLost"]}"
+                    }
+                }
+            }
+            Log.i(TAG, "Statistics: " + parts.sorted().joinToString("; "))
+        }
+    }
+
+    private fun kib(bytes: Any?): Long = ((bytes as? Number)?.toLong() ?: 0L) / 1024
+
     fun setProgramSink(sink: VideoSink?) {
         programSink?.let { remoteVideo?.removeSink(it) }
         programSink = sink
