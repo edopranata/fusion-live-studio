@@ -86,7 +86,10 @@ Response request(QNetworkAccessManager& network, const QByteArray& method, const
 class FakeGuest {
 public:
     // losesPackets: some of the picture's packets are lost on the way, once (as over Wi-Fi).
-    explicit FakeGuest(bool takesReturn = true, bool losesPackets = false)
+    // missesFirstPicture: the first packets of the picture, its first keyframe among them,
+    // never arrive (sent before the host listened, or lost), so no loss shows at the host.
+    explicit FakeGuest(bool takesReturn = true, bool losesPackets = false, bool missesFirstPicture = false)
+        : m_missesFirstPicture(missesFirstPicture)
     {
         // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
         m_pipeline = gst_parse_launch(
@@ -104,7 +107,7 @@ public:
         gst_pad_add_probe(encoded, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM, &FakeGuest::countKeyframeRequests, this, nullptr);
         gst_object_unref(encoded);
         gst_object_unref(encoder);
-        if (losesPackets) {
+        if (losesPackets || missesFirstPicture) {
             GstElement* payloader = gst_bin_get_by_name(GST_BIN(m_pipeline), "pay");
             GstPad* packets = gst_element_get_static_pad(payloader, "src");
             gst_pad_add_probe(packets, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
@@ -268,7 +271,11 @@ private:
     }
     // After the call has started, 20 packets in a row never arrive. The payloader sends
     // packets one by one or in lists (several packets of one picture).
-    [[nodiscard]] bool lost() { return isLost(++m_packets); }
+    [[nodiscard]] bool lost()
+    {
+        const int packet = ++m_packets;
+        return m_missesFirstPicture ? packet <= kMissedFirstPackets : isLost(packet);
+    }
     static bool isLost(int packet) { return packet > kFirstLostPacket && packet <= kFirstLostPacket + 20; }
     static GstPadProbeReturn loseSomePackets(GstPad*, GstPadProbeInfo* info, gpointer data)
     {
@@ -288,12 +295,14 @@ private:
         return guest->lost() ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
     }
     static constexpr int kFirstLostPacket = 100;
+    static constexpr int kMissedFirstPackets = 40;
 
     GstElement* m_pipeline = nullptr;
     GstElement* m_webrtc = nullptr;
     gint64 m_soundEnd = -1; // streaming thread only
     std::atomic<int> m_keyframeRequests{0};
     std::atomic<int> m_packets{0};
+    bool m_missesFirstPicture = false;
 };
 
 // Publishes Program (grey 1280×720 NV12 at 30 fps) to the video hub and a mix-minus (10 ms
@@ -638,6 +647,25 @@ TEST_F(RemoteGuestTest, LostPacketsAreAskedForAgainAndBringANewKeyframe)
     ASSERT_TRUE(QTest::qWaitFor([this, frames] { return m_frames > frames + 30; }, kTimeoutMs))
         << "the picture goes on after the keyframe";
     EXPECT_EQ(m_source->status(), InputStatus::Running);
+}
+
+TEST_F(RemoteGuestTest, MissedFirstKeyframeIsAskedForUntilThePictureComes)
+{
+    startInput();
+    FakeGuest fake(true, false, true); // its first keyframe never arrives; it makes no other by itself
+    join(fake);
+    // Nothing looks lost at the host (the first packets it sees follow each other). A keyframe
+    // is asked for because no picture has come yet: by the depayloader (GStreamer 1.28 asks
+    // when the first packets are no keyframe) or by the host after a second. Seen with a
+    // phone that left and joined again: 76 s without a picture.
+    ASSERT_TRUE(QTest::qWaitFor([&fake] { return fake.keyframeRequests() > 0; }, kTimeoutMs))
+        << "packets " << fake.packetsSent();
+    ASSERT_TRUE(QTest::qWaitFor([this] { return m_frames > 10; }, kTimeoutMs)) << "the picture comes";
+    EXPECT_EQ(m_source->status(), InputStatus::Running);
+    // Once the picture is there, the host stops asking.
+    const int asked = fake.keyframeRequests();
+    QTest::qWait(2500);
+    EXPECT_LE(fake.keyframeRequests(), asked + 1);
 }
 
 TEST_F(RemoteGuestTest, CertificateIsKeptForTheNextStart)
