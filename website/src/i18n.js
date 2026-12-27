@@ -20,7 +20,7 @@ const messages = {
     },
     sources: {
       title: 'Bring in every source',
-      items: ['USB cameras', 'IP cameras (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture cards', 'Microphones', 'Video files', 'Pictures', 'Web pages', 'PDF', 'PowerPoint', 'Tickers', 'Lower thirds', 'Countdowns', 'Credits', 'Window capture'],
+      items: ['USB cameras', 'IP cameras (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture cards', 'Microphones', 'Video files', 'Pictures', 'Web pages', 'PDF', 'PowerPoint', 'Tickers', 'Lower thirds', 'Countdowns', 'Credits', 'Window capture', 'Image slideshows', 'Audio playlists', 'Audio visualizers', 'Remote guests'],
     },
     how: {
       title: 'From setup to on air in three steps',
@@ -48,6 +48,7 @@ const messages = {
             'Scenes with layers: picture-in-picture, chroma key, crop',
             'Eight overlay layers over Program',
             'Multiview and full-screen output on a second display',
+            'MIDI controller for CUT, AUTO, Preview and faders (macOS and Windows)',
           ],
         },
         {
@@ -60,6 +61,8 @@ const messages = {
             'NDI sources in, Program out as NDI',
             'Video and sound files with play, loop and auto play on air',
             'Web pages, PDF and PowerPoint slides',
+            'Image slideshows with transitions, audio playlists with a picture of the sound',
+            'Remote guests from a phone or computer on the local network, by a link in the browser',
             'Text graphics: ticker, lower third, clock, countdown, rolling credits',
             'Windows of other apps, with their sound (macOS and Windows)',
           ],
@@ -72,6 +75,7 @@ const messages = {
             'Gate, EQ, compressor, pan and delay per channel',
             'Limiter on every bus, loudness meter (LUFS)',
             'Monitoring on headphones or speakers',
+            'Audio visualizer of a bus, also with a transparent background',
             'Master output to its own sound device',
             'Delay and sound offset per input to keep lips in sync',
           ],
@@ -152,7 +156,7 @@ const messages = {
     },
     sources: {
       title: 'Semua sumber bisa masuk',
-      items: ['Kamera USB', 'Kamera IP (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture card', 'Mikrofon', 'File video', 'Gambar', 'Halaman web', 'PDF', 'PowerPoint', 'Ticker', 'Lower third', 'Hitung mundur', 'Credits', 'Tangkapan jendela'],
+      items: ['Kamera USB', 'Kamera IP (RTSP)', 'PTZ (ONVIF)', 'NDI', 'Capture card', 'Mikrofon', 'File video', 'Gambar', 'Halaman web', 'PDF', 'PowerPoint', 'Ticker', 'Lower third', 'Hitung mundur', 'Credits', 'Tangkapan jendela', 'Slideshow gambar', 'Playlist audio', 'Visualizer audio', 'Tamu jarak jauh'],
     },
     how: {
       title: 'Dari persiapan sampai on air dalam tiga langkah',
@@ -180,6 +184,7 @@ const messages = {
             'Scene berlapis: picture-in-picture, chroma key, crop',
             'Delapan layer overlay di atas Program',
             'Multiview dan output layar penuh di layar kedua',
+            'MIDI controller untuk CUT, AUTO, Preview dan fader (macOS dan Windows)',
           ],
         },
         {
@@ -192,6 +197,8 @@ const messages = {
             'Sumber NDI masuk, Program keluar sebagai NDI',
             'File video dan suara dengan play, loop dan putar otomatis saat on air',
             'Halaman web, slide PDF dan PowerPoint',
+            'Slideshow gambar dengan transisi, playlist audio dengan gambar suara',
+            'Tamu jarak jauh dari HP atau komputer di jaringan lokal, lewat link di browser',
             'Grafis teks: ticker, lower third, jam, hitung mundur, credits bergulir',
             'Jendela aplikasi lain, beserta suaranya (macOS dan Windows)',
           ],
@@ -204,6 +211,7 @@ const messages = {
             'Gate, EQ, compressor, pan dan delay per channel',
             'Limiter di setiap bus, meter loudness (LUFS)',
             'Monitoring lewat headphone atau speaker',
+            'Visualizer audio dari sebuah bus, juga dengan latar transparan',
             'Master output ke perangkat suara tersendiri',
             'Delay dan geser suara per input agar gerak bibir pas',
           ],

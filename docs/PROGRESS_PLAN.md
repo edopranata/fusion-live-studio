@@ -3,7 +3,7 @@
 Last updated: 2026-12-25
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
-pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
+pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25, 0.4.0 prepared on 2026-12-27. The notes below on M7 parts are from 2026-12-12/13.
 
 M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
@@ -953,6 +953,13 @@ a later change.
   Lucide icons, WebP) and texts for credits, shared cameras, window capture on Windows,
   master output, delay and sound offset per input (English, Indonesian). The tag
   `desktop-v0.3.0` follows after the user's approval.
+- Release 0.4.0 prepared (user request 2026-12-27): version 0.4.0 in
+  `apps/desktop/CMakeLists.txt` and the website package; the changelog's work since 0.3.0
+  in one `[0.4.0]` section with a summary. Website and README: texts for image
+  slideshows, audio playlists, the audio visualizer, remote guests and the MIDI controller
+  (English, Indonesian); the screenshot of 0.3.0 is kept (the main window looks the same).
+  The tag `desktop-v0.4.0` follows after the Windows pull requests (virtual camera, exit
+  while NDI runs) are merged and the user approves.
 - CI off Node.js 20 (user request 2026-12-25, after GitHub's deprecation warnings): newest
   majors of the official actions (all Node.js 24), website on Node.js 24, MSVC environment by
   `scripts/ci/windows_msvc_env.ps1` instead of `ilammy/msvc-dev-cmd`. Checked by the
