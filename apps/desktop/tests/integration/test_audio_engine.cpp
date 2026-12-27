@@ -962,6 +962,8 @@ TEST_F(AudioEngineTest, RemoteGuestHearsTheMasterWithoutItsOwnSound)
     state.mixMinus.clear();
     m_engine->setState(state);
     ASSERT_TRUE(waitForMaster(kAudible));
+    // The mix-minus leaves on the pipeline's thread; a block on its way may still come.
+    QTest::qWait(200);
     const int published = minusBlocks.load();
     QTest::qWait(300);
     EXPECT_EQ(minusBlocks.load(), published);
