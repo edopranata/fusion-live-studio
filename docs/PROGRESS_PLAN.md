@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
@@ -31,6 +31,8 @@ parts" below). No code for them yet. **MIDI controller** started on 2026-12-25 o
 in parts, after the user asked to go on with the rest of M7 ("M7m: MIDI controller" below).
 **Remote guest** started on 2026-12-25 on the Mac, in parts ("M7n: Remote guest" below):
 part 1 (local network) and part 2 (the guest sees and hears the show) are implemented.
+**Android camera** (A1, *Fusion Live Camera* in `apps/android`) started on 2026-12-27:
+part 1 (a phone joins a remote guest input over WebRTC) is implemented ("A1" below).
 
 ## M0: Development environment: Done
 
@@ -1462,6 +1464,44 @@ runs. The guest's name is not logged.
 | Add Input › Network › Remote Guest, the dialog with the links and Copy, tile menu (Guest Link…, Disconnect Guest) | Done | User's check on Windows 2026-12-26: link, join, fade to Program, Disconnect Guest, join again |
 | Phone (Safari, Chrome) and second computer on the same network | Partly checked | User's phone on Windows 2026-12-26: works; picture 30 fps after the first seconds; the sound breaks up in the first 10 s of a call (open) |
 | Windows and Linux | Implemented | Builds on CI (OpenSSL and GStreamer WebRTC optional: without them the input says why) |
+
+## A1: Android camera, part 1 (2026-12-27): Implemented (needs a check with a phone)
+
+Asked by the user (2026-12-27: a phone's camera shown in Fusion; NDI first asked, WebRTC
+chosen after the recommendation: full NDI needs 100–150 Mbps over Wi-Fi, NDI|HX probably
+needs a paid SDK, and bundling the NDI SDK in a GPL app needs an exception). Name *Fusion
+Live Camera*, application id `io.github.fusionlivestudio.camera` (user's choice). The app
+joins a remote guest input exactly as the guest page does (`apps/desktop/src/guest`): no
+desktop change. Kotlin, Jetpack Compose, `stream-webrtc-android` (libwebrtc), OkHttp. The
+desktop's guest server always listens on every address, so a call between the app and the
+desktop was not run by Claude (guest ports are never opened on the user's network from
+Claude's runs): the user checks it with a phone.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Guest link read from typed or shared text (https only, `/guest/<22-character token>`, IPv6 in brackets); token never logged in full | Done | `GuestLinkTest.*` |
+| Host's answer and status read as the desktop writes them; its error messages shown | Done | `GuestApiTest.*` |
+| Host certificate trusted on first use, pinned per host and port; an unknown or changed one stops the call until the user accepts it (fingerprint shown) | Done (first use) | `GuestApiTest.FingerprintIsSha256InHexPairs`; phone check 2026-12-27: trusted once, later joins without asking; a changed certificate not tried yet |
+| Camera (back first) and microphone to the host: one bundle, sendrecv, VP8 and Opus first, offer after ICE gathering (at most 3 s), picture size and bit rate from the answer | Done, one case open | Phone check 2026-12-27 (Android 16, over the user's Wi-Fi): 1280×720 at 30 fps after the bandwidth estimate rose (640×360 → 960×540 → 1280×720 in about 20 s), the desktop showed 28–30 fps. VP8 is encoded in software (libvpx) on that phone. Once, after leaving and joining again, the desktop showed no picture for 76 s while the phone sent (not repeated in a second try; the desktop now asks for a keyframe and logs the first picture's timing, #68). The desktop logged the phone's sound breaking 5–6 times in 10 s at the start of a call, then 2 |
+| Program and mix-minus from the host; ON AIR from the status every second; replaced link and ended call explained; leave tells the host | Done (picture, ON AIR, leave) | Phone check 2026-12-27: Program 640×360 at 30 fps with 0 packets lost; ON AIR while on Program (user, log); leave and join again logged on both sides. Hearing the show without echo not confirmed yet |
+| Front/back camera, microphone mute, show sound mute; screen stays on; landscape; the show's sound on the loudspeaker or headphones | Done (camera switch, microphone mute) | Phone check 2026-12-27: front and back camera switched in about 0.2 s during the call; microphone muted and unmuted. The front camera fell to 15 fps in a dim room (capture range 5–30 fps) |
+| CI: build, unit tests, lint (warnings as errors) | Done | `.github/workflows/android.yml`; local run on the Mac |
+| Statistics in the log every 5 s (frames encoded and sent, size, encoder, keyframes, PLI and NACK from the host, Program decoded, sound packets) and the call's events (call number, on air, camera switch, end) | Done | `adb logcat FusionCall:V`; used in the phone check |
+
+## A1: Android camera, part 2: QR code of the guest link (2026-12-27): Done (checked with a phone)
+
+Asked by the user (2026-12-27, "lanjut kerjakan Android part berikutnya"). The desktop shows
+the guest link as a QR code (branch `feature/guest-link-qr`, Project Nayuki's qrcodegen,
+MIT); the app scans it with CameraX and ZXing (Apache-2.0; not ML Kit, which is
+proprietary). A fixed 30 fps camera range and H.264 were looked at and not done in this
+part: WebRTC's Camera2 capturer chooses the frame rate range itself (a low minimum, so the
+picture stays bright in dim light; a fixed 30 needs a capturer of the app's own), and the
+desktop takes only VP8 from guests (H.264 needs a desktop change first).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| The QR code of a guest link is read from a camera picture (rows wider than the picture); a picture without one, or too small a buffer, gives nothing | Done | `QrDecoderTest.*` |
+| Scan QR code on the first screen: the back camera, the first guest link found fills in the link; other QR codes are passed by; Cancel and Back return; the camera permission is asked for when scanning | Done (scan and join) | Phone check 2026-12-27 (Android 16 phone, desktop's QR Code of #69 on the Mac's screen): the code was read within about 2 s, the link filled in, Join; twice, both calls fine (first picture of the guest 1–3 ms after its first packets, no keyframe requests; Program 640×360 with nothing lost; ON AIR). The phone's camera gave 18–28 fps in the evening light (range chosen by WebRTC, see above) |
 
 ## Deferred M7 parts (2026-12-12)
 

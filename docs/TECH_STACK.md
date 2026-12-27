@@ -22,6 +22,10 @@
 | Credential store | QtKeychain (macOS Keychain, Windows Credential Manager, Linux Secret Service / KWallet) | 0.18.0 (Homebrew); CI builds 0.15.0 from source | M6 |
 | Display sleep prevention | macOS IOKit power assertion; Windows `SetThreadExecutionState`; Linux Qt D-Bus (`org.freedesktop.ScreenSaver`, GNOME session manager) | system / Qt | M7b |
 | Website | Vue 3 + Vite in `website/`, published on GitHub Pages by `.github/workflows/pages.yml` (public repository only); texts in English and Indonesian (`website/src/i18n.js`) | Vue 3.5.47, Vite 8.4.3 | M9 |
+| Android app (`apps/android`, Fusion Live Camera) | Kotlin, Jetpack Compose (Material 3), AndroidX Activity and Lifecycle; built with Gradle and the Android Gradle Plugin; minSdk 26 (Android 8), target 37 | Kotlin 2.5.0, Compose BOM 2026.09.00 (newer ones need compileSdk 37.1), AGP 9.5.3, Gradle 9.9.4 | A1 |
+| Android WebRTC | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) (prebuilt libwebrtc for Android: camera capture, VP8/H.264 hardware encoders, Opus, echo cancellation). Purpose: the guest call to the desktop's remote guest input. Maintained (GetStream, follows libwebrtc) | 1.3.10 | A1 |
+| Android HTTP | [OkHttp](https://square.github.io/okhttp/) (with Okio): the guest server's requests over HTTPS with the pinned certificate | 5.5.1 | A1 |
+| Android QR scanning | AndroidX CameraX (preview and image analysis of the back camera) and [ZXing](https://github.com/zxing/zxing) core (QR decoding in Java, no Google Play services; ML Kit was not taken: proprietary, needs Play services). Apache-2.0 both; all Android versions of the app | CameraX 1.7.0, ZXing 3.6.0 | A1 |
 | Editor | VS Code (CMake Tools, clangd, Qt extensions) | — | M0 |
 
 ## Third-party licenses
@@ -73,7 +77,13 @@ Reviewed (2026-12-24): NDI runtime download. NDI's SDK documentation (Software D
 allows giving users a link to NDI's own download of its runtime; Fusion Live Studio only
 links to it (installer task and *Get NDI Runtime*) and never ships it, which also keeps the
 GPL package free of proprietary parts. Not yet reviewed (needed later): NDI SDK
-redistribution (only if the runtime is ever bundled), WebRTC library, MIDI library, AI model runtimes and model licenses.
+redistribution (only if the runtime is ever bundled), MIDI library, AI model runtimes and model licenses.
+
+Reviewed (2026-12-27): the Android app's libraries. stream-webrtc-android is Apache-2.0;
+the libwebrtc inside it is BSD-3-Clause with Google's patent grant, and carries libvpx
+(BSD-3-Clause), Opus (BSD-3-Clause), BoringSSL (OpenSSL/ISC) and others under permissive
+licenses; AndroidX, Kotlin and OkHttp are Apache-2.0. All are compatible with
+GPL-3.0-or-later. The NDI SDK is not used on Android (see A1 in `docs/PROGRESS_PLAN.md`).
 
 ## Adding a dependency
 

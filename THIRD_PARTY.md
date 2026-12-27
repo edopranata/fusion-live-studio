@@ -96,6 +96,23 @@ CoreFoundation, VideoToolbox, Keychain), Windows and Linux desktops carry no obl
 | GStreamer 1.28.9 official MSVC binaries: its DLLs, plugins (GTK, Python and Qt plugins left out), plugin scanner, GIO modules and CA certificates; they include x264 (GPL-2.0-or-later) and FFmpeg's libraries | LGPL-2.1-or-later; GPL parts as listed above |
 | Microsoft Visual C++ runtime (app-local DLLs from Visual Studio 2022) | Microsoft Visual C++ Redistributable license (redistributable files) |
 
+## Inside the Android app only (Fusion Live Camera, `apps/android`)
+
+| Component | Use | License |
+|---|---|---|
+| Kotlin standard library, kotlinx.coroutines | Language runtime | Apache-2.0 |
+| AndroidX: Jetpack Compose (UI, Material 3), Activity, Lifecycle, Core | User interface | Apache-2.0 |
+| [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | WebRTC call to the desktop (camera, encoders, Opus, echo cancellation) | Apache-2.0; the libwebrtc inside: BSD-3-Clause with patent grant, including libvpx and Opus (BSD-3-Clause), BoringSSL (OpenSSL / ISC) and other permissive parts |
+| [OkHttp](https://square.github.io/okhttp/) 5.5.1 with Okio | HTTPS requests to the guest server | Apache-2.0 |
+| AndroidX CameraX 1.7.0 (camera2, lifecycle, view) | Camera picture for scanning the QR code of a guest link | Apache-2.0 |
+| [ZXing](https://github.com/zxing/zxing) core 3.6.0 | Reading the QR code of a guest link | Apache-2.0 |
+| [Lucide](https://lucide.dev) "video" icon (launcher icon, redrawn as a vector) | Icon | ISC |
+
+Only for building and testing the Android app: Gradle and its wrapper (Apache-2.0), the
+Android Gradle Plugin and Android SDK tools (Apache-2.0; the SDK under the Android Software
+Development Kit License Agreement), JUnit 4 (EPL-1.0), org.json (public domain), and in CI
+actions/setup-java (MIT), android-actions/setup-android (MIT), gradle/actions (MIT).
+
 ## What this means for a release
 
 - **Source only:** keep `third_party/pptx-renderer` and `third_party/qrcodegen` with their license files.
