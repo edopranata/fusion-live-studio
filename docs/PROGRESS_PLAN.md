@@ -1411,7 +1411,7 @@ stream whose payload type differs: checked with a prototype); Program is sent ba
 (640 wide, VP8 at 0.8 Mbit/s, at most 30 fps) to leave room for the guest's picture; the
 mix-minus is the master (with its fader and AFV) without the guest's own channel, made in
 the audio engine per remote guest input; a guest added or removed builds the audio
-pipeline again (a short break in the sound, only then); on air is told to every source
+pipeline again (a short break in the sound, only then; since 2026-12-27 the mix-minus joins the running mix, see below); on air is told to every source
 by the `PlaybackDirector` (Program, visible layers, both sides of a transition); the page
 asks every second.
 
@@ -1434,6 +1434,8 @@ asks every second.
 | Camera and microphone choice on the page (front/back on a phone), also during the call | Implemented | Needs a check with a phone |
 | Echo: the show's sound from the guest's speaker in their microphone | Implemented | Browser echo cancellation; needs a check with a phone (headphones advised on the page) |
 | Quality choice in the Remote Guest dialog | Implemented | Needs a check in the native app |
+| A remote guest input added or removed no longer breaks the sound (reported by the user 2026-12-27: the show's sound and the guest's return broke at every add or remove). Its mix-minus joins or leaves the running mix instead of a new audio pipeline | Done | `AudioEngineTest.GuestsJoinAndLeaveTheMixWithoutInterruptingIt` (longest master pause 21 ms, the new mix-minus at 80–120 blocks a second), `AudioEngineTest.ChannelAddedWhileRunningIsHeard`; needs a check in the native app. Master output and monitor on/off still build it again: part 2 |
+| A guest whose sound does not come still brings its picture (seen 2026-12-27 with a phone: its microphone sent nothing after the input was removed and added again; the input stayed "starting" with no picture and the guest heard nothing back). The guest's appsinks no longer wait for each other | Done | `RemoteGuestTest.GuestWithoutSoundStillBringsItsPicture` (failed before the fix), `RemoteGuestTest.NewGuestInputAfterARemovedOneGetsPictureAndMixMinusFromTheEngine`; needs a check with a phone |
 | The guest link as a QR code in the Remote Guest dialog (QR Code beside Copy), for the phone's camera or Fusion Live Camera (2026-12-27, Android part 2) | Implemented | `GuestLinkQrTest.*` (modules, finder patterns, too long a text); needs a scan with a phone in the native app |
 
 ## M7n: Remote guest, part 1: local network (2026-12-25): Implemented (needs a check with a phone or a second computer)
