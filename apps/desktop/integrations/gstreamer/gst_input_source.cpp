@@ -3657,6 +3657,10 @@ Result<GstInputSource::Pipeline> GstInputSource::buildRemoteGuest()
                           new StreamBranches{e[0], e[4], pictureWatch},
                           [](gpointer data, GClosure*) { delete static_cast<StreamBranches*>(data); },
                           static_cast<GConnectFlags>(0));
+    // Picture and sound do not wait for each other: a guest whose microphone sends nothing
+    // (seen with a phone) still brings its picture, and the other way round.
+    g_object_set(e[3], "async", FALSE, nullptr);
+    g_object_set(tail.sink, "async", FALSE, nullptr);
     Pipeline built;
     built.pipeline = pipeline;
     built.appSink = e[3];

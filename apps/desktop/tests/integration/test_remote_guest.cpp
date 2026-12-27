@@ -5,6 +5,8 @@
 
 #include "application/audio_settings.h"
 #include "application/input_definition.h"
+#include "audio/mix_state.h"
+#include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_program_output.h"
 #include "gstreamer/gst_input_source_factory.h"
 #include "gstreamer/gst_runtime.h"
@@ -88,7 +90,10 @@ public:
     // losesPackets: some of the picture's packets are lost on the way, once (as over Wi-Fi).
     // missesFirstPicture: the first packets of the picture, its first keyframe among them,
     // never arrive (sent before the host listened, or lost), so no loss shows at the host.
-    explicit FakeGuest(bool takesReturn = true, bool losesPackets = false, bool missesFirstPicture = false)
+    // sendsNoSound: the sound is offered but never sent (a phone whose microphone does not
+    // record).
+    explicit FakeGuest(bool takesReturn = true, bool losesPackets = false, bool missesFirstPicture = false,
+                       bool sendsNoSound = false)
         : m_missesFirstPicture(missesFirstPicture)
     {
         // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
@@ -98,7 +103,7 @@ public:
             "vp8enc name=enc deadline=1 keyframe-max-dist=100000 ! rtpvp8pay name=pay ! "
             "application/x-rtp,media=video,encoding-name=VP8,payload=96,"
             "rtcp-fb-nack=(boolean)true,rtcp-fb-nack-pli=(boolean)true ! w. "
-            "audiotestsrc is-live=true wave=sine freq=440 ! audio/x-raw,rate=48000,channels=2 ! opusenc ! rtpopuspay ! "
+            "audiotestsrc is-live=true wave=sine freq=440 ! audio/x-raw,rate=48000,channels=2 ! opusenc ! rtpopuspay name=soundpay ! "
             "application/x-rtp,media=audio,encoding-name=OPUS,payload=111 ! w.",
             nullptr);
         m_webrtc = gst_bin_get_by_name(GST_BIN(m_pipeline), "w");
@@ -112,6 +117,14 @@ public:
             GstPad* packets = gst_element_get_static_pad(payloader, "src");
             gst_pad_add_probe(packets, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
                               &FakeGuest::loseSomePackets, this, nullptr);
+            gst_object_unref(packets);
+            gst_object_unref(payloader);
+        }
+        if (sendsNoSound) {
+            GstElement* payloader = gst_bin_get_by_name(GST_BIN(m_pipeline), "soundpay");
+            GstPad* packets = gst_element_get_static_pad(payloader, "src");
+            gst_pad_add_probe(packets, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
+                              [](GstPad*, GstPadProbeInfo*, gpointer) { return GST_PAD_PROBE_DROP; }, nullptr, nullptr);
             gst_object_unref(packets);
             gst_object_unref(payloader);
         }
@@ -593,6 +606,72 @@ TEST_F(RemoteGuestTest, TwoGuestsAtOnceEachInTheirOwnInput)
     second->stopBlocking();
     m_factory.sampleHub().removeConsumer(consumer);
     EXPECT_TRUE(m_server->isListening()) << "the first guest input still runs";
+}
+
+// As in the app (2026-12-27 with a phone): the audio engine makes the guest's mix-minus; the
+// master output is switched off and on, the guest input is removed during the call and a
+// new one added; the next guest brings picture and sound and hears its mix-minus.
+TEST_F(RemoteGuestTest, NewGuestInputAfterARemovedOneGetsPictureAndMixMinusFromTheEngine)
+{
+    media::GstAudioEngine engine(m_factory.audioHub(), nullptr, QStringLiteral("fakesink"));
+    const auto stateWith = [](const QUuid& guest) {
+        audio::MixState state;
+        audio::ChannelMix channel;
+        channel.id = guest;
+        state.channels.push_back(channel);
+        state.onAir.push_back(guest);
+        state.mixMinus = {guest};
+        return state;
+    };
+    // Program back to the guests (its mix-minus id is nobody's: the engine makes the real one).
+    ReturnFeedSource program(m_factory.sampleHub(), m_factory.audioHub(), QUuid::createUuid());
+    engine.start(48000);
+    engine.setMonitor({false, {}, 1.0});
+    engine.setMasterOutput({true, {}, 1.0});
+
+    startInput();
+    engine.setState(stateWith(m_inputId));
+    FakeGuest first;
+    ASSERT_FALSE(join(first).isEmpty());
+    ASSERT_TRUE(QTest::qWaitFor([&] { return m_frames > 30 && first.returnSounds > 20; }, kTimeoutMs))
+        << "frames " << m_frames << ", return sound blocks " << first.returnSounds;
+
+    engine.setMasterOutput({false, {}, 1.0});
+    engine.setMasterOutput({true, {}, 1.0});
+    const int frames = m_frames;
+    EXPECT_TRUE(QTest::qWaitFor([&] { return m_frames > frames + 30; }, kTimeoutMs)) << "after the master output";
+
+    // Removed as the input manager does: stopped, not waited for.
+    m_source->stop();
+    m_source.reset();
+    engine.setState({});
+    m_frames = 0;
+    m_sounds = 0;
+    startInput();
+    engine.setState(stateWith(m_inputId));
+    FakeGuest next;
+    ASSERT_FALSE(join(next).isEmpty());
+    EXPECT_TRUE(QTest::qWaitFor([this] { return m_frames > 30 && m_sounds > 30; }, kTimeoutMs))
+        << "frames " << m_frames << ", sound blocks " << m_sounds;
+    EXPECT_EQ(m_source->status(), InputStatus::Running) << m_source->statusMessage().toStdString();
+    EXPECT_TRUE(QTest::qWaitFor([&] { return next.returnFrames > 20 && next.returnSounds > 20; }, kTimeoutMs))
+        << "return pictures " << next.returnFrames << ", sound blocks " << next.returnSounds;
+    m_source->stopBlocking();
+    engine.stopBlocking();
+}
+
+// Seen 2026-12-27: a phone whose microphone sent nothing; its picture must come anyway.
+TEST_F(RemoteGuestTest, GuestWithoutSoundStillBringsItsPicture)
+{
+    startInput();
+    ReturnFeedSource feed(m_factory.sampleHub(), m_factory.audioHub(), m_inputId);
+    FakeGuest silent(true, false, false, true);
+    ASSERT_FALSE(join(silent).isEmpty());
+    EXPECT_TRUE(QTest::qWaitFor([this] { return m_frames > 30; }, kTimeoutMs)) << "frames " << m_frames;
+    EXPECT_EQ(m_source->status(), InputStatus::Running) << m_source->statusMessage().toStdString();
+    EXPECT_EQ(m_sounds, 0);
+    EXPECT_TRUE(QTest::qWaitFor([&] { return silent.returnFrames > 20 && silent.returnSounds > 20; }, kTimeoutMs))
+        << "return pictures " << silent.returnFrames << ", sound blocks " << silent.returnSounds;
 }
 
 TEST_F(RemoteGuestTest, GuestWhoLeavesCanJoinAgain)

@@ -113,6 +113,14 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
+  mix-minus now joins or leaves the running mix; before, the whole audio mix was built
+  again, and the show's sound (monitor, stream, recordings) and every guest's return
+  stopped for a moment. Switching the master output or the monitor on or off still does
+  this (next step).
+- Remote guest: a guest whose sound does not come (seen with a phone whose microphone sent
+  nothing) now brings its picture. The input waited for the guest's sound before showing
+  the picture, so it stayed "starting" with no picture, and the guest heard nothing back.
 - Remote guest: a guest whose picture has not come one second after its picture packets
   began is asked for a keyframe every second until it comes, and the log says when the first
   picture came ("First picture of the guest … ms after its first picture packets") and, while
