@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
@@ -31,6 +31,8 @@ parts" below). No code for them yet. **MIDI controller** started on 2026-12-25 o
 in parts, after the user asked to go on with the rest of M7 ("M7m: MIDI controller" below).
 **Remote guest** started on 2026-12-25 on the Mac, in parts ("M7n: Remote guest" below):
 part 1 (local network) and part 2 (the guest sees and hears the show) are implemented.
+**Android camera** (A1, *Fusion Live Camera* in `apps/android`) started on 2026-12-27:
+part 1 (a phone joins a remote guest input over WebRTC) is implemented ("A1" below).
 
 ## M0: Development environment: Done
 
@@ -1460,6 +1462,28 @@ runs. The guest's name is not logged.
 | Add Input › Network › Remote Guest, the dialog with the links and Copy, tile menu (Guest Link…, Disconnect Guest) | Done | User's check on Windows 2026-12-26: link, join, fade to Program, Disconnect Guest, join again |
 | Phone (Safari, Chrome) and second computer on the same network | Partly checked | User's phone on Windows 2026-12-26: works; picture 30 fps after the first seconds; the sound breaks up in the first 10 s of a call (open) |
 | Windows and Linux | Implemented | Builds on CI (OpenSSL and GStreamer WebRTC optional: without them the input says why) |
+
+## A1: Android camera, part 1 (2026-12-27): Implemented (needs a check with a phone)
+
+Asked by the user (2026-12-27: a phone's camera shown in Fusion; NDI first asked, WebRTC
+chosen after the recommendation: full NDI needs 100–150 Mbps over Wi-Fi, NDI|HX probably
+needs a paid SDK, and bundling the NDI SDK in a GPL app needs an exception). Name *Fusion
+Live Camera*, application id `io.github.fusionlivestudio.camera` (user's choice). The app
+joins a remote guest input exactly as the guest page does (`apps/desktop/src/guest`): no
+desktop change. Kotlin, Jetpack Compose, `stream-webrtc-android` (libwebrtc), OkHttp. The
+desktop's guest server always listens on every address, so a call between the app and the
+desktop was not run by Claude (guest ports are never opened on the user's network from
+Claude's runs): the user checks it with a phone.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Guest link read from typed or shared text (https only, `/guest/<22-character token>`, IPv6 in brackets); token never logged in full | Done | `GuestLinkTest.*` |
+| Host's answer and status read as the desktop writes them; its error messages shown | Done | `GuestApiTest.*` |
+| Host certificate trusted on first use, pinned per host and port; an unknown or changed one stops the call until the user accepts it (fingerprint shown) | Implemented | `GuestApiTest.FingerprintIsSha256InHexPairs`; the dialog needs a check with a phone |
+| Camera (back first) and microphone to the host: one bundle, sendrecv, VP8 and Opus first, offer after ICE gathering (at most 3 s), picture size and bit rate from the answer | Implemented | Needs a check with a phone |
+| Program and mix-minus from the host; ON AIR from the status every second; replaced link and ended call explained; leave tells the host | Implemented | Needs a check with a phone |
+| Front/back camera, microphone mute, show sound mute; screen stays on; landscape; the show's sound on the loudspeaker or headphones | Implemented | Needs a check with a phone |
+| CI: build, unit tests, lint (warnings as errors) | Done | `.github/workflows/android.yml`; local run on the Mac |
 
 ## Deferred M7 parts (2026-12-12)
 

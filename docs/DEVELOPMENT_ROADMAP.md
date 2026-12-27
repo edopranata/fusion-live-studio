@@ -59,6 +59,20 @@ builds, installers, release docs.
 **Acceptance:** no known critical leaks; no critical A/V sync issues; stable long runs;
 verified platform support.
 
+## A1: Android camera (Fusion Live Camera)
+Asked by the user on 2026-12-27: an Android app of its own (`apps/android`, tag prefix
+`android-v*`) that films for a show with a phone. It joins a remote guest input of the
+desktop over WebRTC, as the guest page does, so the desktop needs no new protocol: guest
+link pasted or shared from a chat, the host's self-signed certificate trusted on first use
+and pinned, landscape 16:9, back or front camera, ON AIR, the show's picture and sound from
+the host. Later parts: QR code of the guest link (desktop) and scanning it, camera controls
+(focus, exposure, white balance, lens), H.264, an SRT input on the desktop, a remote control
+of the switcher and the mixer.
+**Acceptance:** the phone's camera and microphone reach the desktop as a remote guest
+input; the host's picture and sound reach the phone; a changed certificate is refused until
+the user accepts it; the token of a guest link is never logged in full; CI builds the app,
+runs its unit tests and lint.
+
 Inputs asked by the user during M9 (2026-12-25): an image slideshow (pictures one after
 the other, with transitions and a time per picture), then an audio playlist (sound files
 one after the other), each as its own input type.

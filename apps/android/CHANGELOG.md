@@ -1,0 +1,16 @@
+# Changelog of Fusion Live Camera (Android)
+
+All notable changes are recorded here. Format based on Keep a Changelog. Releases are tagged
+`android-v<version>`.
+
+## [Unreleased]
+
+### Added
+- Fusion Live Camera, part 1: an Android phone films for a Fusion Live Studio show as a
+  remote guest (WebRTC), on the local network. The guest link of the desktop's Remote Guest
+  input is pasted or shared to the app from a chat; the host's certificate is trusted on
+  first use (its fingerprint shown) and pinned for that host and port. Back or front camera
+  and microphone to the host (VP8, Opus; picture size and bit rate as the host asks), the
+  show (Program and its sound without the phone's own) back on the phone, ON AIR while the
+  host has the phone on Program. Microphone and show sound can be muted; the screen stays
+  on; landscape.

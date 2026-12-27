@@ -19,10 +19,13 @@ Its section 11 (AI Assistant Development Rules) is mandatory.
 | `apps/desktop` | The desktop application (C++ project: everything in "Layout" below; paths there are relative to it) |
 | `website` | Project website (Vue 3 + Vite) |
 | `docs` | Documentation of the whole project; desktop paths in it are relative to `apps/desktop` |
-| `.github/workflows` | `desktop.yml` (CI of apps/desktop), `release.yml` (tags `desktop-v*`), `pages.yml` (website) |
+| `apps/android` | *Fusion Live Camera*, the Android app (Kotlin, Compose): a phone films for a show as a remote guest of the desktop (WebRTC). See `docs/ANDROID.md` |
+| `.github/workflows` | `desktop.yml` (CI of apps/desktop), `android.yml` (CI of apps/android), `release.yml` (tags `desktop-v*`), `pages.yml` (website) |
 
-Later applications (Android) get their own folder under `apps/` and their own workflows and
-tag prefix (`android-v*`).
+Each application has its own folder under `apps/`, its own workflow and tag prefix
+(`desktop-v*`, `android-v*`). Android: `./gradlew assembleDebug testDebugUnitTest lintDebug`
+in `apps/android` (JDK of Android Studio, `ANDROID_HOME`); the app's changelog is
+`apps/android/CHANGELOG.md`.
 
 ## Build and test
 
