@@ -1486,7 +1486,7 @@ Claude's runs): the user checks it with a phone.
 | CI: build, unit tests, lint (warnings as errors) | Done | `.github/workflows/android.yml`; local run on the Mac |
 | Statistics in the log every 5 s (frames encoded and sent, size, encoder, keyframes, PLI and NACK from the host, Program decoded, sound packets) and the call's events (call number, on air, camera switch, end) | Done | `adb logcat FusionCall:V`; used in the phone check |
 
-## A1: Android camera, part 2: QR code of the guest link (2026-12-27): Implemented (needs a check with a phone)
+## A1: Android camera, part 2: QR code of the guest link (2026-12-27): Done (checked with a phone)
 
 Asked by the user (2026-12-27, "lanjut kerjakan Android part berikutnya"). The desktop shows
 the guest link as a QR code (branch `feature/guest-link-qr`, Project Nayuki's qrcodegen,
@@ -1499,7 +1499,7 @@ desktop takes only VP8 from guests (H.264 needs a desktop change first).
 | Acceptance criterion | Status | Verified by |
 |---|---|---|
 | The QR code of a guest link is read from a camera picture (rows wider than the picture); a picture without one, or too small a buffer, gives nothing | Done | `QrDecoderTest.*` |
-| Scan QR code on the first screen: the back camera, the first guest link found fills in the link; other QR codes are passed by; Cancel and Back return; the camera permission is asked for when scanning | Implemented | Needs a check with a phone and the desktop's QR Code |
+| Scan QR code on the first screen: the back camera, the first guest link found fills in the link; other QR codes are passed by; Cancel and Back return; the camera permission is asked for when scanning | Done (scan and join) | Phone check 2026-12-27 (Android 16 phone, desktop's QR Code of #69 on the Mac's screen): the code was read within about 2 s, the link filled in, Join; twice, both calls fine (first picture of the guest 1–3 ms after its first packets, no keyframe requests; Program 640×360 with nothing lost; ON AIR). The phone's camera gave 18–28 fps in the evening light (range chosen by WebRTC, see above) |
 
 ## Deferred M7 parts (2026-12-12)
 
