@@ -109,6 +109,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: a guest whose picture has not come one second after its picture packets
+  began is asked for a keyframe every second until it comes, and the log says when the first
+  picture came ("First picture of the guest … ms after its first picture packets") and, while
+  it does not, each request. Seen with an Android phone (Fusion Live Camera) that left and
+  joined again: the input showed no picture for 76 s while the phone sent. GStreamer 1.28's
+  depayloader already asks when the first packets are no keyframe; the host's own request
+  also covers other versions and causes. `MissedFirstKeyframeIsAskedForUntilThePictureComes`.
 - Remote guest: when the host's answer does not send Program or the mix-minus back to a
   guest whose offer takes them, the log says so ("the answer does not send … back to the
   guest"). Once on the Linux CI the guest got no return feed at all; the test now prints
