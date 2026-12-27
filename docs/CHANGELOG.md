@@ -5,6 +5,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Remote guest: the guest link as a QR code. QR Code beside Copy in the Remote Guest
+  dialog shows the link large, for the guest to scan with the phone's camera (or, later,
+  in Fusion Live Camera) instead of typing it. Made by the QR Code generator library of
+  Project Nayuki (MIT, in `third_party/qrcodegen`).
 - Remote guest, part 2: the guest sees and hears the show. The guest page shows Program
   (sent back small: 640 pixels wide, VP8) and plays its sound: the master without the
   guest's own channel (mix-minus, made by the audio engine for every remote guest, so

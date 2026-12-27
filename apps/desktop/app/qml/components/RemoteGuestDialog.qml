@@ -149,6 +149,12 @@ FlatDialog {
                         implicitHeight: 28
                         onClicked: root.inputModel.copyText(modelData)
                     }
+                    FlatButton {
+                        text: qsTr("QR Code")
+                        iconName: "qr-code"
+                        implicitHeight: 28
+                        onClicked: qrPopup.showFor(modelData)
+                    }
                 }
             }
             Note {
@@ -184,6 +190,59 @@ FlatDialog {
                 implicitHeight: 26
                 enabled: root.info.connected
                 onClicked: root.inputModel.disconnectGuest(root.editId)
+            }
+        }
+
+        // The link as a QR code, for the guest to scan with the phone's camera or with
+        // the Fusion Live Camera app.
+        Popup {
+            id: qrPopup
+            property string link
+
+            function showFor(text) {
+                link = text
+                open()
+            }
+
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            padding: 16
+            background: Rectangle {
+                color: Theme.surfaceRaised
+                border.color: Theme.border
+                radius: Theme.radius
+            }
+            contentItem: ColumnLayout {
+                spacing: 10
+                QrCode {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 300
+                    implicitHeight: 300
+                    text: qrPopup.link
+                }
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: 300
+                    text: qrPopup.link
+                    elide: Text.ElideMiddle
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontSmall
+                }
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: 300
+                    text: qsTr("Scan with the phone's camera, or in Fusion Live Camera.")
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontSmall
+                }
+                FlatButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: qsTr("Close")
+                    onClicked: qrPopup.close()
+                }
             }
         }
 

@@ -16,6 +16,7 @@ The only code of others in the source tree.
 
 | Component | Version | License | Where |
 |---|---|---|---|
+| [QR Code generator library](https://github.com/nayuki/QR-Code-generator) (C++) | 1.8.0 | MIT | `third_party/qrcodegen` |
 | [pptx-renderer](https://github.com/aiden0z/pptx-renderer) | 1.4.0 | Apache-2.0 | `third_party/pptx-renderer` |
 | ↳ [JSZip](https://github.com/Stuk/jszip), with [pako](https://github.com/nodeca/pako) | 3.10.1 | MIT (JSZip: MIT or GPL-3.0) | inside `pptx-renderer.js` |
 | ↳ [Apache ECharts](https://github.com/apache/echarts), with [ZRender](https://github.com/ecomfe/zrender) | as bundled | Apache-2.0; BSD-3-Clause | inside `pptx-renderer.js` |
@@ -97,7 +98,7 @@ CoreFoundation, VideoToolbox, Keychain), Windows and Linux desktops carry no obl
 
 ## What this means for a release
 
-- **Source only:** keep `third_party/pptx-renderer` with its license files.
+- **Source only:** keep `third_party/pptx-renderer` and `third_party/qrcodegen` with their license files.
 - **Installers** must also carry the license texts of everything they contain, name the
   versions, and say where the source of the LGPL, MPL and GPL parts is to be found. Qt and
   GStreamer stay separate libraries, so users can replace them.

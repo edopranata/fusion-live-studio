@@ -1432,6 +1432,7 @@ asks every second.
 | Camera and microphone choice on the page (front/back on a phone), also during the call | Implemented | Needs a check with a phone |
 | Echo: the show's sound from the guest's speaker in their microphone | Implemented | Browser echo cancellation; needs a check with a phone (headphones advised on the page) |
 | Quality choice in the Remote Guest dialog | Implemented | Needs a check in the native app |
+| The guest link as a QR code in the Remote Guest dialog (QR Code beside Copy), for the phone's camera or Fusion Live Camera (2026-12-27, Android part 2) | Implemented | `GuestLinkQrTest.*` (modules, finder patterns, too long a text); needs a scan with a phone in the native app |
 
 ## M7n: Remote guest, part 1: local network (2026-12-25): Implemented (needs a check with a phone or a second computer)
 
