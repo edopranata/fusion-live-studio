@@ -54,6 +54,7 @@ fun JoinScreen(
     onLink: (String) -> Unit,
     onName: (String) -> Unit,
     onJoin: () -> Unit,
+    onScan: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Column(
@@ -62,7 +63,7 @@ fun JoinScreen(
         ) {
             Text("Fusion Live Camera", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                "Film for a Fusion Live Studio show with this phone. Paste the guest link from the host's Remote Guest input, or share it to this app from a chat.",
+                "Film for a Fusion Live Studio show with this phone. Scan the QR code of the guest link in the host's Remote Guest dialog, paste the link, or share it to this app from a chat.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -75,6 +76,11 @@ fun JoinScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
+            FilledTonalButton(
+                onClick = onScan,
+                enabled = state.stage == Stage.Join,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Scan QR code") }
             OutlinedTextField(
                 value = state.name,
                 onValueChange = onName,

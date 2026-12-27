@@ -1486,6 +1486,21 @@ Claude's runs): the user checks it with a phone.
 | CI: build, unit tests, lint (warnings as errors) | Done | `.github/workflows/android.yml`; local run on the Mac |
 | Statistics in the log every 5 s (frames encoded and sent, size, encoder, keyframes, PLI and NACK from the host, Program decoded, sound packets) and the call's events (call number, on air, camera switch, end) | Done | `adb logcat FusionCall:V`; used in the phone check |
 
+## A1: Android camera, part 2: QR code of the guest link (2026-12-27): Implemented (needs a check with a phone)
+
+Asked by the user (2026-12-27, "lanjut kerjakan Android part berikutnya"). The desktop shows
+the guest link as a QR code (branch `feature/guest-link-qr`, Project Nayuki's qrcodegen,
+MIT); the app scans it with CameraX and ZXing (Apache-2.0; not ML Kit, which is
+proprietary). A fixed 30 fps camera range and H.264 were looked at and not done in this
+part: WebRTC's Camera2 capturer chooses the frame rate range itself (a low minimum, so the
+picture stays bright in dim light; a fixed 30 needs a capturer of the app's own), and the
+desktop takes only VP8 from guests (H.264 needs a desktop change first).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| The QR code of a guest link is read from a camera picture (rows wider than the picture); a picture without one, or too small a buffer, gives nothing | Done | `QrDecoderTest.*` |
+| Scan QR code on the first screen: the back camera, the first guest link found fills in the link; other QR codes are passed by; Cancel and Back return; the camera permission is asked for when scanning | Implemented | Needs a check with a phone and the desktop's QR Code |
+
 ## Deferred M7 parts (2026-12-12)
 
 Decided with the user after M7f ("Tunda dan catat dulu ketiganya, nanti akan

@@ -15,12 +15,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fusionlivestudio.camera.call.CallViewModel
 import io.github.fusionlivestudio.camera.call.Stage
 import io.github.fusionlivestudio.camera.ui.CallScreen
 import io.github.fusionlivestudio.camera.ui.JoinScreen
+import io.github.fusionlivestudio.camera.ui.ScanScreen
 import io.github.fusionlivestudio.camera.ui.TrustHostDialog
 
 class MainActivity : ComponentActivity() {
@@ -39,6 +43,12 @@ class MainActivity : ComponentActivity() {
                 ) { granted ->
                     if (granted.values.all { it }) model.join() else model.permissionsRefused()
                 }
+                var scanning by rememberSaveable { mutableStateOf(false) }
+                val cameraPermission = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) scanning = true else model.cameraRefusedForScan()
+                }
                 val inCall = state.stage == Stage.Connecting || state.stage == Stage.Live
                 LaunchedEffect(inCall) {
                     // The phone films the show: the screen stays on during a call.
@@ -56,6 +66,14 @@ class MainActivity : ComponentActivity() {
                         onShowSound = model::setShowMuted,
                         onLeave = model::leave,
                     )
+                } else if (scanning) {
+                    ScanScreen(
+                        onLink = { link ->
+                            scanning = false
+                            model.linkShared(link.base)
+                        },
+                        onCancel = { scanning = false },
+                    )
                 } else {
                     JoinScreen(
                         state = state,
@@ -63,6 +81,10 @@ class MainActivity : ComponentActivity() {
                         onName = model::setName,
                         onJoin = {
                             if (PERMISSIONS.all { granted(it) }) model.join() else permissions.launch(PERMISSIONS)
+                        },
+                        onScan = {
+                            if (granted(Manifest.permission.CAMERA)) scanning = true
+                            else cameraPermission.launch(Manifest.permission.CAMERA)
                         },
                     )
                 }

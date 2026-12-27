@@ -25,6 +25,7 @@
 | Android app (`apps/android`, Fusion Live Camera) | Kotlin, Jetpack Compose (Material 3), AndroidX Activity and Lifecycle; built with Gradle and the Android Gradle Plugin; minSdk 26 (Android 8), target 37 | Kotlin 2.5.0, Compose BOM 2026.09.00 (newer ones need compileSdk 37.1), AGP 9.5.3, Gradle 9.9.4 | A1 |
 | Android WebRTC | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) (prebuilt libwebrtc for Android: camera capture, VP8/H.264 hardware encoders, Opus, echo cancellation). Purpose: the guest call to the desktop's remote guest input. Maintained (GetStream, follows libwebrtc) | 1.3.10 | A1 |
 | Android HTTP | [OkHttp](https://square.github.io/okhttp/) (with Okio): the guest server's requests over HTTPS with the pinned certificate | 5.5.1 | A1 |
+| Android QR scanning | AndroidX CameraX (preview and image analysis of the back camera) and [ZXing](https://github.com/zxing/zxing) core (QR decoding in Java, no Google Play services; ML Kit was not taken: proprietary, needs Play services). Apache-2.0 both; all Android versions of the app | CameraX 1.7.0, ZXing 3.6.0 | A1 |
 | Editor | VS Code (CMake Tools, clangd, Qt extensions) | — | M0 |
 
 ## Third-party licenses

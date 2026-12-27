@@ -12,8 +12,10 @@ Status: part 1 (milestone A1), implemented, needs a check with a phone.
 
 1. On the desktop: *Add Input › Network › Remote Guest*. The input's dialog shows the guest
    link (`https://<address>:7443/guest/<token>`), one per address of the computer.
-2. Send the link to the phone (a chat message, an e-mail) and share it to *Fusion Live
-   Camera*, or paste it into the app. The phone must be on the same network as the computer.
+2. In the app, tap **Scan QR code** and point the phone at the link's QR code (**QR Code**
+   beside **Copy** in the dialog). Or send the link to the phone (a chat message, an
+   e-mail) and share it to *Fusion Live Camera*, or paste it into the app. The phone must be
+   on the same network as the computer.
 3. Join. The first time, the app shows the fingerprint of the computer's certificate and
    asks whether to trust it (see below).
 4. During the call the phone shows its camera, the show (Program) in a corner and **ON AIR**
@@ -73,7 +75,6 @@ days.
 
 ## Next parts
 
-- QR code of the guest link in the desktop's dialog, and scanning it in the app.
 - Camera controls: focus, exposure, white balance, lens (wide, tele), 1080p60.
 - H.264 where the phone encodes it in hardware.
 - A signed release build and the `android-v*` release workflow.

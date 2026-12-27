@@ -65,7 +65,7 @@ Asked by the user on 2026-12-27: an Android app of its own (`apps/android`, tag 
 desktop over WebRTC, as the guest page does, so the desktop needs no new protocol: guest
 link pasted or shared from a chat, the host's self-signed certificate trusted on first use
 and pinned, landscape 16:9, back or front camera, ON AIR, the show's picture and sound from
-the host. Later parts: QR code of the guest link (desktop) and scanning it, camera controls
+the host. Part 2: QR code of the guest link (desktop) and scanning it. Later parts: camera controls
 (focus, exposure, white balance, lens), H.264, an SRT input on the desktop, a remote control
 of the switcher and the mixer.
 **Acceptance:** the phone's camera and microphone reach the desktop as a remote guest

@@ -50,6 +50,10 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.webrtc)
     implementation(libs.okhttp)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json) // Android's org.json is a stub in local unit tests

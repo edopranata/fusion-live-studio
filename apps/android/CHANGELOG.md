@@ -17,3 +17,7 @@ All notable changes are recorded here. Format based on Keep a Changelog. Release
 - The log (`adb logcat FusionCall:V`) gives the call's statistics every 5 s (frames
   encoded and sent, picture size, encoder, keyframes and PLI/NACK from the host, Program
   decoded, sound packets) and its events: call number, on air, camera switch, end.
+- Scan QR code on the first screen: the back camera reads the QR code of the guest link
+  in the host's Remote Guest dialog (QR Code beside Copy, Fusion Live Studio after 0.4.0)
+  and fills in the link. CameraX and ZXing (Apache-2.0); the camera permission is asked
+  for when scanning.

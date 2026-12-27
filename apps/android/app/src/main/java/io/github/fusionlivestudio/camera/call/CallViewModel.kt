@@ -113,6 +113,9 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     fun permissionsRefused() =
         fail("The camera and microphone are needed to join. Allow them in the phone's settings for Fusion Live Camera.")
 
+    fun cameraRefusedForScan() =
+        fail("The camera is needed to scan the QR code. Paste the link instead, or allow the camera in the phone's settings for Fusion Live Camera.")
+
     fun cancelTrust() = _state.update { it.copy(stage = Stage.Join, message = "", problem = false) }
 
     private suspend fun connect(link: GuestLink) {
