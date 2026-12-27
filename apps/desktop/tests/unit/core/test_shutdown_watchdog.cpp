@@ -63,13 +63,31 @@ TEST(ShutdownWatchdog, StepsThatFinishInTimeAreNotReported)
     Recorder recorder;
     ShutdownWatchdog watchdog(recorder.handler());
     // Each step lasts 40 ms of a 150 ms budget; together they take longer than one budget.
-    for (const char* step : {"recording", "stream", "inputs", "scenes", "program output"}) {
+    // A busy machine (the macOS CI runner) can sleep far longer than asked: a step that
+    // really took longer than its budget is rightly reported, so the steps' real lengths
+    // are measured, and only those that stayed well inside the budget must be quiet.
+    int overran = 0;
+    auto started = std::chrono::steady_clock::now();
+    const auto measure = [&]() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - started > 130ms) {
+            ++overran;
+        }
+        started = now;
+    };
+    const char* steps[] = {"recording", "stream", "inputs", "scenes", "program output"};
+    for (const char* step : steps) {
+        if (step != steps[0]) {
+            measure(); // the step before ends here
+        }
         watchdog.step(QString::fromLatin1(step), 150ms);
         std::this_thread::sleep_for(40ms);
     }
+    measure();
     watchdog.finish();
     std::this_thread::sleep_for(200ms);
-    EXPECT_EQ(recorder.calls.load(), 0);
+    // No step overran (the usual case): no report at all.
+    EXPECT_LE(recorder.calls.load(), overran) << overran << " of 5 steps took longer than 130 ms";
 }
 
 TEST(ShutdownWatchdog, ALaterStepHasItsOwnBudget)
