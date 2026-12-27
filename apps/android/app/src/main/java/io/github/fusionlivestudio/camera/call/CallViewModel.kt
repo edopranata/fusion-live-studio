@@ -141,6 +141,10 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
                     frontCamera = call.usesFrontCamera,
                     canSwitchCamera = call.canSwitchCamera,
                     callNumber = it.callNumber + 1,
+                    // Every call starts with the microphone and the show's sound on: a mute
+                    // left over from the last call sent the host no sound (seen 2026-12-27).
+                    microphoneMuted = false,
+                    showMuted = false,
                 )
             }
             useSpeaker(true)
@@ -213,11 +217,13 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setMicrophoneMuted(muted: Boolean) {
+        if (muted != _state.value.microphoneMuted) Log.i(TAG, if (muted) "Microphone muted" else "Microphone on")
         session?.setMicrophoneMuted(muted)
         _state.update { it.copy(microphoneMuted = muted) }
     }
 
     fun setShowMuted(muted: Boolean) {
+        if (muted != _state.value.showMuted) Log.i(TAG, if (muted) "Show sound muted" else "Show sound on")
         session?.setShowMuted(muted)
         _state.update { it.copy(showMuted = muted) }
     }
