@@ -1176,10 +1176,10 @@ void decodeGuestStream(GstElement* webrtc, GstPad* pad, gpointer data)
     if (GST_PAD_DIRECTION(pad) != GST_PAD_SRC) {
         return;
     }
-    const auto* branches = static_cast<StreamBranches*>(data);
-    if (branches->guestPicture && isVideoRtp(pad)) {
+    const auto* streams = static_cast<StreamBranches*>(data);
+    if (streams->guestPicture && isVideoRtp(pad)) {
         gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
-                          &askForGuestKeyframe, new std::shared_ptr<GuestPictureWatch>(branches->guestPicture),
+                          &askForGuestKeyframe, new std::shared_ptr<GuestPictureWatch>(streams->guestPicture),
                           &deleteGuestPictureWatch);
     }
     GstObject* parent = gst_element_get_parent(webrtc);
