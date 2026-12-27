@@ -543,6 +543,7 @@ GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample)
 struct DriftProbe {
     audio::DriftCompensator compensator;
     int rate = 0;
+    QString label = QStringLiteral("IP camera"); // what the source is, for the log
     QString name;
     std::int64_t lastReportNs = -1;
     std::int64_t lastClockReportNs = -1;
@@ -609,7 +610,7 @@ PacketTrouble cameraPacketTrouble(DriftProbe& probe)
                     gint clockRate = 0;
                     gst_structure_get_int(s, "clock-rate", &clockRate);
                     const gchar* encoding = gst_structure_get_string(s, "encoding-name");
-                    qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sends its sound as"
+                    qCInfo(lcMedia).noquote() << probe.label << probe.name << "sends its sound as"
                                               << (encoding ? encoding : "?") << "at" << clockRate << "Hz";
                     probe.codecReported = true;
                     gst_caps_unref(caps);
@@ -649,7 +650,7 @@ void reportCameraSound(DriftProbe& probe)
         const guint64 pictureLost = trouble.pictureLost - probe.reportedPictureLost;
         const guint64 pictureLate = trouble.pictureLate - probe.reportedPictureLate;
         if (pictureLost > 0 || pictureLate > 0) {
-            qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "picture in the last"
+            qCInfo(lcMedia).noquote() << probe.label << probe.name << "picture in the last"
                                       << (now - probe.lastReportNs) / 1'000'000'000 << "s: network:"
                                       << pictureLost << "packet(s) lost," << pictureLate << "too late";
         }
@@ -664,7 +665,7 @@ void reportCameraSound(DriftProbe& probe)
         probe.reportedGapEvents = probe.gapEvents;
         probe.reportedGapEventNs = probe.gapEventNs;
         if (gaps > 0 || restarts > 0 || gapEvents > 0 || lost > probe.reportedLost || late > probe.reportedLate) {
-            qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sound in the last"
+            qCInfo(lcMedia).noquote() << probe.label << probe.name << "sound in the last"
                                       << (now - probe.lastReportNs) / 1'000'000'000 << "s:" << gaps
                                       << "gap(s) (" << aheadMs << "ms ahead," << backMs << "ms back),"
                                       << restarts << "restart(s)," << gapEvents << "gap event(s) ("
@@ -681,7 +682,7 @@ void reportCameraSound(DriftProbe& probe)
         probe.lastReportNs = now;
     }
     if (now - probe.lastClockReportNs >= kClockReportNs) {
-        qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sound clock:"
+        qCInfo(lcMedia).noquote() << probe.label << probe.name << "sound clock:"
                                   << QString::number((1.0 / probe.compensator.ratio() - 1.0) * 100.0, 'f', 3)
                                   << "% against the computer's, at" << probe.rate << "Hz";
         probe.lastClockReportNs = now;
@@ -3657,6 +3658,18 @@ Result<GstInputSource::Pipeline> GstInputSource::buildRemoteGuest()
                           new StreamBranches{e[0], e[4], pictureWatch},
                           [](gpointer data, GClosure*) { delete static_cast<StreamBranches*>(data); },
                           static_cast<GConnectFlags>(0));
+    // The guest's sound follows the computer's clock, as an IP camera's: a phone's sample
+    // clock runs a little fast or slow, and without this the sound jumped back into step
+    // every few seconds ("broke … largest jump 31 ms").
+    auto drift = std::make_shared<DriftProbe>();
+    drift->label = QStringLiteral("Remote guest");
+    drift->name = m_definition.name;
+    if (GstPad* soundPad = gst_element_get_static_pad(tail.sink, "sink")) {
+        gst_pad_add_probe(soundPad,
+                          static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                          &onCameraSound, new DriftProbePtr(drift), &deleteDriftProbe);
+        gst_object_unref(soundPad);
+    }
     // Picture and sound do not wait for each other: a guest whose microphone sends nothing
     // (seen with a phone) still brings its picture, and the other way round.
     g_object_set(e[3], "async", FALSE, nullptr);

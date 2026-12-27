@@ -113,6 +113,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: the guest's sound no longer breaks every few seconds. A phone's sample
+  clock runs a little fast or slow against the computer's; the guest's sound now follows
+  the computer's clock, as an IP camera's does (resampled by a ratio close to 1), instead
+  of jumping back into step 30 ms at a time ("Audio of input … broke … largest jump 31 ms"
+  in the log). The log gives the guest's sound clock once a minute ("Remote guest … sound
+  clock: … % against the computer's").
 - Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
   mix-minus now joins or leaves the running mix; before, the whole audio mix was built
   again, and the show's sound (monitor, stream, recordings) and every guest's return
