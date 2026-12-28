@@ -101,6 +101,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   mix-minus block came for 200 ms before it checks that no more come. On the Windows CI
   runner one or two blocks already on their way arrived after the mix-minus was removed,
   and the test failed on every run of #60.
+- Tests: `ProgramOutputTest.HeldInputKeepsItsPictureOnProgramWhileItGoesOn` counts in the
+  input's frames, not in time: Program keeps its picture while the input brings 10 frames.
+  On a busy macOS CI runner the input brought a frame every few hundred ms, so a frame from
+  before the hold came after the 200 ms the test waited, and none came in its 800 ms.
 - Tests: `ShutdownWatchdog.StepsThatFinishInTimeAreNotReported` measures how long each step
   really took. On a busy macOS CI runner a 40 ms sleep took more than its 150 ms budget, and
   the watchdog rightly reported it; only steps that stayed well inside their budget
