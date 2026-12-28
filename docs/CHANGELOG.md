@@ -103,6 +103,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   website is built with Node.js 24. The Windows jobs set up MSVC with
   `scripts/ci/windows_msvc_env.ps1` (vswhere and `vcvars64.bat`) instead of the
   `ilammy/msvc-dev-cmd` action, which still runs on Node.js 20 and is no longer updated.
+- Tests: `AudioEngineTest.RemoteGuestHearsTheMasterWithoutItsOwnSound` waits until no
+  mix-minus block came for 200 ms before it checks that no more come. On the Windows CI
+  runner one or two blocks already on their way arrived after the mix-minus was removed,
+  and the test failed on every run of #60.
 - Tests: `ShutdownWatchdog.StepsThatFinishInTimeAreNotReported` measures how long each step
   really took. On a busy macOS CI runner a 40 ms sleep took more than its 150 ms budget, and
   the watchdog rightly reported it; only steps that stayed well inside their budget
@@ -119,6 +123,17 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: the guest's sound no longer breaks every few seconds. A phone's sample
+  clock runs a little fast or slow against the computer's; the guest's sound now follows
+  the computer's clock, as an IP camera's does (resampled by a ratio close to 1), instead
+  of jumping back into step 30 ms at a time ("Audio of input … broke … largest jump 31 ms"
+  in the log). The log gives the guest's sound clock once a minute ("Remote guest … sound
+  clock: … % against the computer's").
+- Remote guest: the log gives the guest's packets the network lost or brought too late,
+  with its sound every 10 s and for its picture, and its sound's codec, as for an IP camera.
+  The guest's line always said 0 (webrtcbin's jitter buffers were not looked at, and their
+  caps only name the stream, not its media). Lost sound is filled with silence, so the sound
+  keeps its time.
 - Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
   mix-minus now joins or leaves the running mix; before, the whole audio mix was built
   again, and the show's sound (monitor, stream, recordings) and every guest's return
