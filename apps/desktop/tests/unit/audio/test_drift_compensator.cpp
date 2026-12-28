@@ -151,6 +151,87 @@ TEST(DriftCompensator, CorrectionIsLimited)
 {
     DriftingSource source{kRate * 1.10}; // 10 %: no clock, something else
     DriftCompensator compensator;
-    run(source, compensator, 5.0);
+    run(source, compensator, 20.0);
     EXPECT_NEAR(compensator.ratio(), 1.0 - DriftCompensator::kMaxCorrection, 1e-5);
+    EXPECT_NEAR(compensator.clockRatio(), 1.0 - DriftCompensator::kMaxCorrection, 1e-9);
+}
+
+namespace {
+
+// Runs blocks of an exact clock through the compensator, stamped by `ptsAt` (seconds of
+// sound sent -> timestamp in ns); returns the ratio's range from `fromSeconds` on.
+template <typename PtsAt>
+std::pair<double, double> ratioRange(DriftCompensator& compensator, double seconds, double fromSeconds, PtsAt ptsAt)
+{
+    DriftingSource source{kRate};
+    double lowest = 2.0;
+    double highest = 0.0;
+    while (source.sentFrames / kRate < seconds) {
+        const double sent = source.sentFrames / kRate;
+        const std::vector<float> in = source.block();
+        compensator.process(in.data(), kBlock, kRate, ptsAt(sent));
+        if (sent >= fromSeconds) {
+            lowest = std::min(lowest, compensator.ratio());
+            highest = std::max(highest, compensator.ratio());
+        }
+    }
+    return {lowest, highest};
+}
+
+// What webrtcbin's jitter buffer does after a hold longer than its latency (seen with a fake
+// guest whose packets were held 300 ms every 2.3 s): the timestamps jump ahead 500 ms, then
+// slew back 300 ms within a second.
+std::int64_t afterHolds(double sent)
+{
+    const double cycle = 2.3;
+    const auto n = static_cast<int>(sent / cycle);
+    const double within = sent - n * cycle;
+    const double slew = 0.3 * std::min(1.0, within);
+    return static_cast<std::int64_t>((sent + n * 0.2 + (n > 0 ? 0.5 - 0.3 : 0.0) - slew) * 1e9);
+}
+
+} // namespace
+
+// A jitter buffer slews its timestamps while it learns the sender's clock: 110 ms within the
+// first second (webrtcbin, seen with a fake guest). That is no clock 2 % fast: before, the
+// compensator measured it so and changed the pitch by 2 % for 8 s at every guest's start.
+TEST(DriftCompensator, TimestampsThatSettleAtTheStartAreNoClock)
+{
+    DriftCompensator compensator;
+    const auto [lowest, highest] = ratioRange(compensator, 30.0, 0.0, [](double sent) {
+        return static_cast<std::int64_t>((sent - 0.11 * std::min(1.0, sent)) * 1e9);
+    });
+    EXPECT_GE(lowest, 1.0 - DriftCompensator::kMaxCatchUp - 1e-9);
+    EXPECT_LE(highest, 1.0 + DriftCompensator::kMaxCatchUp + 1e-9);
+    ASSERT_TRUE(compensator.clockMeasured());
+    EXPECT_NEAR(compensator.clockRatio(), 1.0, 0.0005);
+}
+
+// Holds longer than the jitter buffer's latency (Wi-Fi): jumps and slews of the timestamps.
+// The pitch stays (within the catch-up) and no clock is claimed from them; before, the ratio
+// stayed at its 2 % limit and the log said "sound clock: 2.041 %".
+TEST(DriftCompensator, HoldsOfTheNetworkAreNoClock)
+{
+    DriftCompensator compensator;
+    const auto [lowest, highest] = ratioRange(compensator, 60.0, 0.0, &afterHolds);
+    EXPECT_GE(lowest, 1.0 - DriftCompensator::kMaxCatchUp - 1e-9);
+    EXPECT_LE(highest, 1.0 + DriftCompensator::kMaxCatchUp + 1e-9);
+    EXPECT_GT(compensator.restarts(), 20);
+    EXPECT_NEAR(compensator.clockRatio(), 1.0, 1e-9) << "no 10 s between two jumps: nothing measured";
+}
+
+// A restart (the timestamps jumped) keeps the clock measured: the sender's clock is the same.
+TEST(DriftCompensator, ARestartKeepsTheMeasuredClock)
+{
+    DriftingSource source{kRate * 1.005};
+    DriftCompensator compensator;
+    run(source, compensator, 20.0);
+    ASSERT_TRUE(compensator.clockMeasured());
+    const double clock = compensator.clockRatio();
+    EXPECT_NEAR(clock, 1.0 / 1.005, 0.0003);
+    source.sentFrames += source.actualRate;
+    const std::vector<float> in = source.block();
+    compensator.process(in.data(), kBlock, kRate, static_cast<std::int64_t>(22.0e9));
+    EXPECT_EQ(compensator.restarts(), 1);
+    EXPECT_DOUBLE_EQ(compensator.ratio(), clock);
 }

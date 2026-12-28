@@ -16,6 +16,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   answer to the guest now takes the transport-wide congestion control header extension of
   its offer, so the guest gets the host's reports of its packets and finds its bandwidth at
   once (phone check: 4.3–4.6 Mbit/s from the first 10 s, before 0.3–1.3 Mbit/s).
+- Remote guest and IP camera: the sound no longer changes its pitch by up to 2 % for
+  seconds. The drift compensator took a jitter buffer's timestamps for the source's clock:
+  webrtcbin's slew by about 110 ms in the first second of every guest, and by 300 ms after
+  each hold of the network longer than its latency (Wi-Fi). It now measures the clock from
+  2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
+  is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
+  said 2.041 % (the limit) on a phone over Wi-Fi.
 
 ## [0.4.0] - 2026-12-28
 

@@ -716,9 +716,11 @@ void reportCameraSound(DriftProbe& probe)
         probe.reportedLate = late;
         probe.lastReportNs = now;
     }
-    if (now - probe.lastClockReportNs >= kClockReportNs) {
+    if (now - probe.lastClockReportNs >= kClockReportNs && probe.compensator.clockMeasured()) {
+        // The clock as measured, without what is being caught up (jitter, a jitter buffer's
+        // timestamps after a hold).
         qCInfo(lcMedia).noquote() << probe.label << probe.name << "sound clock:"
-                                  << QString::number((1.0 / probe.compensator.ratio() - 1.0) * 100.0, 'f', 3)
+                                  << QString::number((1.0 / probe.compensator.clockRatio() - 1.0) * 100.0, 'f', 3)
                                   << "% against the computer's, at" << probe.rate << "Hz";
         probe.lastClockReportNs = now;
     }

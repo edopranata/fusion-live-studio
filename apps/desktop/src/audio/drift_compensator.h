@@ -19,8 +19,17 @@ class DriftCompensator {
 public:
     // Largest correction: 2 % (more is no clock drift, and would change the pitch audibly).
     static constexpr double kMaxCorrection = 0.02;
-    // Time over which an accumulated difference is worked off.
-    static constexpr double kCatchUpSeconds = 2.0;
+    // The clock is measured from kSettleSeconds after a start (a jitter buffer's timestamps
+    // slew by 100 ms and more while it learns the sender's clock), and trusted once
+    // kMeasureSeconds were measured: shorter spans are mostly jitter. Until then, and after a
+    // restart, the last clock measured is used.
+    static constexpr double kSettleSeconds = 2.0;
+    static constexpr double kMeasureSeconds = 10.0;
+    // Where the sound is ahead or behind its timestamps (jitter, a jitter buffer that slews its
+    // timestamps after a hold), it is worked off over kCatchUpSeconds by at most kMaxCatchUp
+    // (0.3 %, no audible change of pitch), on top of the measured clock.
+    static constexpr double kCatchUpSeconds = 10.0;
+    static constexpr double kMaxCatchUp = 0.003;
     // A timestamp this far from where the previous block ended starts anew (a gap, a seek).
     static constexpr std::int64_t kRestartNs = 250'000'000;
 
@@ -34,6 +43,10 @@ public:
     [[nodiscard]] std::int64_t outputPtsNs() const { return m_outputPtsNs; }
     // Output frames per input frame used for the last block (1: no correction).
     [[nodiscard]] double ratio() const { return m_ratio; }
+    // The source's clock as measured: output frames per input frame for the drift alone
+    // (without catching up), and whether it was measured yet. Kept by reset().
+    [[nodiscard]] double clockRatio() const { return m_clockRatio; }
+    [[nodiscard]] bool clockMeasured() const { return m_clockMeasured; }
     // Starts anew (the next block sets the reference).
     void reset();
 
@@ -51,9 +64,13 @@ private:
     int m_rate = 0;
     std::int64_t m_startNs = 0;     // reference time of the first block since the start
     std::int64_t m_nextNs = -1;     // where the previous block ended (its pts + duration)
-    double m_inFrames = 0.0;        // frames received since the start
     double m_outFrames = 0.0;       // frames given out since the start
     double m_ratio = 1.0;
+    bool m_measuring = false;       // the clock is measured from m_measureStartNs on
+    std::int64_t m_measureStartNs = 0;
+    double m_measureFrames = 0.0;   // frames received since m_measureStartNs
+    double m_clockRatio = 1.0;      // kept by reset()
+    bool m_clockMeasured = false;   // kept by reset()
     std::int64_t m_outputPtsNs = 0;
     double m_position = 0.0;        // read position in the current block (frames, may be < 0)
     float m_previous[2] = {0.0F, 0.0F}; // last frame of the previous block (interpolation)
