@@ -40,6 +40,9 @@ public:
     // Guest server of remote guest inputs; without one they report that guests cannot join.
     // Not owned; must outlive the sources.
     void setGuestServer(guest::GuestServer* server) { m_guestServer = server; }
+    // NDI discovery for NDI inputs (see GstInputSource::setNdiMonitor). Not owned; must
+    // outlive the sources.
+    void setNdiMonitor(DeviceMonitor* monitor);
     // Renders the pages of browser inputs (Qt WebEngine); without one, browser inputs
     // report that this build cannot show web pages.
     void setPageRendererFactory(PageRendererFactory factory) { m_pageRenderers = std::move(factory); }
@@ -60,6 +63,7 @@ public:
 private:
     QPointer<DeviceMonitor> m_cameraMonitor;
     QPointer<DeviceMonitor> m_audioMonitor;
+    QPointer<DeviceMonitor> m_ndiMonitor;
     core::SecretStore* m_secrets = nullptr;
     PageRendererFactory m_pageRenderers;
     PageRendererFactory m_documentRenderers;

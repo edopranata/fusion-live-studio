@@ -16,6 +16,11 @@ GstInputSourceFactory::~GstInputSourceFactory()
     // SerialExecutor's destructor runs the remaining teardown tasks before joining.
 }
 
+void GstInputSourceFactory::setNdiMonitor(DeviceMonitor* monitor)
+{
+    m_ndiMonitor = monitor;
+}
+
 std::unique_ptr<inputs::InputSource>
 GstInputSourceFactory::create(const application::InputDefinition& input,
                               const application::VideoFormat& format)
@@ -31,6 +36,7 @@ GstInputSourceFactory::create(const application::InputDefinition& input,
                                                                                      : m_pageRenderers);
     source->setWindowCaptureSystem(m_windowSystem);
     source->setAudioMonitor(m_audioMonitor);
+    source->setNdiMonitor(m_ndiMonitor);
     source->setGuestServer(m_guestServer);
     return source;
 }

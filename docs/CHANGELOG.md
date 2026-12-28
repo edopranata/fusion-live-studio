@@ -174,6 +174,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   jump when the input stopped and came back. Its place is now filled with silence until
   its sound comes back (input-to-master time of the other inputs 59 ms → ~19 ms in
   `InputThatStoppedSendingDoesNotDelayTheMix`).
+- NDI input: while its source is off the network (for example Fusion on the other computer
+  closed), the input no longer builds a receiver every 30 s that only fails ("Could not
+  demultiplex stream" in the log each time). It watches NDI discovery instead and connects
+  as soon as the source is back, instead of up to 30 s later; also its first three quick
+  tries build no receiver while the source is not listed. Every 5 minutes it still
+  tries once, in case discovery misses a source a receiver reaches.
 - NDI input: sound from another computer over Wi-Fi broke up, more often the longer it ran
   (up to 22 breaks in 10 s), because the frames came in bursts and were handed on as they
   arrived, through queues of 3 frames. Picture and sound now leave at their time, 150 ms
