@@ -11,6 +11,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   packets. The quality chosen in the Remote Guest dialog can be checked in the log.
 
 ### Fixed
+- Remote guest: a guest at 1080p sends at the bit rate of the chosen quality from the first
+  seconds instead of going down to 320x180 at about 0.3 Mbit/s for half a minute. The
+  answer to the guest now takes the transport-wide congestion control header extension of
+  its offer, so the guest gets the host's reports of its packets and finds its bandwidth at
+  once (phone check: 4.3–4.6 Mbit/s from the first 10 s, before 0.3–1.3 Mbit/s).
 - Remote guest and IP camera: the sound no longer changes its pitch by up to 2 % for
   seconds. The drift compensator took a jitter buffer's timestamps for the source's clock:
   webrtcbin's slew by about 110 ms in the first second of every guest, and by 300 ms after

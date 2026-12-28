@@ -91,6 +91,8 @@ Response request(QNetworkAccessManager& network, const QByteArray& method, const
 // The guest's side: a webrtcbin sending a test picture and a tone, as a browser would.
 // With takesReturn its streams are sendrecv (the guest page), else sendonly (the page of
 // version 0.3); it counts the pictures and sound blocks it decodes from the host.
+#define TWCC_EXTMAP "extmap-4=(string)http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+
 class FakeGuest {
 public:
     // losesPackets: some of the picture's packets are lost on the way, once (as over Wi-Fi).
@@ -104,15 +106,16 @@ public:
                        bool sendsNoSound = false, int clockSkewPpm = 0, bool losesSoundPackets = false)
         : m_missesFirstPicture(missesFirstPicture)
     {
-        // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
+        // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI);
+        // picture and sound offer transport-wide congestion control (TWCC).
         m_pipeline = gst_parse_launch(
             "webrtcbin name=w bundle-policy=max-bundle "
             "videotestsrc is-live=true pattern=ball ! video/x-raw,width=640,height=360,framerate=30/1 ! "
             "vp8enc name=enc deadline=1 keyframe-max-dist=100000 ! rtpvp8pay name=pay ! "
             "application/x-rtp,media=video,encoding-name=VP8,payload=96,"
-            "rtcp-fb-nack=(boolean)true,rtcp-fb-nack-pli=(boolean)true ! w. "
+            "rtcp-fb-nack=(boolean)true,rtcp-fb-nack-pli=(boolean)true,rtcp-fb-transport-cc=(boolean)true," TWCC_EXTMAP " ! w. "
             "audiotestsrc is-live=true wave=sine freq=440 ! audio/x-raw,rate=48000,channels=2 ! opusenc ! rtpopuspay name=soundpay ! "
-            "application/x-rtp,media=audio,encoding-name=OPUS,payload=111 ! w.",
+            "application/x-rtp,media=audio,encoding-name=OPUS,payload=111,rtcp-fb-transport-cc=(boolean)true," TWCC_EXTMAP " ! w.",
             nullptr);
         m_webrtc = gst_bin_get_by_name(GST_BIN(m_pipeline), "w");
         GstElement* encoder = gst_bin_get_by_name(GST_BIN(m_pipeline), "enc");
@@ -592,6 +595,32 @@ TEST_F(RemoteGuestTest, GuestCallBringsPictureAndSoundUntilTheHostDisconnects)
     const int frames = m_frames;
     QTest::qWait(500);
     EXPECT_LE(m_frames - frames, 1);
+}
+
+// The guest learns its bandwidth from the host's reports of when its packets arrived
+// (transport-wide congestion control): the answer takes the offer's header extension for it,
+// on picture and sound. Before, the answer had "transport-cc" but no extmap, and a phone at
+// 1080p sent 320x180 for half a minute (user's check 2026-12-28).
+TEST_F(RemoteGuestTest, AnswerTakesTheGuestsCongestionControlExtension)
+{
+    startInput();
+    FakeGuest fake;
+    ASSERT_FALSE(join(fake).isEmpty());
+    const QString extmap =
+        QStringLiteral("a=extmap:4 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01");
+    const QStringList sections = m_answer.split(QStringLiteral("m="));
+    int withExtension = 0;
+    for (const QString& section : sections.mid(1)) {
+        EXPECT_TRUE(section.contains(extmap)) << section.left(40).toStdString();
+        EXPECT_TRUE(section.contains(QStringLiteral(" transport-cc"))) << section.left(40).toStdString();
+        withExtension += section.contains(extmap) ? 1 : 0;
+    }
+    EXPECT_EQ(withExtension, 2) << "picture and sound";
+    EXPECT_TRUE(m_answer.contains(QStringLiteral("VP8/90000"))) << "the codec chosen stays as before";
+    ASSERT_TRUE(QTest::qWaitFor([this] { return m_frames > 30 && m_sounds > 30; }, kTimeoutMs))
+        << "frames " << m_frames << ", sound blocks " << m_sounds;
+    m_source->stop();
+    m_factory.waitIdle();
 }
 
 // A phone's sample clock runs a little fast or slow against the computer's. The guest's

@@ -7,6 +7,9 @@
 #include <QElapsedTimer>
 #include <QThread>
 
+#include <algorithm>
+#include <vector>
+
 #include <gst/gst.h>
 
 #if FUSION_HAS_WEBRTC
@@ -120,6 +123,93 @@ void noNackForSound(GstElement* webrtcbin, const GstSDPMessage* offer)
     g_array_unref(transceivers);
 }
 
+constexpr const char* kTransportWideCc = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
+
+// The id the offer gives the transport-wide congestion control header extension in this
+// section ("a=extmap:4 http://…transport-wide-cc…", maybe "4/sendrecv"), or -1.
+int transportWideCcId(const GstSDPMedia* media)
+{
+    for (guint i = 0; i < gst_sdp_media_attributes_len(media); ++i) {
+        const GstSDPAttribute* attribute = gst_sdp_media_get_attribute(media, i);
+        if (g_strcmp0(attribute->key, "extmap") != 0 || !attribute->value) {
+            continue;
+        }
+        const QString value = QString::fromUtf8(attribute->value);
+        if (value.section(QLatin1Char(' '), 1, 1) == QLatin1String(kTransportWideCc)) {
+            bool ok = false;
+            const int id = value.section(QLatin1Char(' '), 0, 0).section(QLatin1Char('/'), 0, 0).toInt(&ok);
+            return ok ? id : -1;
+        }
+    }
+    return -1;
+}
+
+// The guest tells its bandwidth from the host's reports of when each packet arrived
+// (transport-wide congestion control). webrtcbin answers a header extension only when the
+// transceiver's codec preferences name it, so the answer had "transport-cc" but no extmap:
+// the guest numbered no packets, got no reports and raised its bit rate only from losses.
+// A phone at 1080p sent 320x180 for half a minute and 1920x1080 only after a minute
+// (2026-12-28); with the extension it sent its full 4.5 Mbit/s from the first seconds.
+// The preferences are the offer's own codecs of each section, plus that extension: the
+// codec chosen stays as before.
+void acceptCongestionFeedback(GstElement* webrtcbin, const GstSDPMessage* offer)
+{
+    GArray* transceivers = nullptr;
+    g_signal_emit_by_name(webrtcbin, "get-transceivers", &transceivers);
+    if (!transceivers) {
+        return;
+    }
+    for (guint i = 0; i < transceivers->len; ++i) {
+        GstWebRTCRTPTransceiver* transceiver = g_array_index(transceivers, GstWebRTCRTPTransceiver*, i);
+        guint mline = G_MAXUINT;
+        g_object_get(transceiver, "mlineindex", &mline, nullptr);
+        if (mline >= gst_sdp_message_medias_len(offer)) {
+            continue;
+        }
+        const GstSDPMedia* media = gst_sdp_message_get_media(offer, mline);
+        const int id = transportWideCcId(media);
+        if (id <= 0) {
+            continue;
+        }
+        const QByteArray field = QByteArrayLiteral("extmap-") + QByteArray::number(id);
+        GstCaps* preferences = gst_caps_new_empty();
+        for (guint f = 0; f < gst_sdp_media_formats_len(media); ++f) {
+            bool ok = false;
+            const int payload = QByteArray(gst_sdp_media_get_format(media, f)).toInt(&ok);
+            GstCaps* caps = ok ? gst_sdp_media_get_caps_from_media(media, payload) : nullptr;
+            if (!caps) {
+                continue;
+            }
+            caps = gst_caps_make_writable(caps);
+            GstStructure* structure = gst_caps_get_structure(caps, 0);
+            gst_structure_set_name(structure, "application/x-rtp");
+            gst_structure_set(structure, "media", G_TYPE_STRING, gst_sdp_media_get_media(media), field.constData(),
+                              G_TYPE_STRING, kTransportWideCc, nullptr);
+            gst_caps_append(preferences, caps);
+        }
+        if (!gst_caps_is_empty(preferences)) {
+            g_object_set(transceiver, "codec-preferences", preferences, nullptr);
+        }
+        gst_caps_unref(preferences);
+    }
+    g_array_unref(transceivers);
+}
+
+// Some versions of webrtcbin (1.24 on the Linux CI; 1.28 does not) leave the extension out of
+// the answer even with the codec preferences above: each section of the answer gets it here,
+// under the offer's id (`offerIds`, one per section of the offer, -1 without it).
+void answerCongestionFeedback(GstSDPMessage* answer, const std::vector<int>& offerIds)
+{
+    const guint sections = std::min<guint>(gst_sdp_message_medias_len(answer), guint(offerIds.size()));
+    for (guint i = 0; i < sections; ++i) {
+        auto* media = const_cast<GstSDPMedia*>(gst_sdp_message_get_media(answer, i));
+        if (offerIds[i] > 0 && transportWideCcId(media) < 0) {
+            const QByteArray value = QByteArray::number(offerIds[i]) + ' ' + kTransportWideCc;
+            gst_sdp_media_add_attribute(media, "extmap", value.constData());
+        }
+    }
+}
+
 #endif
 
 } // namespace
@@ -184,8 +274,13 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
     g_signal_emit_by_name(webrtcbin, "set-remote-description", offer, promise);
     QString problem = promiseError(promise);
     gst_promise_unref(promise);
+    std::vector<int> congestionFeedbackIds;
     if (problem.isEmpty()) {
         noNackForSound(webrtcbin, offer->sdp);
+        acceptCongestionFeedback(webrtcbin, offer->sdp);
+        for (guint i = 0; i < gst_sdp_message_medias_len(offer->sdp); ++i) {
+            congestionFeedbackIds.push_back(transportWideCcId(gst_sdp_message_get_media(offer->sdp, i)));
+        }
     }
     gst_webrtc_session_description_free(offer);
     if (!problem.isEmpty()) {
@@ -207,6 +302,7 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
         return failed(QStringLiteral("answer"), problem.isEmpty() ? QStringLiteral("none") : problem);
     }
     gst_promise_unref(promise);
+    answerCongestionFeedback(answer->sdp, congestionFeedbackIds);
     promise = gst_promise_new();
     g_signal_emit_by_name(webrtcbin, "set-local-description", answer, promise);
     problem = promiseError(promise);
