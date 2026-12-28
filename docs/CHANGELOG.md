@@ -121,6 +121,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Windows: after an NDI input had run, closing the application sometimes left its process
+  running without a window (after "Shutdown complete" in the log), keeping the program
+  file locked; it could not always be ended. A stack showed the NDI runtime waiting
+  forever in its clean-up, which Windows runs while the process exits, after it has ended
+  the runtime's own threads. The application now ends its process once its own clean-up is
+  done, without the libraries' clean-up (Windows only).
 - Remote guest: the guest's sound no longer breaks every few seconds. A phone's sample
   clock runs a little fast or slow against the computer's; the guest's sound now follows
   the computer's clock, as an IP camera's does (resampled by a ratio close to 1), instead

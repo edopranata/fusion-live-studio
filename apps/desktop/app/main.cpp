@@ -604,5 +604,8 @@ int main(int argc, char* argv[])
     shutdownWatchdog.step(QStringLiteral("releasing resources"), 10s);
     qCInfo(lcCore) << "Shutdown complete; releasing resources";
     core::logging::shutdown();
+    // Windows: no clean-up of the libraries once main's objects are gone (the NDI runtime
+    // would wait forever there after an NDI input ran).
+    core::ShutdownWatchdog::endWithoutLibraryCleanup(exitCode);
     return exitCode;
 }
