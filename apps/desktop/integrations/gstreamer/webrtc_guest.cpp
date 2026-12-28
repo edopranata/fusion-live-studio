@@ -7,6 +7,9 @@
 #include <QElapsedTimer>
 #include <QThread>
 
+#include <algorithm>
+#include <vector>
+
 #include <gst/gst.h>
 
 #if FUSION_HAS_WEBRTC
@@ -192,6 +195,21 @@ void acceptCongestionFeedback(GstElement* webrtcbin, const GstSDPMessage* offer)
     g_array_unref(transceivers);
 }
 
+// Some versions of webrtcbin (1.24 on the Linux CI; 1.28 does not) leave the extension out of
+// the answer even with the codec preferences above: each section of the answer gets it here,
+// under the offer's id (`offerIds`, one per section of the offer, -1 without it).
+void answerCongestionFeedback(GstSDPMessage* answer, const std::vector<int>& offerIds)
+{
+    const guint sections = std::min<guint>(gst_sdp_message_medias_len(answer), guint(offerIds.size()));
+    for (guint i = 0; i < sections; ++i) {
+        auto* media = const_cast<GstSDPMedia*>(gst_sdp_message_get_media(answer, i));
+        if (offerIds[i] > 0 && transportWideCcId(media) < 0) {
+            const QByteArray value = QByteArray::number(offerIds[i]) + ' ' + kTransportWideCc;
+            gst_sdp_media_add_attribute(media, "extmap", value.constData());
+        }
+    }
+}
+
 #endif
 
 } // namespace
@@ -256,9 +274,13 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
     g_signal_emit_by_name(webrtcbin, "set-remote-description", offer, promise);
     QString problem = promiseError(promise);
     gst_promise_unref(promise);
+    std::vector<int> congestionFeedbackIds;
     if (problem.isEmpty()) {
         noNackForSound(webrtcbin, offer->sdp);
         acceptCongestionFeedback(webrtcbin, offer->sdp);
+        for (guint i = 0; i < gst_sdp_message_medias_len(offer->sdp); ++i) {
+            congestionFeedbackIds.push_back(transportWideCcId(gst_sdp_message_get_media(offer->sdp, i)));
+        }
     }
     gst_webrtc_session_description_free(offer);
     if (!problem.isEmpty()) {
@@ -280,6 +302,7 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
         return failed(QStringLiteral("answer"), problem.isEmpty() ? QStringLiteral("none") : problem);
     }
     gst_promise_unref(promise);
+    answerCongestionFeedback(answer->sdp, congestionFeedbackIds);
     promise = gst_promise_new();
     g_signal_emit_by_name(webrtcbin, "set-local-description", answer, promise);
     problem = promiseError(promise);
