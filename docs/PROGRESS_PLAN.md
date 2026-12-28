@@ -1,6 +1,6 @@
 # Progress Plan
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
 pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25, 0.4.0 prepared on 2026-12-28. The notes below on M7 parts are from 2026-12-12/13.
@@ -1128,6 +1128,7 @@ installed; the NDI runtime is not (it is the user's install, not shipped).
 | NDI sources not listed as cameras/microphones | Done | `NdiTest.ProviderIsKeptOutOfGenericDeviceMonitors` |
 | Loopback send/receive | Pending | `NdiTest.LoopbackSendsAndReceivesVideoAndAudio` with NDI Tools installed and `FUSION_TEST_NDI=1` |
 | UI | Done | Offscreen screenshot: NDI button in the header; NDI submenu and Output Settings section load without QML errors (smoke test) |
+| A source off the network: no failing receiver every 30 s, back at once (2026-12-28) | Done (checked with the Mac's Fusion closed and opened again) | Seen on Windows: with the Mac's Fusion closed, the input logged "Pipeline error … Could not demultiplex stream" at every try (each built a receiver that timed out). Now, from its first lost connection, the input starts NDI discovery (`GstInputSource::setNdiMonitor`, the application's `DeviceMonitor::Kind::NdiSource`); tries while discovery does not list the source build no receiver (a real try every 10th slow one, 5 min), and the input connects on `deviceAdded`. User check 2026-12-28 (first build, discovery only while offline): 3 min 21 s offline without a failing receiver, connected in the same second the source was listed again ("is on the network again; connecting", running 0.3 s later). Existing input tests pass; the NDI loopback test needs `FUSION_TEST_NDI=1` |
 | Even sound from a source over Wi-Fi (fixed 2026-12-26) | Done (Mac → Windows and Windows → Mac) | Sound from the Mac's Fusion broke 1–22 times in 10 s (arrival up to 115 ms after its timestamp, queues of 3 frames). Now sync at timestamp + 150 ms (`kNdiJitterTime`), queues of 600 ms. User check on Windows: 10 min Mac → Windows on Program, 2 breaks of 30 ms, arrival 176–179 ms (sound) / 186–191 ms (picture), 60 fps, sound clean by ear. User check on the Mac: 11.5 min Windows → Mac, 3 breaks of 30–34 ms, arrival 178–179 ms / 190 ms, master 4 ms, sound clean by ear, the app ended normally. Not covered by an automated test (the loopback test needs `FUSION_TEST_NDI=1`) |
 | Getting the runtime (asked by the user 2026-12-24): Windows installer task that downloads NDI's runtime installer; *Get NDI Runtime* in Add Input and Output Settings | Implemented; installer task needs a check with the installer | `NdiTest.TheRuntimeDownloadIsOfferedOnlyWhenTheRuntimeIsMissing`; NDI output checked on Windows with NDI Tools 6 (2026-12-24) |
 

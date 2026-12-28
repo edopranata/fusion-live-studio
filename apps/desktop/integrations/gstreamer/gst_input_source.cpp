@@ -1284,6 +1284,9 @@ constexpr int kGuestGatherMs = 3000;
 // returns by itself without the laptop trying it all the time.
 constexpr int kQuickNetworkRetries = 3;
 constexpr int kSlowRetryMs = 30000;
+// An offline NDI source that discovery does not list: a receiver is still built every
+// this many slow tries (5 minutes), in case discovery misses a source a receiver reaches.
+constexpr int kNdiUnlistedTries = 10;
 // A camera whose picture stops for this long is started again; the first picture of a
 // start may take longer (a capture device locking onto its signal), more after each
 // restart in a row without a picture.
@@ -1400,9 +1403,23 @@ GstInputSource::GstInputSource(application::InputDefinition definition,
     m_retryTimer.setSingleShot(true);
     m_retryTimer.setInterval(kNdiRetryMs);
     connect(&m_retryTimer, &QTimer::timeout, this, [this]() {
-        if (m_wantRunning && !m_pipeline) {
-            start();
+        if (!m_wantRunning || m_pipeline) {
+            return;
         }
+        if (waitsForNdiSource()) {
+            // Not on the network: no receiver is built for it (it would only time out and
+            // fail); onNdiSourceAdded() connects as soon as discovery lists it again.
+            if (m_networkRetries <= kQuickNetworkRetries) {
+                // Counts as a quick try; after the last one the input is offline.
+                retryNetworkSource(tr("not on the network"));
+                return;
+            }
+            ++m_ndiUnlistedTries;
+            m_retryTimer.start(kSlowRetryMs);
+            return;
+        }
+        m_ndiUnlistedTries = 0;
+        start();
     });
     m_guestLostTimer.setSingleShot(true);
     m_guestLostTimer.setInterval(kGuestLostMs);
@@ -2636,6 +2653,9 @@ void GstInputSource::retryNetworkSource(const QString& reason)
     ++m_networkRetries;
     const bool quick = m_networkRetries <= kQuickNetworkRetries;
     const bool ndi = m_definition.type == InputType::Ndi;
+    if (ndi && m_networkRetries == 1) {
+        watchNdiDiscovery();
+    }
     const QString ndiName = m_definition.settings.value(QLatin1String(keys::kNdiName)).toString();
     if (quick) {
         setStatus(inputs::InputStatus::Disconnected,
@@ -2692,6 +2712,58 @@ void GstInputSource::onDeviceAdded(const MediaDevice& device)
         qCInfo(lcMedia) << "Device for input" << m_definition.name << "is back; restarting";
         start();
     }
+}
+
+void GstInputSource::setNdiMonitor(DeviceMonitor* monitor)
+{
+    if (m_ndiMonitor) {
+        disconnect(m_ndiMonitor, nullptr, this, nullptr);
+    }
+    m_ndiMonitor = m_definition.type == InputType::Ndi ? monitor : nullptr;
+    if (m_ndiMonitor) {
+        connect(m_ndiMonitor, &DeviceMonitor::deviceAdded, this, &GstInputSource::onNdiSourceAdded);
+    }
+}
+
+void GstInputSource::watchNdiDiscovery()
+{
+    if (!m_ndiMonitor || m_ndiMonitor->isStarted()) {
+        return;
+    }
+    // Discovery browses the local network, like the receiver itself does.
+    if (auto started = m_ndiMonitor->start(); !started) {
+        qCInfo(lcMedia).noquote() << "Input" << m_definition.name
+                                  << ": NDI discovery is not available, so the source is tried every"
+                                  << kSlowRetryMs / 1000 << "s:" << started.error().description;
+    }
+}
+
+bool GstInputSource::waitsForNdiSource() const
+{
+    if (m_definition.type != InputType::Ndi || m_networkRetries == 0 || !m_ndiMonitor ||
+        !m_ndiMonitor->isStarted()) {
+        return false;
+    }
+    // Discovery can miss a source a receiver still reaches (another subnet, a discovery
+    // server): every kNdiUnlistedTries-th try is made anyway.
+    if (m_ndiUnlistedTries + 1 >= kNdiUnlistedTries) {
+        return false;
+    }
+    const QString name = m_definition.settings.value(QLatin1String(keys::kNdiName)).toString();
+    return !m_ndiMonitor->find(QString(), name).has_value();
+}
+
+void GstInputSource::onNdiSourceAdded(const MediaDevice& device)
+{
+    const QString name = m_definition.settings.value(QLatin1String(keys::kNdiName)).toString();
+    if (!m_wantRunning || m_pipeline || m_networkRetries == 0 || device.displayName != name) {
+        return;
+    }
+    qCInfo(lcMedia).noquote() << "Input" << m_definition.name << ": NDI source" << name
+                              << "is on the network again; connecting";
+    m_retryTimer.stop();
+    m_ndiUnlistedTries = 0;
+    start();
 }
 
 void GstInputSource::setAudioMonitor(DeviceMonitor* monitor)

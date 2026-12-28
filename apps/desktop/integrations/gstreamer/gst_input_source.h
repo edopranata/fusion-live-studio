@@ -110,6 +110,10 @@ public:
     [[nodiscard]] QString guestName() const override;
     // Audio inputs, for the sound of a camera (setting audio_device_id); not owned.
     void setAudioMonitor(DeviceMonitor* monitor);
+    // NDI discovery (Kind::NdiSource), for NDI inputs: while their source is offline no
+    // receiver is built for it, and the input connects as soon as discovery lists the
+    // source again. Started by the input when it loses its source.
+    void setNdiMonitor(DeviceMonitor* monitor);
     void reload() override;
     void interact(QEvent& event) override;
     void pageCommand(PageCommand command) override;
@@ -190,6 +194,10 @@ private:
     // IP camera or NDI source lost (error or end of its stream): tries again 3 times every
     // 3 s, then every 30 s ("offline") until it is back or Reconnect starts it again.
     void retryNetworkSource(const QString& reason);
+    void watchNdiDiscovery();
+    // An offline NDI source that discovery does not list: the next try waits for it.
+    [[nodiscard]] bool waitsForNdiSource() const;
+    void onNdiSourceAdded(const MediaDevice& device);
 
     void teardown(bool blocking);
     // Camera opened once for several inputs: its key (device id, else name), following an
@@ -227,6 +235,8 @@ private:
     application::VideoFormat m_format;
     QPointer<DeviceMonitor> m_deviceMonitor; // cameras or audio inputs, by input type
     QPointer<DeviceMonitor> m_audioMonitor;  // camera inputs: the sound of the camera
+    QPointer<DeviceMonitor> m_ndiMonitor;    // NDI inputs: discovery of their source
+    int m_ndiUnlistedTries = 0;              // slow tries skipped while discovery missed the source
     // The camera was opened without its sound because its sound device was not listed (at
     // the start the cameras can be listed before the audio inputs).
     bool m_soundWaiting = false;
