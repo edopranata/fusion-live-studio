@@ -11,6 +11,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   while an application shows the camera. Picture only: for sound, send the master output to
   a virtual audio cable. The installer sets the camera up (installation for all users); the
   camera is not offered as an input of Fusion itself.
+- Remote guest: the guest link as a QR code. QR Code beside Copy in the Remote Guest
+  dialog shows the link large, for the guest to scan with the phone's camera (or, later,
+  in Fusion Live Camera) instead of typing it. Made by the QR Code generator library of
+  Project Nayuki (MIT, in `third_party/qrcodegen`).
 - Remote guest, part 2: the guest sees and hears the show. The guest page shows Program
   (sent back small: 640 pixels wide, VP8) and plays its sound: the master without the
   guest's own channel (mix-minus, made by the audio engine for every remote guest, so
@@ -99,6 +103,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   website is built with Node.js 24. The Windows jobs set up MSVC with
   `scripts/ci/windows_msvc_env.ps1` (vswhere and `vcvars64.bat`) instead of the
   `ilammy/msvc-dev-cmd` action, which still runs on Node.js 20 and is no longer updated.
+- Tests: `ShutdownWatchdog.StepsThatFinishInTimeAreNotReported` measures how long each step
+  really took. On a busy macOS CI runner a 40 ms sleep took more than its 150 ms budget, and
+  the watchdog rightly reported it; only steps that stayed well inside their budget
+  (130 ms) must now be quiet.
 - Tests: `VisualizerInputTest` sends its sound from a thread of its own that catches up
   when it was late, instead of a 10 ms timer. On a busy macOS CI runner the timer fired
   late and never caught up, so the visualizer got too little sound and drew 15–18
@@ -111,6 +119,21 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
+  mix-minus now joins or leaves the running mix; before, the whole audio mix was built
+  again, and the show's sound (monitor, stream, recordings) and every guest's return
+  stopped for a moment. Switching the master output or the monitor on or off still does
+  this (next step).
+- Remote guest: a guest whose sound does not come (seen with a phone whose microphone sent
+  nothing) now brings its picture. The input waited for the guest's sound before showing
+  the picture, so it stayed "starting" with no picture, and the guest heard nothing back.
+- Remote guest: a guest whose picture has not come one second after its picture packets
+  began is asked for a keyframe every second until it comes, and the log says when the first
+  picture came ("First picture of the guest … ms after its first picture packets") and, while
+  it does not, each request. Seen with an Android phone (Fusion Live Camera) that left and
+  joined again: the input showed no picture for 76 s while the phone sent. GStreamer 1.28's
+  depayloader already asks when the first packets are no keyframe; the host's own request
+  also covers other versions and causes. `MissedFirstKeyframeIsAskedForUntilThePictureComes`.
 - Remote guest: when the host's answer does not send Program or the mix-minus back to a
   guest whose offer takes them, the log says so ("the answer does not send … back to the
   guest"). Once on the Linux CI the guest got no return feed at all; the test now prints

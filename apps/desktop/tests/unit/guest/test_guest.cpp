@@ -1,5 +1,6 @@
 #include "application/input_definition.h"
 #include "guest/guest_link.h"
+#include "guest/guest_link_qr.h"
 #include "guest/guest_offer.h"
 #include "guest/http_request.h"
 
@@ -152,4 +153,41 @@ TEST(GuestOfferTest, ReadsWhatTheAnswerSends)
     EXPECT_TRUE(plain.sendsAudio) << "no direction: sendrecv";
     EXPECT_FALSE(plain.sendsVideo) << "no video section";
     EXPECT_FALSE(guest::readGuestAnswer("m=video 9 RTP/AVP 96\na=inactive\n").sendsVideo);
+}
+
+TEST(GuestLinkQrTest, ALinkBecomesAQrCodeWithItsFinderPatterns)
+{
+    const QString link = QStringLiteral("https://192.0.2.10:7443/guest/AbCdEfGhIjKlMnOpQrStUv");
+    const guest::QrModules code = guest::guestLinkQr(link);
+    // 52 bytes at level M: version 4, 33 × 33 modules.
+    ASSERT_EQ(code.size, 33);
+    ASSERT_EQ(code.dark.size(), 33U * 33U);
+
+    // The three finder patterns: a dark 7 × 7 ring, a light ring, a dark 3 × 3 centre.
+    const auto finderAt = [&](int left, int top) {
+        for (int y = 0; y < 7; ++y) {
+            for (int x = 0; x < 7; ++x) {
+                const bool ring = x == 0 || y == 0 || x == 6 || y == 6;
+                const bool centre = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+                if (code.isDark(left + x, top + y) != (ring || centre)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    EXPECT_TRUE(finderAt(0, 0));
+    EXPECT_TRUE(finderAt(code.size - 7, 0));
+    EXPECT_TRUE(finderAt(0, code.size - 7));
+    EXPECT_FALSE(finderAt(code.size - 7, code.size - 7)) << "no finder pattern bottom right";
+
+    // The same link, the same code; another link, another code.
+    EXPECT_EQ(guest::guestLinkQr(link).dark, code.dark);
+    EXPECT_NE(guest::guestLinkQr(QStringLiteral("https://192.0.2.11:7443/guest/AbCdEfGhIjKlMnOpQrStUv")).dark, code.dark);
+}
+
+TEST(GuestLinkQrTest, NoLinkOrTooLongATextHasNoCode)
+{
+    EXPECT_EQ(guest::guestLinkQr(QString()).size, 0);
+    EXPECT_EQ(guest::guestLinkQr(QString(4000, QLatin1Char('x'))).size, 0) << "more than version 40 holds";
 }

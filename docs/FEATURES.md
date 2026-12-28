@@ -14,6 +14,7 @@ Full requirement lists per module are in the master specification
 | Configuration export (JSON) | M1 | Done | Import exists in code, no UI yet |
 | Application settings persistence | M1 | Done | Recent projects, last folder, default format |
 | One application at a time: a second start brings the open window to the front (and opens a project file given to it) | M9 | Implemented (needs a check on Windows) | Local socket per user and data folder |
+| Android camera app (*Fusion Live Camera*, `apps/android`): a phone films for the show as a remote guest (WebRTC), with ON AIR and the show's picture and sound | A1 | Implemented (needs a check with a phone) | Guest link pasted or shared from a chat; host certificate trusted on first use and pinned; landscape; see `docs/ANDROID.md` |
 | Logging | M1 | Done | File + console, rotation, secret redaction |
 | Inputs: test pattern, video file (loop), image | M2 | Done | GStreamer pipelines; live thumbnails |
 | Inputs: camera | M2 | Done (built-in camera; USB cameras on Windows) | Discovery, capture-format choice, hot-plug reconnect. Windows: a USB-C camera, Cam Link and OBSBOT Tiny 2 with its microphone checked (2026-12-16, 2026-12-23); unplug/replug needs hardware validation |

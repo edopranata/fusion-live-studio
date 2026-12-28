@@ -87,6 +87,7 @@ struct GstAudioEngine::Shared {
         GstClockTime largestBreak = 0;
         GstClockTime lastBreakReport = GST_CLOCK_TIME_NONE;
         GstElement* level = nullptr;       // identity only
+        GstElement* tee = nullptr;         // identity only: its sound to every mixer
         std::vector<GstElement*> elements; // owned references, upstream first
 
         // Drops the references (the pipeline keeps the elements while they are in it).
@@ -126,6 +127,7 @@ struct GstAudioEngine::Shared {
     std::array<GstElement*, kBusCount> mixers{}; // identity only (the pipeline holds them)
     GstElement* monitorMixer = nullptr;          // identity only, or null
     QHash<QUuid, GstElement*> minusMixers;       // identity only: mix-minus per remote guest
+    QHash<QUuid, std::vector<GstElement*>> minusElements; // owned references: each mix-minus's own
     std::array<GstElement*, kBusCount> busVolumes{}; // owned references
     QHash<GstElement*, QUuid> levelElements; // borrowed keys (identity only)
     std::array<GstElement*, kBusCount> busLevels{}; // identity only
@@ -142,6 +144,11 @@ struct GstAudioEngine::Shared {
     {
         for (Channel& channel : channels) {
             channel.release();
+        }
+        for (const std::vector<GstElement*>& elements : std::as_const(minusElements)) {
+            for (GstElement* element : elements) {
+                gst_object_unref(element);
+            }
         }
         for (GstElement* volume : busVolumes) {
             if (volume) {
@@ -726,7 +733,11 @@ GstElement* makeMixer(const char* name)
 }
 
 // Silent live source that keeps a mixer producing blocks when no channel delivers audio.
-bool addSilence(GstBin* bin, GstElement* mixer, int sampleRate, const char* name)
+// A silent live source into the mixer, so it mixes at its pace also without inputs. Added to
+// a running pipeline, its time stamps start at the pipeline's running time (`offset`); its
+// elements are added to `elements` (owned references) when given.
+bool addSilence(GstBin* bin, GstElement* mixer, int sampleRate, const char* name,
+                std::vector<GstElement*>* elements = nullptr, GstClockTime offset = 0)
 {
     auto made = makeElements({"audiotestsrc", "capsfilter"}, kModule);
     if (!made) {
@@ -735,7 +746,11 @@ bool addSilence(GstBin* bin, GstElement* mixer, int sampleRate, const char* name
     auto& e = made.value();
     gst_object_set_name(GST_OBJECT(e[0]), name);
     g_object_set(e[0], "is-live", TRUE, "samplesperbuffer",
-                 static_cast<gint>(sampleRate / 100), nullptr);
+                 static_cast<gint>(sampleRate / 100), "timestamp-offset", static_cast<gint64>(offset), nullptr);
+    if (elements) {
+        elements->push_back(GST_ELEMENT(gst_object_ref(e[0])));
+        elements->push_back(GST_ELEMENT(gst_object_ref(e[1])));
+    }
     gst_util_set_object_arg(G_OBJECT(e[0]), "wave", "silence");
     setCaps(e[1], mixCaps(sampleRate));
     gst_bin_add_many(bin, e[0], e[1], nullptr);
@@ -782,6 +797,7 @@ bool buildChannel(const SharedPtr& sharedPtr, GstBin* bin, const QUuid& id, Chan
     }
     channel.appSrc = GST_ELEMENT(gst_object_ref(e[0]));
     channel.level = e[4];
+    channel.tee = e[5];
     if (!gst_element_link_many(e[0], e[1], e[2], e[3], e[4], e[5], nullptr)) {
         return false;
     }
@@ -962,6 +978,46 @@ bool addMasterOutput(GstBin* bin, GstElement* level, GstElement* appSink, GstEle
            gst_element_link_many(e[0], e[2], e[3], e[4], e[5], sink, nullptr);
 }
 
+// The mix-minus of a remote guest: mixer (with silence) ─ caps ─ appsink → hub, no fader of
+// its own (the master fader is in its pad volumes). Its elements go into the bin (in the
+// NULL state) and into shared.minusElements; returns its appsink (borrowed), or null.
+GstElement* addMixMinus(GstAudioEngine::Shared& shared, GstBin* bin, const QUuid& guest, int sampleRate,
+                        GstClockTime offset)
+{
+    const std::string name = "minus-" + guest.toString(QUuid::WithoutBraces).toStdString();
+    std::vector<GstElement*>& elements = shared.minusElements[guest];
+    GstElement* mixer = makeMixer((name + "-mixer").c_str());
+    if (!mixer) {
+        return nullptr;
+    }
+    if (offset > 0) {
+        // Joins a running mix: its output starts at its first sound, not at time zero.
+        gst_util_set_object_arg(G_OBJECT(mixer), "start-time-selection", "first");
+    }
+    elements.push_back(GST_ELEMENT(gst_object_ref(mixer)));
+    gst_bin_add(bin, mixer);
+    auto tail = makeElements({"capsfilter", "appsink"}, kModule);
+    if (!tail) {
+        return nullptr;
+    }
+    auto& t = tail.value();
+    setCaps(t[0], mixCaps(sampleRate));
+    GstCaps* sinkCaps = mixCaps(sampleRate);
+    g_object_set(t[1], "caps", sinkCaps, "max-buffers", 32u, "drop", TRUE, "sync", FALSE,
+                 "enable-last-sample", FALSE, nullptr);
+    gst_caps_unref(sinkCaps);
+    for (GstElement* element : t) {
+        elements.push_back(GST_ELEMENT(gst_object_ref(element)));
+    }
+    gst_bin_add_many(bin, t[0], t[1], nullptr);
+    if (!gst_element_link_many(mixer, t[0], t[1], nullptr) ||
+        !addSilence(bin, mixer, sampleRate, (name + "-silence").c_str(), &elements, offset)) {
+        return nullptr;
+    }
+    shared.minusMixers.insert(guest, mixer);
+    return t[1];
+}
+
 Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& channels,
                                     const std::vector<QUuid>& mixMinus, GstElement* monitorSink, double monitorVolume,
                                     GstElement* masterOutSink, double masterOutVolume,
@@ -1057,32 +1113,12 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
         }
     }
 
-    // Mix-minus of each remote guest: mixer ─ caps ─ appsink → hub (no fader of its own: the
-    // master fader is in its pad volumes).
-    for (std::size_t i = 0; i < mixMinus.size(); ++i) {
-        const std::string name = "minus" + std::to_string(i);
-        GstElement* mixer = makeMixer((name + "-mixer").c_str());
-        if (!mixer) {
-            return fail(missingElement("audiomixer", kModule));
-        }
-        gst_bin_add(bin, mixer);
-        auto tail = makeElements({"capsfilter", "appsink"}, kModule);
-        if (!tail) {
-            return fail(tail.error());
-        }
-        auto& t = tail.value();
-        setCaps(t[0], mixCaps(sampleRate));
-        GstCaps* sinkCaps = mixCaps(sampleRate);
-        g_object_set(t[1], "caps", sinkCaps, "max-buffers", 32u, "drop", TRUE, "sync", FALSE,
-                     "enable-last-sample", FALSE, nullptr);
-        gst_caps_unref(sinkCaps);
-        gst_bin_add_many(bin, t[0], t[1], nullptr);
-        if (!gst_element_link_many(mixer, t[0], t[1], nullptr) ||
-            !addSilence(bin, mixer, sampleRate, (name + "-silence").c_str())) {
+    for (const QUuid& guest : mixMinus) {
+        GstElement* sink = addMixMinus(shared, bin, guest, sampleRate, 0);
+        if (!sink) {
             return fail(buildFailure());
         }
-        shared.minusMixers.insert(mixMinus[i], mixer);
-        built.minusSinks.emplace_back(mixMinus[i], t[1]);
+        built.minusSinks.emplace_back(guest, sink);
     }
 
     shared.sampleRate = sampleRate;
@@ -1101,6 +1137,246 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
     }
 
     return built;
+}
+
+// The mix-minus's appsink publishes to the audio hub under the guest's mix-minus id.
+void connectMixMinusSink(const SharedPtr& shared, const QUuid& guest, GstElement* sink)
+{
+    GstAppSinkCallbacks callbacks{};
+    callbacks.new_sample = &onBusSample;
+    gst_app_sink_set_callbacks(GST_APP_SINK(sink), &callbacks,
+                               new BusSink{shared, application::mixMinusHubId(guest), nullptr, {}}, &deleteBusSink);
+}
+
+// Brings an element added to the running pipeline to the state the pipeline is going to
+// (its target: the pipeline may still wait for a sink to commit PLAYING, and then
+// gst_element_sync_state_with_parent would leave a live source waiting in PAUSED).
+bool startWithPipeline(GstElement* element, GstElement* pipeline)
+{
+    GST_OBJECT_LOCK(pipeline);
+    const GstState target = GST_STATE_TARGET(pipeline);
+    GST_OBJECT_UNLOCK(pipeline);
+    if (target < GST_STATE_PAUSED) {
+        return gst_element_sync_state_with_parent(element);
+    }
+    return gst_element_set_state(element, target) != GST_STATE_CHANGE_FAILURE;
+}
+
+// Takes a channel's branch to a mix-minus out of the running pipeline: the tee lets go of
+// it first (so the channel's sound to the other mixers goes on), then its queue stops and
+// the mixer's pad is released. Returns the queue (owned reference, out of the pipeline), or
+// null. On the pipeline's executor thread.
+GstElement* discardMixMinusBranch(GstElement* pipeline, GstElement* tee, GstPad* mixerPad)
+{
+    GstElement* queue = nullptr;
+    if (GstPad* queueSrc = gst_pad_get_peer(mixerPad)) {
+        queue = gst_pad_get_parent_element(queueSrc);
+        gst_object_unref(queueSrc);
+    }
+    if (queue) {
+        GstPad* queueSink = gst_element_get_static_pad(queue, "sink");
+        if (GstPad* teePad = queueSink ? gst_pad_get_peer(queueSink) : nullptr) {
+            gst_pad_unlink(teePad, queueSink);
+            gst_element_release_request_pad(tee, teePad);
+            gst_object_unref(teePad);
+        }
+        if (queueSink) {
+            gst_object_unref(queueSink);
+        }
+        gst_element_set_locked_state(queue, TRUE);
+        gst_element_set_state(queue, GST_STATE_NULL);
+        if (GstPad* queueSrc = gst_element_get_static_pad(queue, "src")) {
+            gst_pad_unlink(queueSrc, mixerPad);
+            gst_object_unref(queueSrc);
+        }
+        if (GST_OBJECT_PARENT(queue) == GST_OBJECT(pipeline)) {
+            gst_bin_remove(GST_BIN(pipeline), queue);
+        }
+    }
+    if (GstElement* mixer = gst_pad_get_parent_element(mixerPad)) {
+        gst_element_release_request_pad(mixer, mixerPad);
+        gst_object_unref(mixer);
+    }
+    gst_object_unref(mixerPad);
+    return queue;
+}
+
+// A channel's branch to a running mix-minus: tee ─ queue ─ mixer pad, silent until the
+// next gains. The queue runs before the tee feeds it, so the channel never meets a stopped
+// branch. On the executor thread.
+struct MixMinusBranch {
+    GstElement* queue = nullptr; // owned reference
+    GstPad* pad = nullptr;       // owned reference
+    bool linked = false;
+};
+
+MixMinusBranch addMixMinusBranch(GstBin* bin, GstElement* tee, GstElement* mixer)
+{
+    MixMinusBranch branch;
+    branch.queue = gst_element_factory_make("queue", nullptr);
+    if (!branch.queue) {
+        return branch;
+    }
+    gst_object_ref(branch.queue);
+    g_object_set(branch.queue, "max-size-time", static_cast<guint64>(kBranchQueueTime), "max-size-buffers", 0u,
+                 "max-size-bytes", 0u, nullptr);
+    gst_util_set_object_arg(G_OBJECT(branch.queue), "leaky", "downstream");
+    gst_bin_add(bin, branch.queue);
+    branch.pad = linkToMixer(branch.queue, mixer);
+    if (!branch.pad) {
+        return branch;
+    }
+    g_object_set(branch.pad, "volume", 0.0, nullptr);
+    GstElement* pipeline = GST_ELEMENT(bin);
+    branch.linked = startWithPipeline(branch.queue, pipeline) && gst_element_link(tee, branch.queue);
+    return branch;
+}
+
+// Makes the running pipeline's mix-minus those of `wanted`, without stopping the mix: with
+// `adding` false it removes the others, with true it adds the new ones (a remote guest
+// added or removed; the sound of the show goes on). False if one could not be added. On the
+// pipeline's executor thread (the only one that changes the pipeline's elements).
+bool updateMixMinus(const SharedPtr& shared, const std::vector<QUuid>& wanted, bool adding)
+{
+    GstElement* pipeline = shared->pipeline;
+    if (!adding) {
+        std::vector<QUuid> removed;
+        {
+            std::lock_guard lock(shared->mutex);
+            if (!shared->owner) {
+                return true; // torn down meanwhile
+            }
+            for (auto it = shared->minusMixers.cbegin(); it != shared->minusMixers.cend(); ++it) {
+                if (std::find(wanted.begin(), wanted.end(), it.key()) == wanted.end()) {
+                    removed.push_back(it.key());
+                }
+            }
+        }
+        for (const QUuid& guest : removed) {
+            struct Taken {
+                QUuid channel;
+                GstElement* tee;
+                GstPad* pad;
+            };
+            std::vector<Taken> pads;
+            std::vector<GstElement*> elements;
+            {
+                std::lock_guard pushLock(shared->pushMutex);
+                std::lock_guard lock(shared->mutex);
+                shared->minusMixers.remove(guest);
+                elements = shared->minusElements.take(guest);
+                for (auto it = shared->channels.begin(); it != shared->channels.end(); ++it) {
+                    if (GstPad* pad = it->minusPads.take(guest)) {
+                        pads.push_back({it.key(), it->tee, pad});
+                    }
+                }
+            }
+            for (const Taken& taken : pads) {
+                GstElement* queue = discardMixMinusBranch(pipeline, taken.tee, taken.pad);
+                if (!queue) {
+                    continue;
+                }
+                {
+                    std::lock_guard lock(shared->mutex);
+                    auto channel = shared->channels.find(taken.channel);
+                    if (channel != shared->channels.end()) {
+                        auto& owned = channel->elements;
+                        const auto it = std::find(owned.begin(), owned.end(), queue);
+                        if (it != owned.end()) {
+                            gst_object_unref(*it);
+                            owned.erase(it);
+                        }
+                    }
+                }
+                gst_object_unref(queue);
+            }
+            for (GstElement* element : elements) {
+                gst_element_set_locked_state(element, TRUE);
+                gst_element_set_state(element, GST_STATE_NULL);
+            }
+            for (GstElement* element : elements) {
+                if (GST_OBJECT_PARENT(element) == GST_OBJECT(pipeline)) {
+                    gst_bin_remove(GST_BIN(pipeline), element);
+                }
+                gst_object_unref(element);
+            }
+            shared->audioHub->forget(application::mixMinusHubId(guest));
+        }
+        return true;
+    }
+
+    std::vector<QUuid> added;
+    std::vector<std::pair<QUuid, GstElement*>> tees;
+    int sampleRate = 0;
+    {
+        std::lock_guard lock(shared->mutex);
+        if (!shared->owner) {
+            return true;
+        }
+        sampleRate = shared->sampleRate;
+        for (const QUuid& guest : wanted) {
+            if (!shared->minusMixers.contains(guest)) {
+                added.push_back(guest);
+            }
+        }
+        for (auto it = shared->channels.cbegin(); it != shared->channels.cend(); ++it) {
+            if (it->tee) {
+                tees.emplace_back(it.key(), it->tee);
+            }
+        }
+    }
+    for (const QUuid& guest : added) {
+        const GstClockTime now = runningTime(pipeline);
+        GstElement* sink = nullptr;
+        std::vector<GstElement*> elements;
+        GstElement* mixer = nullptr;
+        {
+            std::lock_guard lock(shared->mutex);
+            sink = addMixMinus(*shared, GST_BIN(pipeline), guest, sampleRate, GST_CLOCK_TIME_IS_VALID(now) ? now : 0);
+            elements = shared->minusElements.value(guest);
+            mixer = shared->minusMixers.value(guest);
+        }
+        if (!sink || elements.size() != 5) {
+            return false; // the pipeline is built anew; ~Shared releases what was made
+        }
+        connectMixMinusSink(shared, guest, sink);
+        // Downstream first: appsink, caps, mixer, then its silence.
+        for (GstElement* element : {elements[2], elements[1], elements[0], elements[4], elements[3]}) {
+            if (!startWithPipeline(element, pipeline)) {
+                return false;
+            }
+        }
+        for (const auto& [channelId, tee] : tees) {
+            if (channelId == guest) {
+                continue; // a guest does not hear itself
+            }
+            const MixMinusBranch branch = addMixMinusBranch(GST_BIN(pipeline), tee, mixer);
+            {
+                std::lock_guard pushLock(shared->pushMutex);
+                std::lock_guard lock(shared->mutex);
+                auto channel = shared->channels.find(channelId);
+                if (channel != shared->channels.end()) {
+                    if (branch.queue) {
+                        channel->elements.push_back(branch.queue); // takes the reference
+                    }
+                    if (branch.pad) {
+                        channel->minusPads.insert(guest, branch.pad); // takes the reference
+                    }
+                } else {
+                    if (branch.queue) {
+                        gst_object_unref(branch.queue);
+                    }
+                    if (branch.pad) {
+                        gst_object_unref(branch.pad);
+                    }
+                }
+            }
+            if (!branch.linked) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 std::vector<QUuid> channelIds(const audio::MixState& state)
@@ -1241,26 +1517,16 @@ void GstAudioEngine::setState(const audio::MixState& state)
 {
     const std::vector<QUuid> channels = channelIds(state);
     const bool structural = channels != channelIds(m_state);
-    // A remote guest added or removed: its mix-minus is made with the pipeline (a short
-    // break in the sound, only then).
+    // A remote guest added or removed: its mix-minus joins or leaves the running mix.
     const bool newMixMinus = state.mixMinus != m_state.mixMinus;
-    for (const QUuid& guest : m_state.mixMinus) {
-        if (std::find(state.mixMinus.begin(), state.mixMinus.end(), guest) == state.mixMinus.end()) {
-            m_audioHub.forget(application::mixMinusHubId(guest));
-        }
-    }
     m_state = state;
-    if (newMixMinus && m_sampleRate > 0) {
-        rebuild();
-        return;
-    }
     SharedPtr shared;
     {
         std::lock_guard lock(m_sharedMutex);
         shared = m_shared;
     }
     if (!shared) {
-        if (structural && m_sampleRate > 0) {
+        if ((structural || newMixMinus) && m_sampleRate > 0) {
             rebuild();
         }
         return;
@@ -1269,11 +1535,12 @@ void GstAudioEngine::setState(const audio::MixState& state)
         std::lock_guard lock(shared->mutex);
         shared->state = state;
     }
-    if (structural) {
-        // An input with sound added or removed: its channel joins or leaves the running mix,
-        // so the sound of the others (and of the outputs) does not stop.
-        m_executor.post([shared, channels]() {
-            if (!updateChannels(shared, channels)) {
+    if (structural || newMixMinus) {
+        // An input with sound (or a remote guest's mix-minus) added or removed: it joins or
+        // leaves the running mix, so the sound of the others (and of the outputs) does not stop.
+        m_executor.post([shared, channels, mixMinus = state.mixMinus]() {
+            if (!updateMixMinus(shared, mixMinus, false) || !updateChannels(shared, channels) ||
+                !updateMixMinus(shared, mixMinus, true)) {
                 qCWarning(lcAudio) << "Audio channel could not join the running mix; building it anew";
                 gst_element_post_message(
                     shared->pipeline,
@@ -1541,11 +1808,7 @@ void GstAudioEngine::rebuild()
             &deleteBusSink);
     }
     for (const auto& [guest, sink] : built.value().minusSinks) {
-        GstAppSinkCallbacks callbacks{};
-        callbacks.new_sample = &onBusSample;
-        gst_app_sink_set_callbacks(GST_APP_SINK(sink), &callbacks,
-                                   new BusSink{shared, application::mixMinusHubId(guest), nullptr, {}},
-                                   &deleteBusSink);
+        connectMixMinusSink(shared, guest, sink);
     }
     GstBus* bus = gst_element_get_bus(m_pipeline);
     gst_bus_set_sync_handler(bus, &onBusMessage, new SharedPtr(shared), &deleteSharedNotify);

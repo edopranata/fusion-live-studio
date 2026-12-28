@@ -982,3 +982,97 @@ TEST_F(AudioEngineTest, TwoGuestsEachHearTheOtherButNotThemselves)
     EXPECT_GT(secondHears.load(), 0.05F);
     m_factory.audioHub().removeConsumer(consumer);
 }
+
+// A remote guest added or removed while the show runs (seen 2026-12-27: every guest input
+// added or removed broke the sound for everyone): its mix-minus joins or leaves the running
+// mix. The master goes on without a pause, and the new mix-minus comes at the mix's pace.
+TEST_F(AudioEngineTest, GuestsJoinAndLeaveTheMixWithoutInterruptingIt)
+{
+    const QUuid host = addTone();
+    const QUuid ann = addTone();
+    const QUuid ben = addTone();
+    std::atomic<int> annBlocks{0};
+    std::atomic<int> benBlocks{0};
+    std::atomic<float> annHears{0.0F};
+    std::atomic<float> benHears{0.0F};
+    const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& id, GstSample* sample) {
+        if (id == application::mixMinusHubId(ann)) {
+            annBlocks.fetch_add(1);
+            annHears.store(samplePeak(sample));
+        } else if (id == application::mixMinusHubId(ben)) {
+            benBlocks.fetch_add(1);
+            benHears.store(samplePeak(sample));
+        }
+    });
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->start(kSampleRate);
+    MixState state = stateFor(host);
+    m_engine->setState(state);
+    ASSERT_TRUE(waitForMaster(kAudible));
+    QTest::qWait(300);
+    m_masterMaxGapMs.store(0);
+
+    const auto addGuest = [&state](const QUuid& guest) {
+        ChannelMix channel;
+        channel.id = guest;
+        state.channels.push_back(channel);
+        state.mixMinus.push_back(guest);
+        std::sort(state.mixMinus.begin(), state.mixMinus.end());
+    };
+    addGuest(ann);
+    m_engine->setState(state);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return annHears.load() > 0.05F; }, kTimeoutMs)) << "Ann hears the host";
+    // At the mix's pace (10 ms blocks), not a burst of old silence first.
+    QTest::qWait(300);
+    const int before = annBlocks.load();
+    QTest::qWait(1000);
+    const int perSecond = annBlocks.load() - before;
+    EXPECT_GT(perSecond, 80);
+    EXPECT_LT(perSecond, 120);
+
+    addGuest(ben);
+    m_engine->setState(state);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return benHears.load() > 0.05F; }, kTimeoutMs)) << "Ben hears the others";
+
+    // Ann leaves: her mix-minus stops, Ben's goes on.
+    state.channels.erase(std::find_if(state.channels.begin(), state.channels.end(),
+                                      [&](const ChannelMix& channel) { return channel.id == ann; }));
+    state.mixMinus.erase(std::find(state.mixMinus.begin(), state.mixMinus.end(), ann));
+    m_engine->setState(state);
+    QTest::qWait(300);
+    const int annLast = annBlocks.load();
+    const int benLast = benBlocks.load();
+    QTest::qWait(500);
+    EXPECT_EQ(annBlocks.load(), annLast);
+    EXPECT_GT(benBlocks.load(), benLast + 30);
+    EXPECT_GT(benHears.load(), 0.05F);
+
+    std::cout << "[audio] longest pause of the master while guests came and went: " << m_masterMaxGapMs.load()
+              << " ms\n";
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
+    EXPECT_LT(m_masterMaxGapMs.load(), 100);
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+    EXPECT_TRUE(m_engine->monitorActive());
+    m_factory.audioHub().removeConsumer(consumer);
+}
+
+// An input with sound added while the show runs is heard (its channel starts with the mix).
+TEST_F(AudioEngineTest, ChannelAddedWhileRunningIsHeard)
+{
+    const QUuid first = addTone();
+    const QUuid added = addTone();
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(first, {}, false)); // off air: the master is silent
+    QTest::qWait(500);
+    EXPECT_LT(loudest(m_engine->levels().master), kAudible);
+
+    MixState state = stateFor(first, {}, false);
+    ChannelMix channel;
+    channel.id = added;
+    state.channels.push_back(channel);
+    state.onAir.push_back(added);
+    m_engine->setState(state);
+    EXPECT_TRUE(waitForMaster(kAudible)) << "master level " << loudest(m_engine->levels().master);
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
+}

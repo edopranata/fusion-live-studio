@@ -61,7 +61,9 @@ qt_add_executable(fusion_live_studio
     viewmodels/virtual_camera_model.h
     viewmodels/virtual_camera_model.cpp
     viewmodels/ptz_view_model.h
-    viewmodels/ptz_view_model.cpp)
+    viewmodels/ptz_view_model.cpp
+    viewmodels/qr_code_item.h
+    viewmodels/qr_code_item.cpp)
 
 set_target_properties(fusion_live_studio PROPERTIES
     OUTPUT_NAME "FusionLiveStudio"
