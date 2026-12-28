@@ -10,6 +10,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   after the first picture, then every 30 s, its pictures per second and the bit rate of its
   packets. The quality chosen in the Remote Guest dialog can be checked in the log.
 
+### Fixed
+- Remote guest and IP camera: the sound no longer changes its pitch by up to 2 % for
+  seconds. The drift compensator took a jitter buffer's timestamps for the source's clock:
+  webrtcbin's slew by about 110 ms in the first second of every guest, and by 300 ms after
+  each hold of the network longer than its latency (Wi-Fi). It now measures the clock from
+  2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
+  is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
+  said 2.041 % (the limit) on a phone over Wi-Fi.
+
 ## [0.4.0] - 2026-12-28
 
 Fourth pre-release: remote guests on the local network (a phone or computer joins by
