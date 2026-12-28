@@ -577,6 +577,9 @@ TEST_F(AudioEngineTest, ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain)
     media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput);
     ASSERT_TRUE(outputs.start());
     const QString chosen = QString::fromLatin1(kFakeOutputName);
+    // Listed before the engine starts (on the Linux CI runner the list came after the start:
+    // the outputs opened on the default and again on the device while the test looked).
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return outputs.find(chosen, chosen).has_value(); }, kTimeoutMs));
 
     // Both outputs open on the chosen device, which is listed.
     media::GstAudioEngine engine(m_factory.audioHub(), &outputs, QStringLiteral("fakesink"));
