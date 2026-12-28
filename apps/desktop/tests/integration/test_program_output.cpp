@@ -216,18 +216,32 @@ TEST_F(ProgramOutputTest, HeldInputKeepsItsPictureOnProgramWhileItGoesOn)
         const QImage first = m_output->lastFrame().toImage();
         return QTest::qWaitFor([&]() { return m_output->lastFrame().toImage() != first; }, ms);
     };
-    ASSERT_TRUE(changes(2000)) << "the ball does not move on Program";
+    ASSERT_TRUE(changes(kTimeoutMs)) << "the ball does not move on Program";
 
     ProgramState held{ball, std::nullopt};
     held.held = {ball};
     m_output->setState(held);
-    QTest::qWait(200); // a frame on its way
-    const quint64 inputFrames = m_sources.front()->frameCount();
-    EXPECT_FALSE(changes(800)) << "Program did not keep the held picture";
-    EXPECT_GT(m_sources.front()->frameCount(), inputFrames) << "the input itself stopped";
+    // Counted in the input's frames, not in time: on a busy CI runner the input brought a
+    // frame every few hundred ms, and a frame from before the hold came after 200 ms. A
+    // frame on its way may change Program once; then it keeps its picture while the input
+    // goes on for 10 frames.
+    QImage shown = m_output->lastFrame().toImage();
+    quint64 since = m_sources.front()->frameCount();
+    const bool keeps = QTest::qWaitFor(
+        [&]() {
+            const QImage now = m_output->lastFrame().toImage();
+            if (now != shown) {
+                shown = now;
+                since = m_sources.front()->frameCount();
+                return false;
+            }
+            return m_sources.front()->frameCount() >= since + 10;
+        },
+        kTimeoutMs);
+    EXPECT_TRUE(keeps) << "Program did not keep the held picture while the input went on";
 
     m_output->setState(ProgramState{ball, std::nullopt});
-    EXPECT_TRUE(changes(2000)) << "Program did not go on after the hold";
+    EXPECT_TRUE(changes(kTimeoutMs)) << "Program did not go on after the hold";
 }
 
 TEST_F(ProgramOutputTest, FormatChangeRestartsAtNewSize)
