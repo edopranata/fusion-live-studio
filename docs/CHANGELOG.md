@@ -4,7 +4,26 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+Fourth pre-release: remote guests on the local network (a phone or computer joins by
+a link or its QR code and sees and hears the show), a virtual camera on Windows 11 (Program
+in Teams, Zoom and browsers), MIDI controller, image slideshow, audio playlist, audio
+visualizer, master output and monitor switched without a break, one application at a time,
+the build in the first log line, CPU use as a share of all cores, and fixes for the audio
+mix, the guest's sound and NDI sound over Wi-Fi.
+
 ### Added
+- Remote guest input, part 1: on the local network (*Add Input › Network › Remote Guest*).
+  The input's dialog shows a guest link (one per address of this computer) to send to the
+  guest, who opens it in Chrome, Edge, Safari or Firefox on a phone or computer, allows the
+  camera and microphone and joins. The guest is then a source like a camera: Preview,
+  Program, layers, scenes, its own mixer channel (mute there) and ISO recording. *Disconnect
+  Guest* (tile menu or dialog) ends the call; the input waits for the guest again. The guest
+  server (HTTPS, port 7443, `remote_guest.port` in the settings) runs only while a remote
+  guest input does. Its certificate is made by the computer itself, so the guest's browser
+  warns once that the connection is not private. WebRTC through GStreamer's `webrtcbin`
+  (macOS: `brew install libnice-gstreamer`). Guests over the internet come in a later part.
 - Virtual camera (Windows 11): the CAMERA button in the header makes Program a camera named
   "Fusion Live Studio" in Teams, Zoom, browsers and other applications, without NDI. The
   other application chooses 1920 × 1080 or 1280 × 720 at 30 or 60 fps; Program is sent only
@@ -31,16 +50,6 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   return streams carry a fixed SSRC in the answer (Chrome otherwise waited for SSRC 0 and
   showed no Program), and NACK is asked only for the picture, not the sound. On a phone
   the guest switches between front and back camera (the old camera is closed first).
-- Remote guest input, part 1: on the local network (*Add Input › Network › Remote Guest*).
-  The input's dialog shows a guest link (one per address of this computer) to send to the
-  guest, who opens it in Chrome, Edge, Safari or Firefox on a phone or computer, allows the
-  camera and microphone and joins. The guest is then a source like a camera: Preview,
-  Program, layers, scenes, its own mixer channel (mute there) and ISO recording. *Disconnect
-  Guest* (tile menu or dialog) ends the call; the input waits for the guest again. The guest
-  server (HTTPS, port 7443, `remote_guest.port` in the settings) runs only while a remote
-  guest input does. Its certificate is made by the computer itself, so the guest's browser
-  warns once that the connection is not private. WebRTC through GStreamer's `webrtcbin`
-  (macOS: `brew install libnice-gstreamer`). Guests over the internet come in a later part.
 - MIDI controller (*Settings › MIDI Controller*): choose the controller's port, then Learn:
   press a button or move a fader to map it to CUT, AUTO, an input on Preview (1–9), the
   master fader and mute, or the fader and mute of an audio channel (1–8). Buttons can be
@@ -90,10 +99,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   plays on air and pauses off air like a clip; previous and next picture with the picture
   number on the tile, under the monitors and in the tile menu. Changes apply while it
   runs. A picture that cannot be read shows black and a message on the tile.
-- Picture panel: its edits (fit, fill, stretch, box, crop) are shared functions of
-  `application::picture_placement`, also used by the slideshow dialog.
 
 ### Changed
+- Release notes: the sources of libnice (LGPL-2.1 or MPL-1.1), which the macOS package
+  carries for remote guests since 0.4.0, are listed with the other bundled parts.
+- Picture panel: its edits (fit, fill, stretch, box, crop) are shared functions of
+  `application::picture_placement`, also used by the slideshow dialog.
 - The status bar shows the CPU use as a share of all cores ("CPU 8% of 14 cores"), as
   btop and Task Manager do, instead of percent of one core: "115%" read as overloaded. The
   tooltip still gives the percent of one core (as Activity Monitor shows it); the health
