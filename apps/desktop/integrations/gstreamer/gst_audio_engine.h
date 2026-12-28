@@ -43,7 +43,8 @@ class DeviceMonitor;
 // Each bus mix is published to the audio hub under application::audioBusHubId() (the
 // master under masterBusId(), the same id) for the encoders. The monitor hears one bus
 // (MonitorSettings::source) or the solo channels, before the bus limiter. Changing the
-// channel set, the sample rate or the monitor device rebuilds the pipeline. Pad volumes
+// sample rate rebuilds the pipeline; channels, mix-minus and the output devices (monitor,
+// master output) join and leave the running pipeline. Pad volumes
 // are limited to 10 (+20 dB) by audiomixer.
 class GstAudioEngine final : public audio::AudioEngine {
     Q_OBJECT
@@ -92,12 +93,20 @@ private:
     void teardown(bool blocking);
     // The monitor device failed: the mix goes on without it, and it is tried again later
     // (Windows ends a sink when the default output changes, e.g. a USB device plugged in).
-    void monitorFailed(const QString& message);
+    // With rebuildPipeline (the pipeline did not start), the whole pipeline is built anew
+    // without it; else only its branch is taken out of the running mix.
+    void monitorFailed(const QString& message, bool rebuildPipeline = false);
     void retryMonitor();
+    enum class Output { Monitor, Master };
+    // Opens an output on its device again, or takes it out (off, failed), in the running
+    // pipeline: the mix goes on meanwhile.
+    void refreshOutput(Output output);
+    // The outputs' warning is taken away once both work (or are off).
+    void clearOutputMessage();
     [[nodiscard]] GstElement* makeMonitorSink() const;
     // An output element for a device (empty: the default output), named name.
     [[nodiscard]] GstElement* makeOutputSink(const QString& deviceId, const char* name, const char* what) const;
-    void masterOutputFailed(const QString& message);
+    void masterOutputFailed(const QString& message, bool rebuildPipeline = false);
     void retryMasterOutput();
     [[nodiscard]] bool deviceMissing(const QString& deviceId) const;
 

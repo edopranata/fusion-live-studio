@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A video camera (Lucide "video", ISC license) with a red on-air dot, in the 108 dp
+     adaptive icon grid (safe zone 66 dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="30" android:translateY="30" android:scaleX="2" android:scaleY="2">
+        <path
+            android:pathData="M16,13l5.223,3.482a0.5,0.5 0,0 0,0.777 -0.416V7.87a0.5,0.5 0,0 0,-0.752 -0.432L16,10.5"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M4,6L14,6A2,2 0,0 1,16 8L16,16A2,2 0,0 1,14 18L4,18A2,2 0,0 1,2 16L2,8A2,2 0,0 1,4 6z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M9,12m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"
+            android:fillColor="#FFD23C3C" />
+    </group>
+</vector>

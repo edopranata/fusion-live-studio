@@ -24,6 +24,7 @@ ApplicationWindow {
     required property ReplayViewModel replayViewModel
     required property DisplayOutputModel displayOutputModel
     required property NdiOutputModel ndiOutputModel
+    required property VirtualCameraModel virtualCameraModel
     required property PtzViewModel ptzViewModel
     required property AppSettingsModel appSettingsModel
     required property ClockModel clockModel
@@ -596,6 +597,23 @@ ApplicationWindow {
                                  : ndi.state === "error" ? qsTr("%1 — click to try again").arg(ndi.error)
                                  : qsTr("Send Program on the network as NDI \"%1\" (name in Output Settings)").arg(ndi.name)
                     onClicked: ndi.toggle()
+                }
+                // Program as the camera "Fusion Live Studio" in other applications (Windows 11).
+                OutputButton {
+                    readonly property var camera: window.virtualCameraModel
+                    visible: camera.supportedSystem
+                    label: qsTr("CAMERA")
+                    enabled: window.projectViewModel.hasProject
+                    mode: camera.state === "on" ? "on" : camera.state === "starting" ? "busy"
+                         : camera.state === "error" ? "error" : "off"
+                    toolTipText: camera.state === "on"
+                                 ? (camera.inUse
+                                    ? qsTr("Program is shown as the camera \"%1\" — click to stop").arg(camera.cameraName)
+                                    : qsTr("Camera \"%1\" is ready: choose it in Teams, Zoom or a browser — click to stop").arg(camera.cameraName))
+                                   + "\n" + qsTr("Picture only: choose the sound in the other application.")
+                                 : camera.state === "error" ? qsTr("%1 — click to try again").arg(camera.error)
+                                 : qsTr("Show Program as the camera \"%1\" in other applications").arg(camera.cameraName)
+                    onClicked: camera.toggle()
                 }
                 // One click: Program fullscreen on the second display (same as View ›
                 // Fullscreen Program On), or the display output closed again.
@@ -1364,6 +1382,13 @@ ApplicationWindow {
 
     Connections {
         target: window.midiModel
+        function onErrorOccurred(message) {
+            window.errorText = message
+            errorDialog.open()
+        }
+    }
+    Connections {
+        target: window.virtualCameraModel
         function onErrorOccurred(message) {
             window.errorText = message
             errorDialog.open()

@@ -62,6 +62,7 @@ endif()
 include(GNUInstallDirs)
 include(cmake/compiler_warnings.cmake)
 
+add_subdirectory(third_party/qrcodegen)
 add_subdirectory(src)
 add_subdirectory(integrations)
 add_subdirectory(app)

@@ -4,12 +4,14 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-27
+## [0.4.0] - 2026-12-28
 
 Fourth pre-release: remote guests on the local network (a phone or computer joins by
-a link and sees and hears the show), MIDI controller, image slideshow, audio playlist,
-audio visualizer, one application at a time, the build in the first log line, CPU use
-as a share of all cores, and fixes for the audio mix and NDI sound over Wi-Fi.
+a link or its QR code and sees and hears the show), a virtual camera on Windows 11 (Program
+in Teams, Zoom and browsers), MIDI controller, image slideshow, audio playlist, audio
+visualizer, master output and monitor switched without a break, one application at a time,
+the build in the first log line, CPU use as a share of all cores, and fixes for the audio
+mix, the guest's sound and NDI sound over Wi-Fi.
 
 ### Added
 - Remote guest input, part 1: on the local network (*Add Input › Network › Remote Guest*).
@@ -22,6 +24,16 @@ as a share of all cores, and fixes for the audio mix and NDI sound over Wi-Fi.
   guest input does. Its certificate is made by the computer itself, so the guest's browser
   warns once that the connection is not private. WebRTC through GStreamer's `webrtcbin`
   (macOS: `brew install libnice-gstreamer`). Guests over the internet come in a later part.
+- Virtual camera (Windows 11): the CAMERA button in the header makes Program a camera named
+  "Fusion Live Studio" in Teams, Zoom, browsers and other applications, without NDI. The
+  other application chooses 1920 × 1080 or 1280 × 720 at 30 or 60 fps; Program is sent only
+  while an application shows the camera. Picture only: for sound, send the master output to
+  a virtual audio cable. The installer sets the camera up (installation for all users); the
+  camera is not offered as an input of Fusion itself.
+- Remote guest: the guest link as a QR code. QR Code beside Copy in the Remote Guest
+  dialog shows the link large, for the guest to scan with the phone's camera (or, later,
+  in Fusion Live Camera) instead of typing it. Made by the QR Code generator library of
+  Project Nayuki (MIT, in `third_party/qrcodegen`).
 - Remote guest, part 2: the guest sees and hears the show. The guest page shows Program
   (sent back small: 640 pixels wide, VP8) and plays its sound: the master without the
   guest's own channel (mix-minus, made by the audio engine for every remote guest, so
@@ -102,6 +114,14 @@ as a share of all cores, and fixes for the audio mix and NDI sound over Wi-Fi.
   website is built with Node.js 24. The Windows jobs set up MSVC with
   `scripts/ci/windows_msvc_env.ps1` (vswhere and `vcvars64.bat`) instead of the
   `ilammy/msvc-dev-cmd` action, which still runs on Node.js 20 and is no longer updated.
+- Tests: `AudioEngineTest.RemoteGuestHearsTheMasterWithoutItsOwnSound` waits until no
+  mix-minus block came for 200 ms before it checks that no more come. On the Windows CI
+  runner one or two blocks already on their way arrived after the mix-minus was removed,
+  and the test failed on every run of #60.
+- Tests: `ProgramOutputTest.HeldInputKeepsItsPictureOnProgramWhileItGoesOn` counts in the
+  input's frames, not in time: Program keeps its picture while the input brings 10 frames.
+  On a busy macOS CI runner the input brought a frame every few hundred ms, so a frame from
+  before the hold came after the 200 ms the test waited, and none came in its 800 ms.
 - Tests: `ShutdownWatchdog.StepsThatFinishInTimeAreNotReported` measures how long each step
   really took. On a busy macOS CI runner a 40 ms sleep took more than its 150 ms budget, and
   the watchdog rightly reported it; only steps that stayed well inside their budget
@@ -118,6 +138,43 @@ as a share of all cores, and fixes for the audio mix and NDI sound over Wi-Fi.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Audio: switching the master output or the monitor on or off, choosing another device for
+  them, a device that fails, comes back or is plugged in, and a new system default output no
+  longer break the sound. Only the output's own branch is opened or closed; the mix, the
+  stream, the recordings and the guests' return go on. Before, the whole audio mix was built
+  again each time (several times when the monitor was switched). The audio mix now runs on
+  the system clock, so that outputs can come and go.
+- Windows: after an NDI input had run, closing the application sometimes left its process
+  running without a window (after "Shutdown complete" in the log), keeping the program
+  file locked; it could not always be ended. A stack showed the NDI runtime waiting
+  forever in its clean-up, which Windows runs while the process exits, after it has ended
+  the runtime's own threads. The application now ends its process once its own clean-up is
+  done, without the libraries' clean-up (Windows only).
+- Remote guest: the guest's sound no longer breaks every few seconds. A phone's sample
+  clock runs a little fast or slow against the computer's; the guest's sound now follows
+  the computer's clock, as an IP camera's does (resampled by a ratio close to 1), instead
+  of jumping back into step 30 ms at a time ("Audio of input … broke … largest jump 31 ms"
+  in the log). The log gives the guest's sound clock once a minute ("Remote guest … sound
+  clock: … % against the computer's").
+- Remote guest: the log gives the guest's packets the network lost or brought too late,
+  with its sound every 10 s and for its picture, and its sound's codec, as for an IP camera.
+  The guest's line always said 0 (webrtcbin's jitter buffers were not looked at, and their
+  caps only name the stream, not its media). Lost sound is filled with silence, so the sound
+  keeps its time.
+- Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
+  mix-minus now joins or leaves the running mix; before, the whole audio mix was built
+  again, and the show's sound (monitor, stream, recordings) and every guest's return
+  stopped for a moment.
+- Remote guest: a guest whose sound does not come (seen with a phone whose microphone sent
+  nothing) now brings its picture. The input waited for the guest's sound before showing
+  the picture, so it stayed "starting" with no picture, and the guest heard nothing back.
+- Remote guest: a guest whose picture has not come one second after its picture packets
+  began is asked for a keyframe every second until it comes, and the log says when the first
+  picture came ("First picture of the guest … ms after its first picture packets") and, while
+  it does not, each request. Seen with an Android phone (Fusion Live Camera) that left and
+  joined again: the input showed no picture for 76 s while the phone sent. GStreamer 1.28's
+  depayloader already asks when the first packets are no keyframe; the host's own request
+  also covers other versions and causes. `MissedFirstKeyframeIsAskedForUntilThePictureComes`.
 - Remote guest: when the host's answer does not send Program or the mix-minus back to a
   guest whose offer takes them, the log says so ("the answer does not send … back to the
   guest"). Once on the Linux CI the guest got no return feed at all; the test now prints

@@ -5,6 +5,8 @@
 
 #include "application/audio_settings.h"
 #include "application/input_definition.h"
+#include "audio/mix_state.h"
+#include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_program_output.h"
 #include "gstreamer/gst_input_source_factory.h"
 #include "gstreamer/gst_runtime.h"
@@ -23,6 +25,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -43,8 +47,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <iostream>
 #include <memory>
+#include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using namespace fusion;
 using application::InputType;
@@ -86,7 +94,15 @@ Response request(QNetworkAccessManager& network, const QByteArray& method, const
 class FakeGuest {
 public:
     // losesPackets: some of the picture's packets are lost on the way, once (as over Wi-Fi).
-    explicit FakeGuest(bool takesReturn = true, bool losesPackets = false)
+    // missesFirstPicture: the first packets of the picture, its first keyframe among them,
+    // never arrive (sent before the host listened, or lost), so no loss shows at the host.
+    // sendsNoSound: the sound is offered but never sent (a phone whose microphone does not
+    // record). clockSkewPpm: the guest's clock runs this much fast (or slow, below 0), as a
+    // phone's sample clock against the computer's. losesSoundPackets: every tenth packet of
+    // the sound never arrives (Wi-Fi).
+    explicit FakeGuest(bool takesReturn = true, bool losesPackets = false, bool missesFirstPicture = false,
+                       bool sendsNoSound = false, int clockSkewPpm = 0, bool losesSoundPackets = false)
+        : m_missesFirstPicture(missesFirstPicture)
     {
         // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
         m_pipeline = gst_parse_launch(
@@ -95,7 +111,7 @@ public:
             "vp8enc name=enc deadline=1 keyframe-max-dist=100000 ! rtpvp8pay name=pay ! "
             "application/x-rtp,media=video,encoding-name=VP8,payload=96,"
             "rtcp-fb-nack=(boolean)true,rtcp-fb-nack-pli=(boolean)true ! w. "
-            "audiotestsrc is-live=true wave=sine freq=440 ! audio/x-raw,rate=48000,channels=2 ! opusenc ! rtpopuspay ! "
+            "audiotestsrc is-live=true wave=sine freq=440 ! audio/x-raw,rate=48000,channels=2 ! opusenc ! rtpopuspay name=soundpay ! "
             "application/x-rtp,media=audio,encoding-name=OPUS,payload=111 ! w.",
             nullptr);
         m_webrtc = gst_bin_get_by_name(GST_BIN(m_pipeline), "w");
@@ -104,11 +120,31 @@ public:
         gst_pad_add_probe(encoded, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM, &FakeGuest::countKeyframeRequests, this, nullptr);
         gst_object_unref(encoded);
         gst_object_unref(encoder);
-        if (losesPackets) {
+        if (losesPackets || missesFirstPicture) {
             GstElement* payloader = gst_bin_get_by_name(GST_BIN(m_pipeline), "pay");
             GstPad* packets = gst_element_get_static_pad(payloader, "src");
             gst_pad_add_probe(packets, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
                               &FakeGuest::loseSomePackets, this, nullptr);
+            gst_object_unref(packets);
+            gst_object_unref(payloader);
+        }
+        if (losesSoundPackets) {
+            GstElement* payloader = gst_bin_get_by_name(GST_BIN(m_pipeline), "soundpay");
+            GstPad* packets = gst_element_get_static_pad(payloader, "src");
+            gst_pad_add_probe(packets, GST_PAD_PROBE_TYPE_BUFFER,
+                              [](GstPad*, GstPadProbeInfo*, gpointer data) {
+                                  auto* count = static_cast<std::atomic<int>*>(data);
+                                  return count->fetch_add(1) % 10 == 9 ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+                              },
+                              &m_soundPackets, nullptr);
+            gst_object_unref(packets);
+            gst_object_unref(payloader);
+        }
+        if (sendsNoSound) {
+            GstElement* payloader = gst_bin_get_by_name(GST_BIN(m_pipeline), "soundpay");
+            GstPad* packets = gst_element_get_static_pad(payloader, "src");
+            gst_pad_add_probe(packets, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
+                              [](GstPad*, GstPadProbeInfo*, gpointer) { return GST_PAD_PROBE_DROP; }, nullptr, nullptr);
             gst_object_unref(packets);
             gst_object_unref(payloader);
         }
@@ -127,6 +163,13 @@ public:
         }
         g_array_unref(transceivers);
         g_signal_connect(m_webrtc, "pad-added", G_CALLBACK(&FakeGuest::onStream), this);
+        if (clockSkewPpm != 0) {
+            GstClock* clock = GST_CLOCK(g_object_new(GST_TYPE_SYSTEM_CLOCK, nullptr));
+            const GstClockTime now = gst_clock_get_internal_time(clock);
+            gst_clock_set_calibration(clock, now, now, static_cast<GstClockTime>(1'000'000 + clockSkewPpm), 1'000'000);
+            gst_pipeline_use_clock(GST_PIPELINE(m_pipeline), clock);
+            gst_object_unref(clock);
+        }
         gst_element_set_state(m_pipeline, GST_STATE_PLAYING);
     }
     ~FakeGuest()
@@ -268,7 +311,11 @@ private:
     }
     // After the call has started, 20 packets in a row never arrive. The payloader sends
     // packets one by one or in lists (several packets of one picture).
-    [[nodiscard]] bool lost() { return isLost(++m_packets); }
+    [[nodiscard]] bool lost()
+    {
+        const int packet = ++m_packets;
+        return m_missesFirstPicture ? packet <= kMissedFirstPackets : isLost(packet);
+    }
     static bool isLost(int packet) { return packet > kFirstLostPacket && packet <= kFirstLostPacket + 20; }
     static GstPadProbeReturn loseSomePackets(GstPad*, GstPadProbeInfo* info, gpointer data)
     {
@@ -288,12 +335,15 @@ private:
         return guest->lost() ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
     }
     static constexpr int kFirstLostPacket = 100;
+    static constexpr int kMissedFirstPackets = 40;
 
     GstElement* m_pipeline = nullptr;
     GstElement* m_webrtc = nullptr;
     gint64 m_soundEnd = -1; // streaming thread only
     std::atomic<int> m_keyframeRequests{0};
     std::atomic<int> m_packets{0};
+    std::atomic<int> m_soundPackets{0};
+    bool m_missesFirstPicture = false;
 };
 
 // Publishes Program (grey 1280×720 NV12 at 30 fps) to the video hub and a mix-minus (10 ms
@@ -406,6 +456,47 @@ protected:
         m_inputId = m_source->inputId();
         m_source->start();
     }
+    // A guest whose clock runs skewPpm fast (or slow): its sound reaches the audio hub on an
+    // even timeline that follows the computer's clock: each block's time stamp is where the
+    // previous blocks' lengths end (the audio engine starts a sound anew 30 ms off). Time
+    // stamps, not arrival times: a busy machine (the macOS CI runners) hands blocks on in
+    // bunches either way.
+    void expectSoundAtItsPace(int skewPpm)
+    {
+        startInput();
+        std::mutex mutex;
+        std::vector<std::pair<qint64, qint64>> blocks; // time stamp, length (µs)
+        const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& from, GstSample* sample) {
+            if (from == m_inputId) {
+                GstBuffer* buffer = gst_sample_get_buffer(sample);
+                std::lock_guard lock(mutex);
+                blocks.emplace_back(static_cast<qint64>(GST_BUFFER_PTS(buffer) / 1000),
+                                    static_cast<qint64>(GST_BUFFER_DURATION(buffer) / 1000));
+            }
+        });
+        FakeGuest fake(true, false, false, false, skewPpm);
+        ASSERT_FALSE(join(fake).isEmpty());
+        ASSERT_TRUE(QTest::qWaitFor([this] { return m_sounds > 30; }, kTimeoutMs));
+        QTest::qWait(2000); // the clocks are compared first
+        {
+            std::lock_guard lock(mutex);
+            blocks.clear();
+        }
+        QTest::qWait(6000);
+        m_factory.audioHub().removeConsumer(consumer);
+        std::lock_guard lock(mutex);
+        ASSERT_GT(blocks.size(), 250U);
+        qint64 lengths = 0;
+        qint64 largest = 0;
+        for (std::size_t i = 1; i < blocks.size(); ++i) {
+            lengths += blocks[i - 1].second;
+            largest = std::max(largest, std::abs(blocks[i].first - blocks.front().first - lengths));
+        }
+        std::cout << "[guest] clock " << skewPpm / 10'000.0 << " %: time stamps at most " << largest / 1000
+                  << " ms off the blocks' lengths\n";
+        // Following the guest's clock instead, they drifted 35-40 ms off in 6 s.
+        EXPECT_LT(largest, 10'000);
+    }
     [[nodiscard]] QString link(const QString& action = {}) const
     {
         const QString base = guest::guestLink(QStringLiteral("127.0.0.1"), m_server->port(), m_token);
@@ -503,6 +594,63 @@ TEST_F(RemoteGuestTest, GuestCallBringsPictureAndSoundUntilTheHostDisconnects)
     EXPECT_LE(m_frames - frames, 1);
 }
 
+// A phone's sample clock runs a little fast or slow against the computer's. The guest's
+// sound follows the computer's clock (as an IP camera's): its blocks keep coming at the pace
+// of their length, so the mix never finds them ahead or behind. Before, the sound jumped
+// back into step every few seconds (user's log 2026-12-27: "broke … largest jump 31 ms").
+TEST_F(RemoteGuestTest, GuestWhoseClockRunsFastIsHeardWithoutJumps)
+{
+    expectSoundAtItsPace(10'000);
+}
+
+TEST_F(RemoteGuestTest, GuestWhoseClockRunsSlowIsHeardWithoutJumps)
+{
+    expectSoundAtItsPace(-10'000);
+}
+
+// Packets of the guest that the network lost or brought too late are in the log with its
+// sound every 10 s, as an IP camera's (webrtcbin's jitter buffers). Before, the guest's line
+// always said 0 (user's log 2026-12-27, while its sound jumped by hundreds of ms).
+TEST_F(RemoteGuestTest, LostSoundPacketsOfTheGuestAreInTheLog)
+{
+    static std::mutex mutex;
+    static QStringList messages;
+    {
+        std::lock_guard lock(mutex);
+        messages.clear();
+    }
+    const QtMessageHandler previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+        std::lock_guard lock(mutex);
+        messages.append(text);
+    });
+    const auto soundLine = [] {
+        std::lock_guard lock(mutex);
+        for (const QString& text : messages) {
+            if (text.startsWith(QLatin1String("Remote guest Guest sound in the last"))) {
+                return text;
+            }
+        }
+        return QString();
+    };
+    startInput();
+    FakeGuest fake(true, false, false, false, 0, true);
+    ASSERT_FALSE(join(fake).isEmpty());
+    const bool reported = QTest::qWaitFor([&] { return !soundLine().isEmpty(); }, 20'000);
+    qInstallMessageHandler(previous);
+    ASSERT_TRUE(reported) << "a line on the guest's sound every 10 s";
+    const QString line = soundLine();
+    std::cout << "[guest] " << line.toStdString() << "\n";
+    const QRegularExpressionMatch lost =
+        QRegularExpression(QStringLiteral("network: (\\d+) packet\\(s\\) lost")).match(line);
+    ASSERT_TRUE(lost.hasMatch()) << line.toStdString();
+    EXPECT_GT(lost.captured(1).toInt(), 20) << "every tenth packet of 10 s of sound";
+    std::lock_guard lock(mutex);
+    EXPECT_TRUE(messages.contains(QStringLiteral("Remote guest Guest sends its sound as OPUS at 48000 Hz")))
+        << "the codec, from the payload type's caps";
+    m_source->stop();
+    m_factory.waitIdle();
+}
+
 TEST_F(RemoteGuestTest, GuestSeesProgramAndHearsItsMixMinus)
 {
     startInput(QStringLiteral("480p"));
@@ -586,6 +734,72 @@ TEST_F(RemoteGuestTest, TwoGuestsAtOnceEachInTheirOwnInput)
     EXPECT_TRUE(m_server->isListening()) << "the first guest input still runs";
 }
 
+// As in the app (2026-12-27 with a phone): the audio engine makes the guest's mix-minus; the
+// master output is switched off and on, the guest input is removed during the call and a
+// new one added; the next guest brings picture and sound and hears its mix-minus.
+TEST_F(RemoteGuestTest, NewGuestInputAfterARemovedOneGetsPictureAndMixMinusFromTheEngine)
+{
+    media::GstAudioEngine engine(m_factory.audioHub(), nullptr, QStringLiteral("fakesink"));
+    const auto stateWith = [](const QUuid& guest) {
+        audio::MixState state;
+        audio::ChannelMix channel;
+        channel.id = guest;
+        state.channels.push_back(channel);
+        state.onAir.push_back(guest);
+        state.mixMinus = {guest};
+        return state;
+    };
+    // Program back to the guests (its mix-minus id is nobody's: the engine makes the real one).
+    ReturnFeedSource program(m_factory.sampleHub(), m_factory.audioHub(), QUuid::createUuid());
+    engine.start(48000);
+    engine.setMonitor({false, {}, 1.0});
+    engine.setMasterOutput({true, {}, 1.0});
+
+    startInput();
+    engine.setState(stateWith(m_inputId));
+    FakeGuest first;
+    ASSERT_FALSE(join(first).isEmpty());
+    ASSERT_TRUE(QTest::qWaitFor([&] { return m_frames > 30 && first.returnSounds > 20; }, kTimeoutMs))
+        << "frames " << m_frames << ", return sound blocks " << first.returnSounds;
+
+    engine.setMasterOutput({false, {}, 1.0});
+    engine.setMasterOutput({true, {}, 1.0});
+    const int frames = m_frames;
+    EXPECT_TRUE(QTest::qWaitFor([&] { return m_frames > frames + 30; }, kTimeoutMs)) << "after the master output";
+
+    // Removed as the input manager does: stopped, not waited for.
+    m_source->stop();
+    m_source.reset();
+    engine.setState({});
+    m_frames = 0;
+    m_sounds = 0;
+    startInput();
+    engine.setState(stateWith(m_inputId));
+    FakeGuest next;
+    ASSERT_FALSE(join(next).isEmpty());
+    EXPECT_TRUE(QTest::qWaitFor([this] { return m_frames > 30 && m_sounds > 30; }, kTimeoutMs))
+        << "frames " << m_frames << ", sound blocks " << m_sounds;
+    EXPECT_EQ(m_source->status(), InputStatus::Running) << m_source->statusMessage().toStdString();
+    EXPECT_TRUE(QTest::qWaitFor([&] { return next.returnFrames > 20 && next.returnSounds > 20; }, kTimeoutMs))
+        << "return pictures " << next.returnFrames << ", sound blocks " << next.returnSounds;
+    m_source->stopBlocking();
+    engine.stopBlocking();
+}
+
+// Seen 2026-12-27: a phone whose microphone sent nothing; its picture must come anyway.
+TEST_F(RemoteGuestTest, GuestWithoutSoundStillBringsItsPicture)
+{
+    startInput();
+    ReturnFeedSource feed(m_factory.sampleHub(), m_factory.audioHub(), m_inputId);
+    FakeGuest silent(true, false, false, true);
+    ASSERT_FALSE(join(silent).isEmpty());
+    EXPECT_TRUE(QTest::qWaitFor([this] { return m_frames > 30; }, kTimeoutMs)) << "frames " << m_frames;
+    EXPECT_EQ(m_source->status(), InputStatus::Running) << m_source->statusMessage().toStdString();
+    EXPECT_EQ(m_sounds, 0);
+    EXPECT_TRUE(QTest::qWaitFor([&] { return silent.returnFrames > 20 && silent.returnSounds > 20; }, kTimeoutMs))
+        << "return pictures " << silent.returnFrames << ", sound blocks " << silent.returnSounds;
+}
+
 TEST_F(RemoteGuestTest, GuestWhoLeavesCanJoinAgain)
 {
     startInput();
@@ -638,6 +852,25 @@ TEST_F(RemoteGuestTest, LostPacketsAreAskedForAgainAndBringANewKeyframe)
     ASSERT_TRUE(QTest::qWaitFor([this, frames] { return m_frames > frames + 30; }, kTimeoutMs))
         << "the picture goes on after the keyframe";
     EXPECT_EQ(m_source->status(), InputStatus::Running);
+}
+
+TEST_F(RemoteGuestTest, MissedFirstKeyframeIsAskedForUntilThePictureComes)
+{
+    startInput();
+    FakeGuest fake(true, false, true); // its first keyframe never arrives; it makes no other by itself
+    join(fake);
+    // Nothing looks lost at the host (the first packets it sees follow each other). A keyframe
+    // is asked for because no picture has come yet: by the depayloader (GStreamer 1.28 asks
+    // when the first packets are no keyframe) or by the host after a second. Seen with a
+    // phone that left and joined again: 76 s without a picture.
+    ASSERT_TRUE(QTest::qWaitFor([&fake] { return fake.keyframeRequests() > 0; }, kTimeoutMs))
+        << "packets " << fake.packetsSent();
+    ASSERT_TRUE(QTest::qWaitFor([this] { return m_frames > 10; }, kTimeoutMs)) << "the picture comes";
+    EXPECT_EQ(m_source->status(), InputStatus::Running);
+    // Once the picture is there, the host stops asking.
+    const int asked = fake.keyframeRequests();
+    QTest::qWait(2500);
+    EXPECT_LE(fake.keyframeRequests(), asked + 1);
 }
 
 TEST_F(RemoteGuestTest, CertificateIsKeptForTheNextStart)

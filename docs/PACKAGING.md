@@ -125,7 +125,8 @@ uninstaller.
 ### What the script does
 
 1. Builds the release (`cmake --preset release`, without tests).
-2. Copies the executable to `dist\work` and runs `windeployqt` with the QML modules of
+2. Copies the executable and the virtual camera's component `fusion_vcam.dll` to
+   `dist\work` and runs `windeployqt` with the QML modules of
    `app/qml` and `scripts/packaging/qml_imports` (as on macOS); adds Qt's `offscreen` platform.
 3. Copies GStreamer's DLLs next to the executable (Windows finds a plugin's DLLs in the
    application folder; Qt's own copies are kept), the plugins to `lib\gstreamer-1.0` (not the
@@ -137,8 +138,14 @@ uninstaller.
    of only Windows, the log must say "Using the GStreamer of the application package", the
    GStreamer registry must hold the plugins and the screenshot must exist. The same script
    checks an installed copy: `check_package.ps1 -Folder "C:\Program Files\Fusion Live Studio"`.
+   It also checks that `fusion_vcam.dll` needs no DLL of Qt, GStreamer or the Visual C++
+   runtime (it runs in Windows' camera service).
 6. Makes the installer (`fusion_live_studio.iss`). An update replaces the `lib` and `qml`
-   folders, so no plugin of an older version stays.
+   folders, so no plugin of an older version stays. An installation for all users
+   registers `fusion_vcam.dll` (Inno Setup `regserver`: the class of the media source under
+   `HKLM\Software\Classes\CLSID`), the uninstaller removes the registration. While an
+   application uses the camera, Windows' camera service holds the file; it is then replaced
+   or deleted at the next restart.
 
 ### Limits
 
@@ -149,6 +156,9 @@ uninstaller.
   download page fetches NDI's own installer from `https://ndi.link/NDIRedistV6` and runs it
   (not silent: it shows NDI's license and asks for elevation). A failed download only shows a
   message; the installation goes on.
+- **Virtual camera** only for an installation for all users on Windows 11. A per-user
+  installation cannot register it (machine registry); the CAMERA button then explains how to
+  get it.
 - **Hardware encoders** come from the GStreamer plugins (`nvh264enc`, `qsvh264enc`,
   `amfh264enc`, `mfh264enc`); they need the graphics card's driver. Without one, x264.
 

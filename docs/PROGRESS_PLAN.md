@@ -1,9 +1,9 @@
 # Progress Plan
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
-pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25, 0.4.0 prepared on 2026-12-27. The notes below on M7 parts are from 2026-12-12/13.
+pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25, 0.4.0 prepared on 2026-12-28. The notes below on M7 parts are from 2026-12-12/13.
 
 M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
@@ -31,6 +31,9 @@ parts" below). No code for them yet. **MIDI controller** started on 2026-12-25 o
 in parts, after the user asked to go on with the rest of M7 ("M7m: MIDI controller" below).
 **Remote guest** started on 2026-12-25 on the Mac, in parts ("M7n: Remote guest" below):
 part 1 (local network) and part 2 (the guest sees and hears the show) are implemented.
+**Virtual camera** built on 2026-12-26 on Windows 11 ("M7o: Virtual camera" below).
+**Android camera** (A1, *Fusion Live Camera* in `apps/android`) started on 2026-12-27:
+part 1 (a phone joins a remote guest input over WebRTC) is implemented ("A1" below).
 
 ## M0: Development environment: Done
 
@@ -958,8 +961,10 @@ a later change.
   in one `[0.4.0]` section with a summary. Website and README: texts for image
   slideshows, audio playlists, the audio visualizer, remote guests and the MIDI controller
   (English, Indonesian); the screenshot of 0.3.0 is kept (the main window looks the same).
-  The tag `desktop-v0.4.0` follows after the Windows pull requests (virtual camera, exit
-  while NDI runs) are merged and the user approves.
+  2026-12-28: the Windows pull requests (virtual camera, exit while NDI runs, both checked
+  on Windows) and the work after them are merged and in `[0.4.0]`; website and README also
+  name the virtual camera and the guest link's QR code. The tag `desktop-v0.4.0` follows
+  when the user approves.
 - CI off Node.js 20 (user request 2026-12-25, after GitHub's deprecation warnings): newest
   majors of the official actions (all Node.js 24), website on Node.js 24, MSVC environment by
   `scripts/ci/windows_msvc_env.ps1` instead of `ilammy/msvc-dev-cmd`. Checked by the
@@ -1140,6 +1145,7 @@ two of the user's clips were not readable from the test session).
 | Shutdown watchdog (per-step budget, logged, forced exit) | Done | `ShutdownWatchdog` tests; app run with a simulated 60 s hang: ended after 8 s with "Shutdown hung in step replay buffer" in the log file |
 | Stale replay folders removed at start | Done | `ReplayWorkDirectories` test; app run removed the 2 leftover folders |
 | Cause of the replay-buffer shutdown hang | Fixed 2026-12-13 | End-of-stream waited for the live audio mixer under overload; see "Fixed (2026-12-13)" above and `OutputSinkTest.FinishesWhenTheVideoStopsComingAndTheAudioQueueIsFull` |
+| Windows: process left after "Shutdown complete" with an NDI input | Fixed 2026-12-26 (needs a few more closes with NDI by the user) | Seen 4 times on the user's laptop with an NDI input from a Mac on Program. Stack (cdb, non-invasive): one thread in `ExitProcess` → `LdrShutdownProcess` → `Processing.NDI.Lib.x64.dll` (DllMain) → `WaitForSingleObject`, forever. The watchdog cannot help there (its thread is already ended). Now `ShutdownWatchdog::endWithoutLibraryCleanup`: after main's objects are destroyed the process ends with `TerminateProcess` (also `forceExit`, as `std::_Exit` goes through `ExitProcess`). `ShutdownWatchdogDeathTest.*` |
 
 Full `ctest`: 305/305 on macOS. Windows process check (`OpenProcess`) not built yet.
 
@@ -1405,6 +1411,36 @@ port and the mappings belong to the machine (application settings), not to a pro
 | Windows: winmm ports | Implemented | Builds on CI; needs a check with loopMIDI or a controller |
 | Commands work the switcher and the mixer | Implemented | Needs a check in the native app (IAC Driver) |
 
+## M7o: Virtual camera, Windows 11 (2026-12-26): Implemented (installer check pending)
+
+Asked by the user on Windows (2026-12-26, "apakah kita bisa langsung jadikan camera
+external? tanpa NDI Webcam?"), after Program reached Teams through the NDI output and NDI
+Webcam. Decisions: Media Foundation virtual camera (`MFCreateVirtualCamera`, session
+lifetime, current user) with a media source of our own (`integrations/virtualcam`,
+`fusion_vcam.dll`); Windows 11 only (Windows 10 has no such API); picture only (a virtual
+microphone would be a signed audio driver: for sound, the master output can go to a virtual
+audio cable the user installs, e.g. VB-CABLE, or NDI Webcam Audio). The component runs in
+Windows' camera service (Frame Server, Local Service account): it creates the shared memory
+("Global\" name, readable and writable by interactive users) and reads the newest of three
+frames; the application opens it and writes Program only while an application shows the
+camera. Formats offered: 1920 × 1080 and 1280 × 720 at 30 and 60 fps, NV12 (the other
+application chooses); dark grey while Fusion sends nothing.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| The camera "Fusion Live Studio" in other applications, with the Program picture | Done (dev build) | User check 2026-12-26: shown in Teams; log "Virtual camera: an application shows it" (three times as the dialog opened), Program 60 fps, no camera service error. CPU 100–119 %, about as without the camera (through NDI Webcam: 147–168 %) |
+| Start/stop, device status | Done | CAMERA button in the header (Windows only): off, starting, on (tooltip: ready or shown), error with the reason; off at every start; stopped at exit (shutdown step "virtual camera") |
+| Configurable resolution and FPS | Done (by the other application) | 4 media types; `VirtualCameraTest.OffersAColourCaptureStreamIn1080pAnd720p`; Program is scaled (bilinear, black borders for another shape) |
+| Media source behaves as Windows expects (events, stream state, rate, token, shutdown) | Done | `VirtualCameraTest.*` (4 tests: the DLL loaded into the test process without registration): grey before the first picture, then Program's colour at 720p, sample duration and token, 10 samples at 30 fps take 300–1000 ms, stop and shutdown |
+| Shared memory and scaling | Done | `VirtualCameraFrames.*` (4 unit tests) |
+| Fusion's own camera not offered as an input (Program inside itself) | Done | `DeviceMonitor::isOwnVirtualCamera`; `VirtualCameraListing.TheOwnCameraIsNotOfferedAsAnInput`. Found in the user's check: the camera list had "Fusion Live Studio (Windows Virtual Camera)" |
+| Installer registers the component (all-users installation), uninstaller removes it | Implemented, needs a check with the installer | `fusion_live_studio.iss` (`regserver`, `IsAdminInstallMode`); `package.ps1` copies the DLL, `check_package.ps1` checks it needs only Windows DLLs |
+| Clear message without Windows 11 or without the component | Done | `VirtualCamera::unavailableReason`; shown in an error dialog and the button's tooltip |
+| macOS, Linux | Not built | macOS needs a CoreMediaIO camera extension signed with a paid Apple Developer account; Linux v4l2loopback later |
+
+The dev build's component was registered by hand (`regsvr32`, with the user's consent) from
+`apps/desktop/build/debug`; `regsvr32 /u` removes it.
+
 ## M7n: Remote guest, part 2: the guest sees and hears the show (2026-12-26): Implemented (needs a check with a phone)
 
 Asked by the user (2026-12-25, "iya boleh, mulai Tahap 2 setelah #55 dan #56 merge"), with
@@ -1416,7 +1452,7 @@ stream whose payload type differs: checked with a prototype); Program is sent ba
 (640 wide, VP8 at 0.8 Mbit/s, at most 30 fps) to leave room for the guest's picture; the
 mix-minus is the master (with its fader and AFV) without the guest's own channel, made in
 the audio engine per remote guest input; a guest added or removed builds the audio
-pipeline again (a short break in the sound, only then); on air is told to every source
+pipeline again (a short break in the sound, only then; since 2026-12-27 the mix-minus joins the running mix, see below); on air is told to every source
 by the `PlaybackDirector` (Program, visible layers, both sides of a transition); the page
 asks every second.
 
@@ -1425,6 +1461,7 @@ asks every second.
 | The audio engine publishes a mix-minus per remote guest: the master without the guest's own sound, with the master fader | Done | `AudioEngineTest.RemoteGuestHearsTheMasterWithoutItsOwnSound`, `MixState.MixMinusLeavesOutTheGuestAndKeepsTheMasterFader`, `AudioMixerTest.RemoteGuestGetsAMixMinus` |
 | Two guests: each hears the other, not themselves | Done | `AudioEngineTest.TwoGuestsEachHearTheOtherButNotThemselves` |
 | The guest receives Program (640 wide) and its mix-minus | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (GStreamer guest) |
+| A guest whose first picture does not come is asked for a keyframe every second until it does; the log names how long the first picture took (seen 2026-12-27 with an Android phone that joined again: no picture for 76 s while it sent; not reproduced in a second try) | Done; cause of the phone's case open | `RemoteGuestTest.MissedFirstKeyframeIsAskedForUntilThePictureComes` (the first 40 picture packets never arrive); the next phone check shows the timing in the log |
 | A return stream the answer does not send is reported (seen once on the Linux CI, GStreamer 1.24, 2026-12-26: no return picture or sound at all for 10 s; not reproduced on this Mac in 23 runs, also with the return feed starting after the answer) | Diagnostics added; cause open | `GuestOfferTest.ReadsWhatTheAnswerSends`; the log warns "the answer does not send Program / the mix-minus back"; the test prints the answer when nothing comes back. The test allows 2 sound breaks in 2 s (the Linux runner broke it 2–3 times, 2026-12-26; why is open too) |
 | The mix-minus reaches the guest without breaks, also when it arrives in bursts (broken sound found in the first phone test) | Done | `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` (continuous decoded sound); needs a check with a phone |
 | A link opened on another device: the call moves there, the first page says so | Done | `RemoteGuestTest.GuestWhoLeavesCanJoinAgain` (status `replaced`) |
@@ -1438,6 +1475,12 @@ asks every second.
 | Camera and microphone choice on the page (front/back on a phone), also during the call | Implemented | Needs a check with a phone |
 | Echo: the show's sound from the guest's speaker in their microphone | Implemented | Browser echo cancellation; needs a check with a phone (headphones advised on the page) |
 | Quality choice in the Remote Guest dialog | Implemented | Needs a check in the native app |
+| A remote guest input added or removed no longer breaks the sound (reported by the user 2026-12-27: the show's sound and the guest's return broke at every add or remove). Its mix-minus joins or leaves the running mix instead of a new audio pipeline | Done | `AudioEngineTest.GuestsJoinAndLeaveTheMixWithoutInterruptingIt` (longest master pause 21 ms, the new mix-minus at 80–120 blocks a second), `AudioEngineTest.ChannelAddedWhileRunningIsHeard`; needs a check in the native app. Master output and monitor: the next row |
+| Master output and monitor switched on or off, moved to another device, failed and tried again, a chosen device listed or plugged in again, a new system default: only the output's branch behind a fixed tee is opened or closed; the audio pipeline is not built again (reported by the user 2026-12-27: the sound broke at every switch). The audio pipeline runs on the system clock | Done | `AudioEngineTest.OutputsSwitchedWhileRunningDoNotInterruptTheMaster` (three rounds; longest master pause 22 ms, no restart), `AudioEngineTest.OutputDeviceThatStopsTheStreamDoesNotStopTheMaster` (both sinks fail their stream: the master goes on, both come back, the warning goes), the output tests adapted (they wait for the branch); checked in the native app on the Mac (2026-12-27: monitor and master output switched ten times, no break heard, no rebuild in the log); needs a long check (the devices follow the system clock) and one on Windows |
+| A guest whose sound does not come still brings its picture (seen 2026-12-27 with a phone: its microphone sent nothing after the input was removed and added again; the input stayed "starting" with no picture and the guest heard nothing back). The guest's appsinks no longer wait for each other | Done | `RemoteGuestTest.GuestWithoutSoundStillBringsItsPicture` (failed before the fix), `RemoteGuestTest.NewGuestInputAfterARemovedOneGetsPictureAndMixMinusFromTheEngine`; needs a check with a phone |
+| The guest's sound follows the computer's clock (seen 2026-12-27 with a phone: "broke 1–9 time(s) in 10 s", jumps of 30–48 ms, up to 63 in a call; network jitter up to 80 ms and holds up to 100 ms were absorbed by webrtcbin, a sender clock 0.5–1 % off was not). The IP camera's drift compensation now also runs on the guest's sound | Done | `RemoteGuestTest.GuestWhoseClockRunsFastIsHeardWithoutJumps`, `…RunsSlow…` (a guest clock 1 % off: its sound's time stamps 0 ms off the blocks' lengths over 6 s; without the fix 35–40 ms. Measured on time stamps: arrival times drifted the same way, but a busy macOS CI runner hands blocks on in bunches of up to 100 ms); phone (2026-12-27): its sound clock 0.59 % slow, no break in a call of over 2 minutes (before: 1–9 every 10 s); listening still to do |
+| The guest's packets lost or too late are in the log (seen 2026-12-27: while the guest's sound jumped by 200–650 ms, its line said "0 packet(s) lost, 0 too late" because webrtcbin's jitter buffers were not looked at). webrtcbin's RTP manager is watched as rtspsrc's; a jitter buffer's media comes from the payload demuxer after it when its own caps name only the SSRC | Done | `RemoteGuestTest.LostSoundPacketsOfTheGuestAreInTheLog` (every tenth sound packet lost: "50 packet(s) lost", "sends its sound as OPUS at 48000 Hz"); the IP camera tests unchanged |
+| The guest link as a QR code in the Remote Guest dialog (QR Code beside Copy), for the phone's camera or Fusion Live Camera (2026-12-27, Android part 2) | Implemented | `GuestLinkQrTest.*` (modules, finder patterns, too long a text); needs a scan with a phone in the native app |
 
 ## M7n: Remote guest, part 1: local network (2026-12-25): Implemented (needs a check with a phone or a second computer)
 
@@ -1468,6 +1511,55 @@ runs. The guest's name is not logged.
 | Phone (Safari, Chrome) and second computer on the same network | Partly checked | User's phone on Windows 2026-12-26: works; picture 30 fps after the first seconds; the sound breaks up in the first 10 s of a call (open) |
 | Windows and Linux | Implemented | Builds on CI (OpenSSL and GStreamer WebRTC optional: without them the input says why) |
 
+## A1: Android camera, part 1 (2026-12-27): Implemented (needs a check with a phone)
+
+Asked by the user (2026-12-27: a phone's camera shown in Fusion; NDI first asked, WebRTC
+chosen after the recommendation: full NDI needs 100–150 Mbps over Wi-Fi, NDI|HX probably
+needs a paid SDK, and bundling the NDI SDK in a GPL app needs an exception). Name *Fusion
+Live Camera*, application id `io.github.fusionlivestudio.camera` (user's choice). The app
+joins a remote guest input exactly as the guest page does (`apps/desktop/src/guest`): no
+desktop change. Kotlin, Jetpack Compose, `stream-webrtc-android` (libwebrtc), OkHttp. The
+desktop's guest server always listens on every address, so a call between the app and the
+desktop was not run by Claude (guest ports are never opened on the user's network from
+Claude's runs): the user checks it with a phone.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Guest link read from typed or shared text (https only, `/guest/<22-character token>`, IPv6 in brackets); token never logged in full | Done | `GuestLinkTest.*` |
+| Host's answer and status read as the desktop writes them; its error messages shown | Done | `GuestApiTest.*` |
+| Host certificate trusted on first use, pinned per host and port; an unknown or changed one stops the call until the user accepts it (fingerprint shown) | Done (first use) | `GuestApiTest.FingerprintIsSha256InHexPairs`; phone check 2026-12-27: trusted once, later joins without asking; a changed certificate not tried yet |
+| Camera (back first) and microphone to the host: one bundle, sendrecv, VP8 and Opus first, offer after ICE gathering (at most 3 s), picture size and bit rate from the answer | Done, one case open | Phone check 2026-12-27 (Android 16, over the user's Wi-Fi): 1280×720 at 30 fps after the bandwidth estimate rose (640×360 → 960×540 → 1280×720 in about 20 s), the desktop showed 28–30 fps. VP8 is encoded in software (libvpx) on that phone. Once, after leaving and joining again, the desktop showed no picture for 76 s while the phone sent (not repeated in a second try; the desktop now asks for a keyframe and logs the first picture's timing, #68). The desktop logged the phone's sound breaking 5–6 times in 10 s at the start of a call, then 2 |
+| Program and mix-minus from the host; ON AIR from the status every second; replaced link and ended call explained; leave tells the host | Done (picture, ON AIR, leave) | Phone check 2026-12-27: Program 640×360 at 30 fps with 0 packets lost; ON AIR while on Program (user, log); leave and join again logged on both sides. Hearing the show without echo not confirmed yet |
+| Front/back camera, microphone mute, show sound mute; screen stays on; landscape; the show's sound on the loudspeaker or headphones | Done (camera switch, microphone mute) | Phone check 2026-12-27: front and back camera switched in about 0.2 s during the call; microphone muted and unmuted. The front camera fell to 15 fps in a dim room (capture range 5–30 fps) |
+| CI: build, unit tests, lint (warnings as errors) | Done | `.github/workflows/android.yml`; local run on the Mac |
+| Statistics in the log every 5 s (frames encoded and sent, size, encoder, keyframes, PLI and NACK from the host, Program decoded, sound packets) and the call's events (call number, on air, camera switch, end) | Done | `adb logcat FusionCall:V`; used in the phone check |
+
+## A1: Android camera, part 2: QR code of the guest link (2026-12-27): Done (checked with a phone)
+
+Asked by the user (2026-12-27, "lanjut kerjakan Android part berikutnya"). The desktop shows
+the guest link as a QR code (branch `feature/guest-link-qr`, Project Nayuki's qrcodegen,
+MIT); the app scans it with CameraX and ZXing (Apache-2.0; not ML Kit, which is
+proprietary). A fixed 30 fps camera range and H.264 were looked at and not done in this
+part: WebRTC's Camera2 capturer chooses the frame rate range itself (a low minimum, so the
+picture stays bright in dim light; a fixed 30 needs a capturer of the app's own), and the
+desktop takes only VP8 from guests (H.264 needs a desktop change first).
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| The QR code of a guest link is read from a camera picture (rows wider than the picture); a picture without one, or too small a buffer, gives nothing | Done | `QrDecoderTest.*` |
+| Scan QR code on the first screen: the back camera, the first guest link found fills in the link; other QR codes are passed by; Cancel and Back return; the camera permission is asked for when scanning | Done (scan and join) | Phone check 2026-12-27 (Android 16 phone, desktop's QR Code of #69 on the Mac's screen): the code was read within about 2 s, the link filled in, Join; twice, both calls fine (first picture of the guest 1–3 ms after its first packets, no keyframe requests; Program 640×360 with nothing lost; ON AIR). The phone's camera gave 18–28 fps in the evening light (range chosen by WebRTC, see above) |
+
+### Android A1, part 3: mutes per call, portrait (2026-12-27)
+
+Asked by the user after the phone tests ("tambahkan mode portrait"; a mute of the last call
+was still on after joining again, for the microphone and the show). Portrait as an upright
+9:16 picture, chosen by the user.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Every call starts with the microphone and the show's sound on; the log says when either is muted or on | Done | Phone (Android 16, 2026-12-27): muted, left and joined again; the next call sent about 57 sound packets a second from its start, the buttons back to "Mute microphone" and "Mute the show" |
+| The app turns with the phone: upright, the host gets an upright picture (Program with bars at the sides), sideways 16:9; the phone turns the picture itself (the offer leaves out the video orientation extension) | Done | `SdpTest.*`; phone (2026-12-27): 360x640 and 640x360 as the phone turned, up to 1080x1920 at 16–20 fps upright; the host showed it upright |
+
 ## Deferred M7 parts (2026-12-12)
 
 Decided with the user after M7f ("Tunda dan catat dulu ketiganya, nanti akan
@@ -1476,7 +1568,7 @@ signing identity and only the Command Line Tools (no Xcode).
 
 | Part | Specification | Notes for the Windows work |
 |---|---|---|
-| Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
+| Virtual camera | 4.14: Program output, configurable resolution and FPS, start/stop, device status; native platform integration | Built for Windows 11 on 2026-12-26 (see "M7o: Virtual camera"). Notes from 2026-12-12: Windows 11: Media Foundation virtual camera (`MFCreateVirtualCamera`) with a media source COM component; Windows 10: DirectShow source filter. macOS needs a CoreMediaIO Camera Extension signed with an Apple Developer account (paid) and Xcode; legacy DAL plug-ins no longer load. Linux: v4l2loopback + `v4l2sink`. A stop-gap on any platform: the NDI output with NDI Tools' virtual input |
 | Remote guest | 4.12: remote video and audio, guest preview, mute, disconnect, guest on Program; WebRTC | Part 1 (local network) built on 2026-12-25 and part 2 (return feed, ON AIR, device choice) on 2026-12-26 on the Mac (see "M7n: Remote guest"); internet needs a TURN/relay server (decide hosting and cost first) |
 | MIDI controller | Integration list, `midi_mappings` table | Built on 2026-12-25 (see "M7m: MIDI controller"): system APIs instead of a library (CoreMIDI, winmm), mappings in the application settings |
 

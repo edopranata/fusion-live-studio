@@ -5,6 +5,8 @@ add_library(fusion_guest STATIC
     http_request.cpp
     guest_link.h
     guest_link.cpp
+    guest_link_qr.h
+    guest_link_qr.cpp
     guest_offer.h
     guest_offer.cpp
     guest_server.h
@@ -14,6 +16,8 @@ add_library(fusion_guest STATIC
 
 target_include_directories(fusion_guest PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(fusion_guest PUBLIC fusion_core Qt6::Core Qt6::Network)
+# Guest links as QR codes (Project Nayuki's QR Code generator, MIT, third_party/qrcodegen).
+target_link_libraries(fusion_guest PRIVATE fusion_qrcodegen)
 fusion_set_warnings(fusion_guest)
 # The guest server's self-signed certificate (Apache-2.0; also used by Qt's TLS backend and
 # GStreamer's DTLS). Without it remote guests cannot join.

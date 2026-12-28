@@ -20,11 +20,12 @@ Built with C++20, Qt 6 / QML, GStreamer and FFmpeg.
   and out, video and sound files, images, web pages, PDF and PowerPoint slides, text
   graphics (ticker, lower third, clock, countdown, credits), image slideshows, audio
   playlists, audio visualizer, window capture (macOS, Windows), remote guests on the local
-  network (by a link in the browser).
+  network (by a link or its QR code).
 - **Sound:** mixer with audio-follows-video, solo, buses; gate, EQ, compressor, pan, delay;
   limiters; loudness meter (LUFS); monitoring.
 - **Output:** up to five stream destinations (RTMP, RTMPS, SRT) with reconnection; recording
-  in MKV or MP4, ISO files per input; instant replay with slow motion; hardware encoders.
+  in MKV or MP4, ISO files per input; instant replay with slow motion; hardware encoders;
+  Program as a virtual camera in Teams, Zoom and browsers (Windows 11).
 - **Show safety:** pre-flight check, autosave and crash recovery, countdown, frame-loss
   warnings, stream keys in the system keychain.
 

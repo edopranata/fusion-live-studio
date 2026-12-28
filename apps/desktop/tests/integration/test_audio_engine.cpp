@@ -374,12 +374,12 @@ TEST_F(AudioEngineTest, MonitorBranchRunsWithFakeSinkAndKeepsMaster)
     m_engine->start(kSampleRate);
     m_engine->setState(stateFor(tone));
     m_engine->setMonitor({true, {}, 0.5});
-    EXPECT_TRUE(m_engine->monitorActive());
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
     ASSERT_TRUE(waitForMaster(kAudible));
     EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
 
     m_engine->setMonitor({false, {}, 0.5});
-    EXPECT_FALSE(m_engine->monitorActive());
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->monitorActive(); }, kTimeoutMs));
     EXPECT_TRUE(waitForMaster(kAudible));
 }
 
@@ -393,7 +393,7 @@ TEST_F(AudioEngineTest, MonitorComesBackAfterItsDeviceFailed)
     m_engine->setState(stateFor(tone));
     m_engine->setMonitor({true, {}, 0.5});
     ASSERT_TRUE(waitForMaster(kAudible));
-    ASSERT_TRUE(m_engine->monitorActive());
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
 
     GstElement* sink = m_engine->monitorSinkForTests();
     ASSERT_NE(sink, nullptr);
@@ -418,15 +418,15 @@ TEST_F(AudioEngineTest, MasterOutputRunsNextToTheMonitorAndKeepsTheMaster)
     m_engine->setState(stateFor(tone));
     m_engine->setMonitor({true, {}, 0.5});
     m_engine->setMasterOutput({true, {}, 0.8});
-    EXPECT_TRUE(m_engine->masterOutputActive());
-    EXPECT_TRUE(m_engine->monitorActive());
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, kTimeoutMs));
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
     ASSERT_TRUE(waitForMaster(kAudible));
     EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
 
     m_engine->setMasterOutput({true, {}, 0.3}); // volume only: no rebuild
     EXPECT_TRUE(m_engine->masterOutputActive());
     m_engine->setMasterOutput({false, {}, 0.3});
-    EXPECT_FALSE(m_engine->masterOutputActive());
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->masterOutputActive(); }, kTimeoutMs));
     EXPECT_TRUE(m_engine->monitorActive());
     EXPECT_TRUE(waitForMaster(kAudible));
 }
@@ -438,6 +438,7 @@ TEST_F(AudioEngineTest, MasterOutputComesBackAfterItsDeviceFailed)
     m_engine->setState(stateFor(tone));
     m_engine->setMasterOutput({true, {}, 1.0});
     ASSERT_TRUE(waitForMaster(kAudible));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, kTimeoutMs));
     GstElement* sink = m_engine->masterOutputSinkForTests();
     ASSERT_NE(sink, nullptr);
     gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
@@ -464,14 +465,29 @@ TEST_F(AudioEngineTest, OutputsOnTheDefaultFollowANewSystemDefault)
     GstElement* before = engine.monitorSinkForTests();
     ASSERT_NE(before, nullptr);
 
+    const auto sinkOtherThan = [&engine](GstElement* old) {
+        GstElement* now = nullptr;
+        // Checked by the caller (now differs from old).
+        static_cast<void>(QTest::qWaitFor(
+            [&]() {
+                if (now) {
+                    gst_object_unref(now);
+                }
+                now = engine.monitorSinkForTests();
+                return now && now != old;
+            },
+            kTimeoutMs));
+        return now;
+    };
     emit outputs.defaultDeviceChanged();
-    GstElement* after = engine.monitorSinkForTests();
+    GstElement* after = sinkOtherThan(before);
     EXPECT_NE(after, before) << "the monitor on the default output was opened again";
     gst_object_unref(before);
 
     engine.setMonitor({true, QStringLiteral("some-device"), 1.0}); // a chosen device
-    GstElement* chosen = engine.monitorSinkForTests();
+    GstElement* chosen = sinkOtherThan(after);
     emit outputs.defaultDeviceChanged();
+    QTest::qWait(300);
     GstElement* still = engine.monitorSinkForTests();
     EXPECT_EQ(still, chosen) << "a chosen device does not follow the default";
     for (GstElement* e : {after, chosen, still}) {
@@ -530,11 +546,13 @@ TEST_F(AudioEngineTest, ChosenOutputListedAfterTheStartIsOpened)
         },
         kTimeoutMs);
     EXPECT_TRUE(reopened) << "the outputs were opened again once the chosen device was listed";
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.masterOutputActive(); }, kTimeoutMs));
     GstElement* master = engine.masterOutputSinkForTests();
     EXPECT_NE(master, nullptr) << "the master output runs";
 
     // Listed changes after that open nothing again.
     emit outputs.devicesChanged();
+    QTest::qWait(300);
     GstElement* still = engine.monitorSinkForTests();
     EXPECT_EQ(still, after);
 
@@ -559,6 +577,9 @@ TEST_F(AudioEngineTest, ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain)
     media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput);
     ASSERT_TRUE(outputs.start());
     const QString chosen = QString::fromLatin1(kFakeOutputName);
+    // Listed before the engine starts (on the Linux CI runner the list came after the start:
+    // the outputs opened on the default and again on the device while the test looked).
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return outputs.find(chosen, chosen).has_value(); }, kTimeoutMs));
 
     // Both outputs open on the chosen device, which is listed.
     media::GstAudioEngine engine(m_factory.audioHub(), &outputs, QStringLiteral("fakesink"));
@@ -576,6 +597,7 @@ TEST_F(AudioEngineTest, ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain)
     gst_device_provider_device_remove(provider, device);
     ASSERT_TRUE(QTest::qWaitFor([&]() { return !outputs.find(chosen, chosen); }, kTimeoutMs));
     emit outputs.devicesChanged();
+    QTest::qWait(300);
     GstElement* unplugged = engine.monitorSinkForTests();
     EXPECT_EQ(unplugged, before);
 
@@ -943,7 +965,19 @@ TEST_F(AudioEngineTest, RemoteGuestHearsTheMasterWithoutItsOwnSound)
     state.mixMinus.clear();
     m_engine->setState(state);
     ASSERT_TRUE(waitForMaster(kAudible));
-    const int published = minusBlocks.load();
+    // Blocks already on their way when the mix-minus was removed may still come (seen on
+    // the Windows CI runner: one or two): first wait until none came for 200 ms.
+    int published = minusBlocks.load();
+    EXPECT_TRUE(QTest::qWaitFor(
+        [&]() {
+            QTest::qWait(200);
+            const int now = minusBlocks.load();
+            const bool quiet = now == published;
+            published = now;
+            return quiet;
+        },
+        kTimeoutMs))
+        << "the mix-minus is still published";
     QTest::qWait(300);
     EXPECT_EQ(minusBlocks.load(), published);
     m_factory.audioHub().removeConsumer(consumer);
@@ -981,4 +1015,182 @@ TEST_F(AudioEngineTest, TwoGuestsEachHearTheOtherButNotThemselves)
     QTest::qWait(200);
     EXPECT_GT(secondHears.load(), 0.05F);
     m_factory.audioHub().removeConsumer(consumer);
+}
+
+// A remote guest added or removed while the show runs (seen 2026-12-27: every guest input
+// added or removed broke the sound for everyone): its mix-minus joins or leaves the running
+// mix. The master goes on without a pause, and the new mix-minus comes at the mix's pace.
+TEST_F(AudioEngineTest, GuestsJoinAndLeaveTheMixWithoutInterruptingIt)
+{
+    const QUuid host = addTone();
+    const QUuid ann = addTone();
+    const QUuid ben = addTone();
+    std::atomic<int> annBlocks{0};
+    std::atomic<int> benBlocks{0};
+    std::atomic<float> annHears{0.0F};
+    std::atomic<float> benHears{0.0F};
+    const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& id, GstSample* sample) {
+        if (id == application::mixMinusHubId(ann)) {
+            annBlocks.fetch_add(1);
+            annHears.store(samplePeak(sample));
+        } else if (id == application::mixMinusHubId(ben)) {
+            benBlocks.fetch_add(1);
+            benHears.store(samplePeak(sample));
+        }
+    });
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->start(kSampleRate);
+    MixState state = stateFor(host);
+    m_engine->setState(state);
+    ASSERT_TRUE(waitForMaster(kAudible));
+    QTest::qWait(300);
+    m_masterMaxGapMs.store(0);
+
+    const auto addGuest = [&state](const QUuid& guest) {
+        ChannelMix channel;
+        channel.id = guest;
+        state.channels.push_back(channel);
+        state.mixMinus.push_back(guest);
+        std::sort(state.mixMinus.begin(), state.mixMinus.end());
+    };
+    addGuest(ann);
+    m_engine->setState(state);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return annHears.load() > 0.05F; }, kTimeoutMs)) << "Ann hears the host";
+    // At the mix's pace (10 ms blocks), not a burst of old silence first.
+    QTest::qWait(300);
+    const int before = annBlocks.load();
+    QTest::qWait(1000);
+    const int perSecond = annBlocks.load() - before;
+    EXPECT_GT(perSecond, 80);
+    EXPECT_LT(perSecond, 120);
+
+    addGuest(ben);
+    m_engine->setState(state);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return benHears.load() > 0.05F; }, kTimeoutMs)) << "Ben hears the others";
+
+    // Ann leaves: her mix-minus stops, Ben's goes on.
+    state.channels.erase(std::find_if(state.channels.begin(), state.channels.end(),
+                                      [&](const ChannelMix& channel) { return channel.id == ann; }));
+    state.mixMinus.erase(std::find(state.mixMinus.begin(), state.mixMinus.end(), ann));
+    m_engine->setState(state);
+    QTest::qWait(300);
+    const int annLast = annBlocks.load();
+    const int benLast = benBlocks.load();
+    QTest::qWait(500);
+    EXPECT_EQ(annBlocks.load(), annLast);
+    EXPECT_GT(benBlocks.load(), benLast + 30);
+    EXPECT_GT(benHears.load(), 0.05F);
+
+    std::cout << "[audio] longest pause of the master while guests came and went: " << m_masterMaxGapMs.load()
+              << " ms\n";
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
+    EXPECT_LT(m_masterMaxGapMs.load(), 100);
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+    EXPECT_TRUE(m_engine->monitorActive());
+    m_factory.audioHub().removeConsumer(consumer);
+}
+
+// The monitor and the master output switched on and off while the show runs: the master to
+// the stream goes on without a pause (it was built anew each time; user's report, 2026-12-27).
+TEST_F(AudioEngineTest, OutputsSwitchedWhileRunningDoNotInterruptTheMaster)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+    QTest::qWait(300);
+    m_masterMaxGapMs.store(0);
+
+    for (int round = 0; round < 3; ++round) {
+        m_engine->setMonitor({true, {}, 0.5});
+        ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
+        m_engine->setMasterOutput({true, {}, 0.8});
+        ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, kTimeoutMs));
+        QTest::qWait(200);
+        m_engine->setMonitor({false, {}, 0.5});
+        ASSERT_TRUE(QTest::qWaitFor([&]() { return !m_engine->monitorActive(); }, kTimeoutMs));
+        m_engine->setMasterOutput({false, {}, 0.8});
+        ASSERT_TRUE(QTest::qWaitFor([&]() { return !m_engine->masterOutputActive(); }, kTimeoutMs));
+        QTest::qWait(200);
+    }
+    m_engine->setMonitor({true, {}, 0.5});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
+    EXPECT_TRUE(waitForMaster(kAudible));
+    std::cout << "[audio] longest pause of the master while the outputs were switched: " << m_masterMaxGapMs.load()
+              << " ms\n";
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
+    EXPECT_LT(m_masterMaxGapMs.load(), 100);
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+}
+
+// A device that stops taking sound (its stream ends with an error, as on Windows when a
+// device goes away) must not stop the master through the tee before its branch is taken out.
+// A probe on the sinks fails their stream and reports it, as a sink does.
+TEST_F(AudioEngineTest, OutputDeviceThatStopsTheStreamDoesNotStopTheMaster)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->setMasterOutput({true, {}, 0.8});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive() && m_engine->masterOutputActive(); },
+                                kTimeoutMs));
+    QTest::qWait(300);
+    m_masterMaxGapMs.store(0);
+
+    const auto failStream = [](GstPad* pad, GstPadProbeInfo* info, gpointer) -> GstPadProbeReturn {
+        gst_buffer_unref(GST_PAD_PROBE_INFO_BUFFER(info));
+        GST_PAD_PROBE_INFO_FLOW_RETURN(info) = GST_FLOW_ERROR;
+        GstElement* sink = gst_pad_get_parent_element(pad);
+        gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
+                                                             g_error_new_literal(GST_RESOURCE_ERROR,
+                                                                                 GST_RESOURCE_ERROR_WRITE,
+                                                                                 "Failed to write to device"),
+                                                             "test: device gone"));
+        gst_object_unref(sink);
+        return GST_PAD_PROBE_HANDLED;
+    };
+    for (GstElement* sink : {m_engine->monitorSinkForTests(), m_engine->masterOutputSinkForTests()}) {
+        ASSERT_NE(sink, nullptr);
+        GstPad* pad = gst_element_get_static_pad(sink, "sink");
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, failStream, nullptr, nullptr);
+        gst_object_unref(pad);
+        gst_object_unref(sink);
+    }
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return !m_engine->statusMessage().isEmpty(); }, kTimeoutMs)) << "reported";
+    QTest::qWait(1500); // tried again
+    const int before = m_masterBlocks.load();
+    QTest::qWait(500);
+    EXPECT_GT(m_masterBlocks.load(), before + 30) << "the master goes on";
+    std::cout << "[audio] longest pause of the master with outputs that stop: " << m_masterMaxGapMs.load() << " ms\n";
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
+    EXPECT_LT(m_masterMaxGapMs.load(), 100);
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive() && m_engine->masterOutputActive(); },
+                                kTimeoutMs))
+        << "both back";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->statusMessage().isEmpty(); }, kTimeoutMs))
+        << "warning gone: " << m_engine->statusMessage().toStdString();
+}
+
+// An input with sound added while the show runs is heard (its channel starts with the mix).
+TEST_F(AudioEngineTest, ChannelAddedWhileRunningIsHeard)
+{
+    const QUuid first = addTone();
+    const QUuid added = addTone();
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(first, {}, false)); // off air: the master is silent
+    QTest::qWait(500);
+    EXPECT_LT(loudest(m_engine->levels().master), kAudible);
+
+    MixState state = stateFor(first, {}, false);
+    ChannelMix channel;
+    channel.id = added;
+    state.channels.push_back(channel);
+    state.onAir.push_back(added);
+    m_engine->setState(state);
+    EXPECT_TRUE(waitForMaster(kAudible)) << "master level " << loudest(m_engine->levels().master);
+    EXPECT_EQ(m_masterRestarts.load(), 0) << "the mix started again";
 }
