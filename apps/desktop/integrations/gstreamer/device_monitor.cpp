@@ -88,6 +88,12 @@ int preference(GstDevice* device)
 
 } // namespace
 
+bool DeviceMonitor::isOwnVirtualCamera(const QString& displayName)
+{
+    const QString name = QStringLiteral("Fusion Live Studio");
+    return displayName == name || displayName.startsWith(name + QStringLiteral(" ("));
+}
+
 // One entry per device: a device listed again (another provider) replaces the first one
 // only when it is preferred.
 void DeviceMonitor::addOnce(std::vector<Entry>& entries, Entry entry)
@@ -565,17 +571,25 @@ void DeviceMonitor::refresh()
             }
         }
     }
+    const auto add = [this, &current](GstDevice* device) {
+        Entry entry{describe(device), device};
+        if (m_kind == Kind::Camera && isOwnVirtualCamera(entry.info.displayName)) {
+            gst_object_unref(device);
+            return;
+        }
+        addOnce(current, std::move(entry));
+    };
     for (GList* item = list; item; item = item->next) {
         auto* device = GST_DEVICE(item->data); // reference transferred to us
         if (haveFresh && fromPolledProvider(device)) {
             gst_object_unref(device);
             continue;
         }
-        addOnce(current, Entry{describe(device), device});
+        add(device);
     }
     g_list_free(list);
     for (GstDevice* device : fresh) {
-        addOnce(current, Entry{describe(device), device});
+        add(device);
     }
 
     const auto contains = [](const std::vector<Entry>& entries, const MediaDevice& info) {

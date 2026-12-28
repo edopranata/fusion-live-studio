@@ -5,6 +5,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Virtual camera (Windows 11): the CAMERA button in the header makes Program a camera named
+  "Fusion Live Studio" in Teams, Zoom, browsers and other applications, without NDI. The
+  other application chooses 1920 × 1080 or 1280 × 720 at 30 or 60 fps; Program is sent only
+  while an application shows the camera. Picture only: for sound, send the master output to
+  a virtual audio cable. The installer sets the camera up (installation for all users); the
+  camera is not offered as an input of Fusion itself.
 - Remote guest: the guest link as a QR code. QR Code beside Copy in the Remote Guest
   dialog shows the link large, for the guest to scan with the phone's camera (or, later,
   in Fusion Live Camera) instead of typing it. Made by the QR Code generator library of

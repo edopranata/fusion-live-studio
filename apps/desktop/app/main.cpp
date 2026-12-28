@@ -33,6 +33,7 @@
 #include "gstreamer/gst_remuxer.h"
 #include "gstreamer/gst_runtime.h"
 #include "gstreamer/gst_scene_source.h"
+#include "gstreamer/virtual_camera.h"
 #include "inputs/input_manager.h"
 #include "playback/playback_director.h"
 #include "ptz/onvif_ptz_adapter.h"
@@ -64,6 +65,7 @@
 #include "viewmodels/document_control_model.h"
 #include "viewmodels/page_keys_model.h"
 #include "viewmodels/ndi_output_model.h"
+#include "viewmodels/virtual_camera_model.h"
 #include "viewmodels/output_view_model.h"
 #include "viewmodels/preflight_model.h"
 #include "viewmodels/picture_editor_model.h"
@@ -314,6 +316,9 @@ int main(int argc, char* argv[])
     streaming::StreamingManager streamingManager(projectManager, outputFactory, secretStore);
     streaming::NdiOutput ndiOutput(projectManager, outputFactory);
     ui::NdiOutputModel ndiOutputModel(ndiOutput, settings);
+    // Program as a camera for other applications (Windows 11).
+    media::VirtualCamera virtualCamera(sourceFactory.sampleHub());
+    ui::VirtualCameraModel virtualCameraModel(virtualCamera);
     ui::AppSettingsModel appSettingsModel(settings);
     ui::ClockModel clockModel(settings);
     // MIDI controller of this machine: its buttons and faders work the switcher and the mixer.
@@ -474,6 +479,7 @@ int main(int argc, char* argv[])
          {QStringLiteral("replayViewModel"), QVariant::fromValue(&replayViewModel)},
          {QStringLiteral("displayOutputModel"), QVariant::fromValue(&displayOutputModel)},
          {QStringLiteral("ndiOutputModel"), QVariant::fromValue(&ndiOutputModel)},
+         {QStringLiteral("virtualCameraModel"), QVariant::fromValue(&virtualCameraModel)},
          {QStringLiteral("clockModel"), QVariant::fromValue(&clockModel)},
          {QStringLiteral("snapshotModel"), QVariant::fromValue(&snapshotModel)},
          {QStringLiteral("storageModel"), QVariant::fromValue(&storageModel)},
@@ -588,6 +594,8 @@ int main(int argc, char* argv[])
     streamingManager.shutdown(3000);
     shutdownWatchdog.step(QStringLiteral("NDI output"), 6s);
     ndiOutput.shutdown(3000);
+    shutdownWatchdog.step(QStringLiteral("virtual camera"), 6s);
+    virtualCamera.shutdown(3000);
     shutdownWatchdog.step(QStringLiteral("replay buffer"), 8s);
     replayManager.shutdown();
     // Stop pipelines while the QML scene (and its video sinks) still exists.
