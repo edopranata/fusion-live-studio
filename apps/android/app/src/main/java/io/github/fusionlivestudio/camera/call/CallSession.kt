@@ -141,7 +141,7 @@ class CallSession(
         } catch (_: TimeoutCancellationException) {
             // enough for the addresses of this network, as the guest page does
         }
-        return connection.localDescription?.description ?: offer.description
+        return Sdp.withoutVideoOrientation(connection.localDescription?.description ?: offer.description)
     }
 
     /** Takes the host's answer and the picture size and bit rate it asks for. */
