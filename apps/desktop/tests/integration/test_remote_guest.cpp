@@ -18,7 +18,6 @@
 #include "guest/self_signed_certificate.h"
 #include "inputs/input_source.h"
 
-#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QJsonDocument>
@@ -441,20 +440,22 @@ protected:
         m_inputId = m_source->inputId();
         m_source->start();
     }
-    // A guest whose clock runs skewPpm fast (or slow): its sound's blocks reach the audio hub
-    // at the pace of their length (the audio engine starts a sound anew 30 ms off).
+    // A guest whose clock runs skewPpm fast (or slow): its sound reaches the audio hub on an
+    // even timeline that follows the computer's clock: each block's time stamp is where the
+    // previous blocks' lengths end (the audio engine starts a sound anew 30 ms off). Time
+    // stamps, not arrival times: a busy machine (the macOS CI runners) hands blocks on in
+    // bunches either way.
     void expectSoundAtItsPace(int skewPpm)
     {
         startInput();
         std::mutex mutex;
-        std::vector<std::pair<qint64, qint64>> blocks; // arrival, length (µs)
-        QElapsedTimer clock;
-        clock.start();
+        std::vector<std::pair<qint64, qint64>> blocks; // time stamp, length (µs)
         const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& from, GstSample* sample) {
             if (from == m_inputId) {
+                GstBuffer* buffer = gst_sample_get_buffer(sample);
                 std::lock_guard lock(mutex);
-                blocks.emplace_back(clock.nsecsElapsed() / 1000,
-                                    static_cast<qint64>(GST_BUFFER_DURATION(gst_sample_get_buffer(sample)) / 1000));
+                blocks.emplace_back(static_cast<qint64>(GST_BUFFER_PTS(buffer) / 1000),
+                                    static_cast<qint64>(GST_BUFFER_DURATION(buffer) / 1000));
             }
         });
         FakeGuest fake(true, false, false, false, skewPpm);
@@ -469,20 +470,16 @@ protected:
         m_factory.audioHub().removeConsumer(consumer);
         std::lock_guard lock(mutex);
         ASSERT_GT(blocks.size(), 250U);
-        qint64 next = blocks.front().first + blocks.front().second;
+        qint64 lengths = 0;
         qint64 largest = 0;
-        int farOff = 0; // more than 20 ms
         for (std::size_t i = 1; i < blocks.size(); ++i) {
-            const qint64 off = std::abs(blocks[i].first - next);
-            largest = std::max(largest, off);
-            farOff += off > 20'000 ? 1 : 0;
-            next += blocks[i].second;
+            lengths += blocks[i - 1].second;
+            largest = std::max(largest, std::abs(blocks[i].first - blocks.front().first - lengths));
         }
-        std::cout << "[guest] clock " << skewPpm / 10'000.0 << " %: blocks at most " << largest / 1000
-                  << " ms off their pace, " << farOff << " of " << blocks.size() << " more than 20 ms\n";
-        // Without following the computer's clock the blocks drift 30 ms off again and again
-        // (114–136 of them more than 20 ms); a single late block is the machine being busy.
-        EXPECT_LT(farOff, 10);
+        std::cout << "[guest] clock " << skewPpm / 10'000.0 << " %: time stamps at most " << largest / 1000
+                  << " ms off the blocks' lengths\n";
+        // Following the guest's clock instead, they drifted 35-40 ms off in 6 s.
+        EXPECT_LT(largest, 10'000);
     }
     [[nodiscard]] QString link(const QString& action = {}) const
     {
