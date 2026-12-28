@@ -97,6 +97,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   website is built with Node.js 24. The Windows jobs set up MSVC with
   `scripts/ci/windows_msvc_env.ps1` (vswhere and `vcvars64.bat`) instead of the
   `ilammy/msvc-dev-cmd` action, which still runs on Node.js 20 and is no longer updated.
+- Tests: `AudioEngineTest.RemoteGuestHearsTheMasterWithoutItsOwnSound` waits until no
+  mix-minus block came for 200 ms before it checks that no more come. On the Windows CI
+  runner one or two blocks already on their way arrived after the mix-minus was removed,
+  and the test failed on every run of #60.
 - Tests: `ShutdownWatchdog.StepsThatFinishInTimeAreNotReported` measures how long each step
   really took. On a busy macOS CI runner a 40 ms sleep took more than its 150 ms budget, and
   the watchdog rightly reported it; only steps that stayed well inside their budget
