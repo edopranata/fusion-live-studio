@@ -207,6 +207,7 @@ int main(int argc, char* argv[])
 #endif
     media::GstInputSourceFactory sourceFactory(&cameraMonitor, &audioInputMonitor);
     sourceFactory.setSecretStore(&secretStore); // IP camera passwords
+    sourceFactory.setNdiMonitor(&ndiMonitor);   // NDI inputs wait for their source to come back
     // Remote guests: the guest server listens only while a remote guest input runs.
     guest::GuestServer guestServer(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
                                        .filePath(QStringLiteral("guest/certificate.pem")),
