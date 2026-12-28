@@ -22,7 +22,11 @@ Status: part 1 (milestone A1), implemented, needs a check with a phone.
    when the host has it on Program, a visible layer or a running transition. Buttons: front
    or back camera, mute the microphone, mute the show, leave.
 
-The app keeps the screen on during a call and runs in landscape (16:9, as the show).
+The app keeps the screen on during a call and turns with the phone (as the phone's
+auto-rotate allows). Held sideways, the host gets a 16:9 picture; held upright, an upright
+9:16 picture, which Program shows with bars at the sides (or a scene places it). The phone
+turns the picture itself: its offer leaves out the video orientation header extension,
+which the host would not apply.
 
 ## How it works
 

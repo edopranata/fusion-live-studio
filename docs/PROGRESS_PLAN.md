@@ -1507,6 +1507,17 @@ desktop takes only VP8 from guests (H.264 needs a desktop change first).
 | The QR code of a guest link is read from a camera picture (rows wider than the picture); a picture without one, or too small a buffer, gives nothing | Done | `QrDecoderTest.*` |
 | Scan QR code on the first screen: the back camera, the first guest link found fills in the link; other QR codes are passed by; Cancel and Back return; the camera permission is asked for when scanning | Done (scan and join) | Phone check 2026-12-27 (Android 16 phone, desktop's QR Code of #69 on the Mac's screen): the code was read within about 2 s, the link filled in, Join; twice, both calls fine (first picture of the guest 1–3 ms after its first packets, no keyframe requests; Program 640×360 with nothing lost; ON AIR). The phone's camera gave 18–28 fps in the evening light (range chosen by WebRTC, see above) |
 
+### Android A1, part 3: mutes per call, portrait (2026-12-27)
+
+Asked by the user after the phone tests ("tambahkan mode portrait"; a mute of the last call
+was still on after joining again, for the microphone and the show). Portrait as an upright
+9:16 picture, chosen by the user.
+
+| Acceptance criterion | Status | Verified by |
+|---|---|---|
+| Every call starts with the microphone and the show's sound on; the log says when either is muted or on | Done | Phone (Android 16, 2026-12-27): muted, left and joined again; the next call sent about 57 sound packets a second from its start, the buttons back to "Mute microphone" and "Mute the show" |
+| The app turns with the phone: upright, the host gets an upright picture (Program with bars at the sides), sideways 16:9; the phone turns the picture itself (the offer leaves out the video orientation extension) | Done | `SdpTest.*`; phone (2026-12-27): 360x640 and 640x360 as the phone turned, up to 1080x1920 at 16–20 fps upright; the host showed it upright |
+
 ## Deferred M7 parts (2026-12-12)
 
 Decided with the user after M7f ("Tunda dan catat dulu ketiganya, nanti akan
