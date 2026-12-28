@@ -162,6 +162,13 @@ class CallSession(
             parameters.encodings.firstOrNull()?.maxBitrateBps = maxBitrate
             sender.parameters = parameters
         }
+        // The estimate starts near the chosen quality, so the picture is not sent small for
+        // the first minute (see VideoQuality).
+        VideoQuality.startBitrate(maxBitrate)?.let { start ->
+            if (peer?.setBitrate(null, start, maxBitrate) != true) {
+                Log.w(TAG, "Start bit rate not set")
+            }
+        }
     }
 
     /**
