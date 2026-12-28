@@ -543,6 +543,7 @@ GstFlowReturn handleVideoSample(const BridgePtr& bridge, GstSample* sample)
 struct DriftProbe {
     audio::DriftCompensator compensator;
     int rate = 0;
+    QString label = QStringLiteral("IP camera"); // what the source is, for the log
     QString name;
     std::int64_t lastReportNs = -1;
     std::int64_t lastClockReportNs = -1;
@@ -584,6 +585,50 @@ struct PacketTrouble {
     guint64 pictureLate = 0;
 };
 
+// The caps of a jitter buffer's stream that name its media ("audio", "video"), or null if not
+// known yet; owned. rtspsrc gives the jitter buffer such caps; webrtcbin (bundled streams)
+// only the SSRC, and the payload demuxer after it has the caps of its payload type.
+GstCaps* jitterBufferCaps(GstElement* buffer)
+{
+    const auto withMedia = [](GstPad* pad) -> GstCaps* {
+        GstCaps* caps = pad ? gst_pad_get_current_caps(pad) : nullptr;
+        if (caps && (gst_caps_is_empty(caps) || !gst_structure_get_string(gst_caps_get_structure(caps, 0), "media"))) {
+            gst_caps_unref(caps);
+            caps = nullptr;
+        }
+        return caps;
+    };
+    GstPad* sinkPad = gst_element_get_static_pad(buffer, "sink");
+    GstCaps* caps = withMedia(sinkPad);
+    if (sinkPad) {
+        gst_object_unref(sinkPad);
+    }
+    if (caps) {
+        return caps;
+    }
+    GstPad* srcPad = gst_element_get_static_pad(buffer, "src");
+    GstPad* peer = srcPad ? gst_pad_get_peer(srcPad) : nullptr;
+    GstElement* demuxer = peer ? gst_pad_get_parent_element(peer) : nullptr;
+    if (demuxer) {
+        GstIterator* pads = gst_element_iterate_src_pads(demuxer);
+        GValue item = G_VALUE_INIT;
+        while (!caps && gst_iterator_next(pads, &item) == GST_ITERATOR_OK) {
+            caps = withMedia(GST_PAD(g_value_get_object(&item)));
+            g_value_reset(&item);
+        }
+        g_value_unset(&item);
+        gst_iterator_free(pads);
+        gst_object_unref(demuxer);
+    }
+    if (peer) {
+        gst_object_unref(peer);
+    }
+    if (srcPad) {
+        gst_object_unref(srcPad);
+    }
+    return caps;
+}
+
 PacketTrouble cameraPacketTrouble(DriftProbe& probe)
 {
     PacketTrouble trouble;
@@ -593,29 +638,20 @@ PacketTrouble cameraPacketTrouble(DriftProbe& probe)
         if (!buffer) {
             continue;
         }
-        bool audio = false;
-        if (GstPad* sinkPad = gst_element_get_static_pad(buffer, "sink")) {
-            if (GstCaps* caps = gst_pad_get_current_caps(sinkPad)) {
-                const gchar* media = gst_structure_get_string(gst_caps_get_structure(caps, 0), "media");
-                audio = media && std::strcmp(media, "audio") == 0;
-                gst_caps_unref(caps);
-            }
-            gst_object_unref(sinkPad);
-        }
+        GstCaps* caps = jitterBufferCaps(buffer);
+        const GstStructure* structure = caps ? gst_caps_get_structure(caps, 0) : nullptr;
+        const gchar* media = structure ? gst_structure_get_string(structure, "media") : nullptr;
+        const bool audio = media && std::strcmp(media, "audio") == 0;
         if (audio && !probe.codecReported) {
-            if (GstPad* sinkPad = gst_element_get_static_pad(buffer, "sink")) {
-                if (GstCaps* caps = gst_pad_get_current_caps(sinkPad)) {
-                    const GstStructure* s = gst_caps_get_structure(caps, 0);
-                    gint clockRate = 0;
-                    gst_structure_get_int(s, "clock-rate", &clockRate);
-                    const gchar* encoding = gst_structure_get_string(s, "encoding-name");
-                    qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sends its sound as"
-                                              << (encoding ? encoding : "?") << "at" << clockRate << "Hz";
-                    probe.codecReported = true;
-                    gst_caps_unref(caps);
-                }
-                gst_object_unref(sinkPad);
-            }
+            gint clockRate = 0;
+            gst_structure_get_int(structure, "clock-rate", &clockRate);
+            const gchar* encoding = gst_structure_get_string(structure, "encoding-name");
+            qCInfo(lcMedia).noquote() << probe.label << probe.name << "sends its sound as"
+                                      << (encoding ? encoding : "?") << "at" << clockRate << "Hz";
+            probe.codecReported = true;
+        }
+        if (caps) {
+            gst_caps_unref(caps);
         }
         GstStructure* stats = nullptr;
         g_object_get(buffer, "stats", &stats, nullptr);
@@ -649,7 +685,7 @@ void reportCameraSound(DriftProbe& probe)
         const guint64 pictureLost = trouble.pictureLost - probe.reportedPictureLost;
         const guint64 pictureLate = trouble.pictureLate - probe.reportedPictureLate;
         if (pictureLost > 0 || pictureLate > 0) {
-            qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "picture in the last"
+            qCInfo(lcMedia).noquote() << probe.label << probe.name << "picture in the last"
                                       << (now - probe.lastReportNs) / 1'000'000'000 << "s: network:"
                                       << pictureLost << "packet(s) lost," << pictureLate << "too late";
         }
@@ -664,7 +700,7 @@ void reportCameraSound(DriftProbe& probe)
         probe.reportedGapEvents = probe.gapEvents;
         probe.reportedGapEventNs = probe.gapEventNs;
         if (gaps > 0 || restarts > 0 || gapEvents > 0 || lost > probe.reportedLost || late > probe.reportedLate) {
-            qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sound in the last"
+            qCInfo(lcMedia).noquote() << probe.label << probe.name << "sound in the last"
                                       << (now - probe.lastReportNs) / 1'000'000'000 << "s:" << gaps
                                       << "gap(s) (" << aheadMs << "ms ahead," << backMs << "ms back),"
                                       << restarts << "restart(s)," << gapEvents << "gap event(s) ("
@@ -681,7 +717,7 @@ void reportCameraSound(DriftProbe& probe)
         probe.lastReportNs = now;
     }
     if (now - probe.lastClockReportNs >= kClockReportNs) {
-        qCInfo(lcMedia).noquote() << "IP camera" << probe.name << "sound clock:"
+        qCInfo(lcMedia).noquote() << probe.label << probe.name << "sound clock:"
                                   << QString::number((1.0 / probe.compensator.ratio() - 1.0) * 100.0, 'f', 3)
                                   << "% against the computer's, at" << probe.rate << "Hz";
         probe.lastClockReportNs = now;
@@ -3657,6 +3693,28 @@ Result<GstInputSource::Pipeline> GstInputSource::buildRemoteGuest()
                           new StreamBranches{e[0], e[4], pictureWatch},
                           [](gpointer data, GClosure*) { delete static_cast<StreamBranches*>(data); },
                           static_cast<GConnectFlags>(0));
+    // The guest's sound follows the computer's clock, as an IP camera's: a phone's sample
+    // clock runs a little fast or slow, and without this the sound jumped back into step
+    // every few seconds ("broke … largest jump 31 ms").
+    auto drift = std::make_shared<DriftProbe>();
+    drift->label = QStringLiteral("Remote guest");
+    drift->name = m_definition.name;
+    if (GstPad* soundPad = gst_element_get_static_pad(tail.sink, "sink")) {
+        gst_pad_add_probe(soundPad,
+                          static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                          &onCameraSound, new DriftProbePtr(drift), &deleteDriftProbe);
+        gst_object_unref(soundPad);
+    }
+    // Its packets lost or too late, in the log every 10 s with its sound (as an IP camera's):
+    // webrtcbin's RTP manager makes the jitter buffers. Lost sound becomes gap events, filled
+    // with silence so the sound keeps its time.
+    if (GstElement* rtpBin = gst_bin_get_by_name(GST_BIN(webrtc), "rtpbin")) {
+        DriftProbePtr forManager = drift;
+        onNewRtpManager(nullptr, rtpBin, &forManager);
+        gst_object_unref(rtpBin);
+    } else {
+        qCWarning(lcMedia) << "Remote guest: no RTP manager in webrtcbin; its packet statistics are not logged";
+    }
     // Picture and sound do not wait for each other: a guest whose microphone sends nothing
     // (seen with a phone) still brings its picture, and the other way round.
     g_object_set(e[3], "async", FALSE, nullptr);
