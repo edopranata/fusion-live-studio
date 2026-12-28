@@ -28,6 +28,10 @@ All notable changes are recorded here. Format based on Keep a Changelog. Release
   upright.
 
 ### Fixed
+- The picture no longer starts small: the call's bandwidth estimate starts at 60 % of the
+  host's maximum bit rate (`VideoQuality`), instead of WebRTC's low start. In a check at
+  1080p over Wi-Fi the host received 320x180 for half a minute and 1920x1080 only after a
+  minute, and the picture looked soft that long.
 - Every call starts with the microphone and the show's sound on. A mute left over from the
   last call stayed on when the phone joined again: with the microphone, the host got the
   picture but no sound; with the show, the phone played no sound of the show. The log says
