@@ -119,6 +119,17 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   stream, the recordings and the guests' return go on. Before, the whole audio mix was built
   again each time (several times when the monitor was switched). The audio mix now runs on
   the system clock, so that outputs can come and go.
+- Remote guest: the guest's sound no longer breaks every few seconds. A phone's sample
+  clock runs a little fast or slow against the computer's; the guest's sound now follows
+  the computer's clock, as an IP camera's does (resampled by a ratio close to 1), instead
+  of jumping back into step 30 ms at a time ("Audio of input … broke … largest jump 31 ms"
+  in the log). The log gives the guest's sound clock once a minute ("Remote guest … sound
+  clock: … % against the computer's").
+- Remote guest: the log gives the guest's packets the network lost or brought too late,
+  with its sound every 10 s and for its picture, and its sound's codec, as for an IP camera.
+  The guest's line always said 0 (webrtcbin's jitter buffers were not looked at, and their
+  caps only name the stream, not its media). Lost sound is filled with silence, so the sound
+  keeps its time.
 - Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
   mix-minus now joins or leaves the running mix; before, the whole audio mix was built
   again, and the show's sound (monitor, stream, recordings) and every guest's return
