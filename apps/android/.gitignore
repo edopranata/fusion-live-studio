@@ -1,0 +1,8 @@
+# Gradle and Android Studio
+.gradle/
+.kotlin/
+build/
+local.properties
+*.iml
+.idea/
+captures/

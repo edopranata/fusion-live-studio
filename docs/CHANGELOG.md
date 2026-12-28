@@ -5,6 +5,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Remote guest: the guest link as a QR code. QR Code beside Copy in the Remote Guest
+  dialog shows the link large, for the guest to scan with the phone's camera (or, later,
+  in Fusion Live Camera) instead of typing it. Made by the QR Code generator library of
+  Project Nayuki (MIT, in `third_party/qrcodegen`).
 - Remote guest, part 2: the guest sees and hears the show. The guest page shows Program
   (sent back small: 640 pixels wide, VP8) and plays its sound: the master without the
   guest's own channel (mix-minus, made by the audio engine for every remote guest, so
@@ -115,6 +119,21 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   forever in its clean-up, which Windows runs while the process exits, after it has ended
   the runtime's own threads. The application now ends its process once its own clean-up is
   done, without the libraries' clean-up (Windows only).
+- Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
+  mix-minus now joins or leaves the running mix; before, the whole audio mix was built
+  again, and the show's sound (monitor, stream, recordings) and every guest's return
+  stopped for a moment. Switching the master output or the monitor on or off still does
+  this (next step).
+- Remote guest: a guest whose sound does not come (seen with a phone whose microphone sent
+  nothing) now brings its picture. The input waited for the guest's sound before showing
+  the picture, so it stayed "starting" with no picture, and the guest heard nothing back.
+- Remote guest: a guest whose picture has not come one second after its picture packets
+  began is asked for a keyframe every second until it comes, and the log says when the first
+  picture came ("First picture of the guest … ms after its first picture packets") and, while
+  it does not, each request. Seen with an Android phone (Fusion Live Camera) that left and
+  joined again: the input showed no picture for 76 s while the phone sent. GStreamer 1.28's
+  depayloader already asks when the first packets are no keyframe; the host's own request
+  also covers other versions and causes. `MissedFirstKeyframeIsAskedForUntilThePictureComes`.
 - Remote guest: when the host's answer does not send Program or the mix-minus back to a
   guest whose offer takes them, the log says so ("the answer does not send … back to the
   guest"). Once on the Linux CI the guest got no return feed at all; the test now prints
