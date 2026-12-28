@@ -20,7 +20,6 @@ import org.webrtc.MediaStream
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
-import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
@@ -158,17 +157,10 @@ class CallSession(
             capturer?.changeCaptureFormat(widthFor(height), height, FRAME_RATE)
         }
         val sender = videoSender ?: return
-        val parameters = sender.parameters
         if (maxBitrate > 0) {
+            val parameters = sender.parameters
             parameters.encodings.firstOrNull()?.maxBitrateBps = maxBitrate
-        }
-        // The picture keeps the size the host asked for; when bandwidth or the phone's
-        // processor runs short, fewer pictures per second are sent instead. By default WebRTC
-        // began smaller and raised the size slowly: a phone at 1080p sent 540x960 for 46 s
-        // although its full bit rate was there (2026-12-28).
-        parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
-        if (!sender.setParameters(parameters)) {
-            Log.w(TAG, "Picture size and bit rate not set on the sender")
+            sender.parameters = parameters
         }
         // The estimate starts near the chosen quality, so the picture is not sent small for
         // the first minute (see VideoQuality).
