@@ -8,6 +8,7 @@
 #include <QThread>
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 #include <gst/gst.h>
@@ -210,6 +211,118 @@ void answerCongestionFeedback(GstSDPMessage* answer, const std::vector<int>& off
     }
 }
 
+// The guest's picture in H.264, if the guest asks for it: an offer that names H.264 (single
+// NAL or non-interleaved packets, packetization-mode=1) before VP8 in a section, from a guest
+// that encodes H.264 in hardware (the app on a phone; browsers name VP8 first). webrtcbin
+// answers only the codec of the return feed's pad (VP8), so such a phone sent VP8 in
+// software: its picture went down to 270x480 to keep up and took more than a minute to
+// reach 540x960 (2026-12-28). The answer gets that H.264 payload first, with the offer's
+// lines for it; VP8 stays after it for the return feed. Only if this computer can depayload
+// and decode H.264. Returns the payload added to each section (-1: none).
+bool canDecodeH264()
+{
+    if (!hasElement("rtph264depay") || !hasElement("h264parse")) {
+        return false;
+    }
+    GList* decoders = gst_element_factory_list_get_elements(GST_ELEMENT_FACTORY_TYPE_DECODER, GST_RANK_MARGINAL);
+    GstCaps* h264 = gst_caps_from_string("video/x-h264");
+    bool found = false;
+    for (GList* item = decoders; item && !found; item = item->next) {
+        found = gst_element_factory_can_sink_any_caps(GST_ELEMENT_FACTORY(item->data), h264);
+    }
+    gst_caps_unref(h264);
+    gst_plugin_feature_list_free(decoders);
+    return found;
+}
+
+// The first payload of the section with this encoding ("H264", "VP8"), and for H.264 only one
+// with packetization-mode=1; -1 if none.
+int firstPayload(const GstSDPMedia* media, const char* encoding)
+{
+    for (guint f = 0; f < gst_sdp_media_formats_len(media); ++f) {
+        bool ok = false;
+        const int payload = QByteArray(gst_sdp_media_get_format(media, f)).toInt(&ok);
+        GstCaps* caps = ok ? gst_sdp_media_get_caps_from_media(media, payload) : nullptr;
+        if (!caps) {
+            continue;
+        }
+        const GstStructure* structure = gst_caps_get_structure(caps, 0);
+        bool wanted = g_ascii_strcasecmp(gst_structure_get_string(structure, "encoding-name"), encoding) == 0;
+        if (wanted && g_ascii_strcasecmp(encoding, "H264") == 0) {
+            wanted = g_strcmp0(gst_structure_get_string(structure, "packetization-mode"), "1") == 0;
+        }
+        gst_caps_unref(caps);
+        if (wanted) {
+            return payload;
+        }
+    }
+    return -1;
+}
+
+std::vector<int> guestH264Payloads(const GstSDPMessage* offer)
+{
+    std::vector<int> payloads(gst_sdp_message_medias_len(offer), -1);
+    bool decodes = false;
+    bool checked = false;
+    for (guint i = 0; i < gst_sdp_message_medias_len(offer); ++i) {
+        const GstSDPMedia* media = gst_sdp_message_get_media(offer, i);
+        if (g_strcmp0(gst_sdp_media_get_media(media), "video") != 0) {
+            continue;
+        }
+        const int h264 = firstPayload(media, "H264");
+        const int vp8 = firstPayload(media, "VP8");
+        if (h264 < 0 || vp8 < 0) {
+            continue; // one codec only: webrtcbin answers it as it is
+        }
+        guint h264Index = 0;
+        guint vp8Index = 0;
+        for (guint f = 0; f < gst_sdp_media_formats_len(media); ++f) {
+            const int payload = QByteArray(gst_sdp_media_get_format(media, f)).toInt();
+            h264Index = payload == h264 ? f : h264Index;
+            vp8Index = payload == vp8 ? f : vp8Index;
+        }
+        if (h264Index > vp8Index) {
+            continue;
+        }
+        if (!checked) {
+            decodes = canDecodeH264();
+            checked = true;
+            if (!decodes) {
+                qCWarning(lcGuest) << "The guest offers its picture in H.264, but this computer has no H.264 decoder: "
+                                      "it sends VP8";
+            }
+        }
+        if (decodes) {
+            payloads[i] = h264;
+        }
+    }
+    return payloads;
+}
+
+void answerGuestH264(GstSDPMessage* answer, const GstSDPMessage* offer, const std::vector<int>& payloads)
+{
+    const guint sections = std::min<guint>(gst_sdp_message_medias_len(answer), guint(payloads.size()));
+    for (guint i = 0; i < sections; ++i) {
+        auto* media = const_cast<GstSDPMedia*>(gst_sdp_message_get_media(answer, i));
+        if (payloads[i] < 0 || firstPayload(media, "H264") >= 0) {
+            continue;
+        }
+        const QByteArray payload = QByteArray::number(payloads[i]);
+        gst_sdp_media_insert_format(media, 0, payload.constData());
+        const GstSDPMedia* offered = gst_sdp_message_get_media(offer, i);
+        for (guint a = 0; a < gst_sdp_media_attributes_len(offered); ++a) {
+            const GstSDPAttribute* attribute = gst_sdp_media_get_attribute(offered, a);
+            const bool codecLine = g_strcmp0(attribute->key, "rtpmap") == 0 ||
+                                   g_strcmp0(attribute->key, "fmtp") == 0 || g_strcmp0(attribute->key, "rtcp-fb") == 0;
+            if (codecLine && attribute->value &&
+                QByteArray(attribute->value).split(' ').value(0) == payload) {
+                gst_sdp_media_add_attribute(media, attribute->key, attribute->value);
+            }
+        }
+        qCInfo(lcGuest).noquote() << "The guest sends its picture in H.264 (payload" << payload << "of the offer)";
+    }
+}
+
 #endif
 
 } // namespace
@@ -275,7 +388,15 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
     QString problem = promiseError(promise);
     gst_promise_unref(promise);
     std::vector<int> congestionFeedbackIds;
+    std::vector<int> h264Payloads;
+    std::unique_ptr<GstSDPMessage, void (*)(GstSDPMessage*)> offered{nullptr, [](GstSDPMessage* message) {
+        gst_sdp_message_free(message);
+    }};
     if (problem.isEmpty()) {
+        h264Payloads = guestH264Payloads(offer->sdp);
+        GstSDPMessage* copy = nullptr;
+        gst_sdp_message_copy(offer->sdp, &copy);
+        offered.reset(copy);
         noNackForSound(webrtcbin, offer->sdp);
         acceptCongestionFeedback(webrtcbin, offer->sdp);
         for (guint i = 0; i < gst_sdp_message_medias_len(offer->sdp); ++i) {
@@ -303,6 +424,9 @@ core::Result<QString> answerGuestOffer(GstElement* webrtcbin, const QByteArray& 
     }
     gst_promise_unref(promise);
     answerCongestionFeedback(answer->sdp, congestionFeedbackIds);
+    if (offered) {
+        answerGuestH264(answer->sdp, offered.get(), h264Payloads);
+    }
     promise = gst_promise_new();
     g_signal_emit_by_name(webrtcbin, "set-local-description", answer, promise);
     problem = promiseError(promise);
