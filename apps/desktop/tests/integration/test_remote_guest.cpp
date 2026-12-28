@@ -45,8 +45,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <iostream>
 #include <memory>
+#include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using namespace fusion;
 using application::InputType;
@@ -91,9 +95,10 @@ public:
     // missesFirstPicture: the first packets of the picture, its first keyframe among them,
     // never arrive (sent before the host listened, or lost), so no loss shows at the host.
     // sendsNoSound: the sound is offered but never sent (a phone whose microphone does not
-    // record).
+    // record). clockSkewPpm: the guest's clock runs this much fast (or slow, below 0), as a
+    // phone's sample clock against the computer's.
     explicit FakeGuest(bool takesReturn = true, bool losesPackets = false, bool missesFirstPicture = false,
-                       bool sendsNoSound = false)
+                       bool sendsNoSound = false, int clockSkewPpm = 0)
         : m_missesFirstPicture(missesFirstPicture)
     {
         // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
@@ -143,6 +148,13 @@ public:
         }
         g_array_unref(transceivers);
         g_signal_connect(m_webrtc, "pad-added", G_CALLBACK(&FakeGuest::onStream), this);
+        if (clockSkewPpm != 0) {
+            GstClock* clock = GST_CLOCK(g_object_new(GST_TYPE_SYSTEM_CLOCK, nullptr));
+            const GstClockTime now = gst_clock_get_internal_time(clock);
+            gst_clock_set_calibration(clock, now, now, static_cast<GstClockTime>(1'000'000 + clockSkewPpm), 1'000'000);
+            gst_pipeline_use_clock(GST_PIPELINE(m_pipeline), clock);
+            gst_object_unref(clock);
+        }
         gst_element_set_state(m_pipeline, GST_STATE_PLAYING);
     }
     ~FakeGuest()
@@ -428,6 +440,47 @@ protected:
         m_inputId = m_source->inputId();
         m_source->start();
     }
+    // A guest whose clock runs skewPpm fast (or slow): its sound reaches the audio hub on an
+    // even timeline that follows the computer's clock: each block's time stamp is where the
+    // previous blocks' lengths end (the audio engine starts a sound anew 30 ms off). Time
+    // stamps, not arrival times: a busy machine (the macOS CI runners) hands blocks on in
+    // bunches either way.
+    void expectSoundAtItsPace(int skewPpm)
+    {
+        startInput();
+        std::mutex mutex;
+        std::vector<std::pair<qint64, qint64>> blocks; // time stamp, length (µs)
+        const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& from, GstSample* sample) {
+            if (from == m_inputId) {
+                GstBuffer* buffer = gst_sample_get_buffer(sample);
+                std::lock_guard lock(mutex);
+                blocks.emplace_back(static_cast<qint64>(GST_BUFFER_PTS(buffer) / 1000),
+                                    static_cast<qint64>(GST_BUFFER_DURATION(buffer) / 1000));
+            }
+        });
+        FakeGuest fake(true, false, false, false, skewPpm);
+        ASSERT_FALSE(join(fake).isEmpty());
+        ASSERT_TRUE(QTest::qWaitFor([this] { return m_sounds > 30; }, kTimeoutMs));
+        QTest::qWait(2000); // the clocks are compared first
+        {
+            std::lock_guard lock(mutex);
+            blocks.clear();
+        }
+        QTest::qWait(6000);
+        m_factory.audioHub().removeConsumer(consumer);
+        std::lock_guard lock(mutex);
+        ASSERT_GT(blocks.size(), 250U);
+        qint64 lengths = 0;
+        qint64 largest = 0;
+        for (std::size_t i = 1; i < blocks.size(); ++i) {
+            lengths += blocks[i - 1].second;
+            largest = std::max(largest, std::abs(blocks[i].first - blocks.front().first - lengths));
+        }
+        std::cout << "[guest] clock " << skewPpm / 10'000.0 << " %: time stamps at most " << largest / 1000
+                  << " ms off the blocks' lengths\n";
+        // Following the guest's clock instead, they drifted 35-40 ms off in 6 s.
+        EXPECT_LT(largest, 10'000);
+    }
     [[nodiscard]] QString link(const QString& action = {}) const
     {
         const QString base = guest::guestLink(QStringLiteral("127.0.0.1"), m_server->port(), m_token);
@@ -523,6 +576,20 @@ TEST_F(RemoteGuestTest, GuestCallBringsPictureAndSoundUntilTheHostDisconnects)
     const int frames = m_frames;
     QTest::qWait(500);
     EXPECT_LE(m_frames - frames, 1);
+}
+
+// A phone's sample clock runs a little fast or slow against the computer's. The guest's
+// sound follows the computer's clock (as an IP camera's): its blocks keep coming at the pace
+// of their length, so the mix never finds them ahead or behind. Before, the sound jumped
+// back into step every few seconds (user's log 2026-12-27: "broke … largest jump 31 ms").
+TEST_F(RemoteGuestTest, GuestWhoseClockRunsFastIsHeardWithoutJumps)
+{
+    expectSoundAtItsPace(10'000);
+}
+
+TEST_F(RemoteGuestTest, GuestWhoseClockRunsSlowIsHeardWithoutJumps)
+{
+    expectSoundAtItsPace(-10'000);
 }
 
 TEST_F(RemoteGuestTest, GuestSeesProgramAndHearsItsMixMinus)
