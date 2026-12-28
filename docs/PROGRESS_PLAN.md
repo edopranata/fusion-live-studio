@@ -3,7 +3,7 @@
 Last updated: 2026-12-28
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
-pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25. The notes below on M7 parts are from 2026-12-12/13.
+pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25, 0.4.0 prepared on 2026-12-28. The notes below on M7 parts are from 2026-12-12/13.
 
 M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
@@ -956,6 +956,15 @@ a later change.
   Lucide icons, WebP) and texts for credits, shared cameras, window capture on Windows,
   master output, delay and sound offset per input (English, Indonesian). The tag
   `desktop-v0.3.0` follows after the user's approval.
+- Release 0.4.0 prepared (user request 2026-12-27): version 0.4.0 in
+  `apps/desktop/CMakeLists.txt` and the website package; the changelog's work since 0.3.0
+  in one `[0.4.0]` section with a summary. Website and README: texts for image
+  slideshows, audio playlists, the audio visualizer, remote guests and the MIDI controller
+  (English, Indonesian); the screenshot of 0.3.0 is kept (the main window looks the same).
+  2026-12-28: the Windows pull requests (virtual camera, exit while NDI runs, both checked
+  on Windows) and the work after them are merged and in `[0.4.0]`; website and README also
+  name the virtual camera and the guest link's QR code. The tag `desktop-v0.4.0` follows
+  when the user approves.
 - CI off Node.js 20 (user request 2026-12-25, after GitHub's deprecation warnings): newest
   majors of the official actions (all Node.js 24), website on Node.js 24, MSVC environment by
   `scripts/ci/windows_msvc_env.ps1` instead of `ilammy/msvc-dev-cmd`. Checked by the
@@ -1466,7 +1475,8 @@ asks every second.
 | Two guests at once, each in their own input; one leaving does not end the other's call | Done | `RemoteGuestTest.TwoGuestsAtOnceEachInTheirOwnInput` |
 | Camera and microphone choice on the page (front/back on a phone), also during the call | Implemented | Needs a check with a phone |
 | Echo: the show's sound from the guest's speaker in their microphone | Implemented | Browser echo cancellation; needs a check with a phone (headphones advised on the page) |
-| Quality choice in the Remote Guest dialog | Implemented | Needs a check in the native app |
+| Quality choice in the Remote Guest dialog | Implemented | User check on Windows 2026-12-28 with the Android app: 1080p chosen, the guest joined again; more load on an unsteady Wi-Fi (guest 13–24 fps, sound gaps up to 98 in 10 s, against 9–23 at 720p); the size sent was not in the log yet (next row) |
+| The guest's picture in the log: size when it changes, pictures/s and kbit/s 10 s after the first picture, then every 30 s (2026-12-28) | Implemented | `RemoteGuestTest.GuestPictureSizeRateAndBitRateAreInTheLog` (fake guest: 640x360, 31.3 pictures/s, 84 kbit/s). User check on Windows 2026-12-28 with the Android app at 1080p: the phone began at 360x640, went down to 320x180 (351 kbit/s) and reached 1920x1080 (3338 kbit/s) only after a minute, as the picture looked: the phone's WebRTC starts low and lowers the size first; see the Android app's start bit rate |
 | A remote guest input added or removed no longer breaks the sound (reported by the user 2026-12-27: the show's sound and the guest's return broke at every add or remove). Its mix-minus joins or leaves the running mix instead of a new audio pipeline | Done | `AudioEngineTest.GuestsJoinAndLeaveTheMixWithoutInterruptingIt` (longest master pause 21 ms, the new mix-minus at 80–120 blocks a second), `AudioEngineTest.ChannelAddedWhileRunningIsHeard`; needs a check in the native app. Master output and monitor: the next row |
 | Master output and monitor switched on or off, moved to another device, failed and tried again, a chosen device listed or plugged in again, a new system default: only the output's branch behind a fixed tee is opened or closed; the audio pipeline is not built again (reported by the user 2026-12-27: the sound broke at every switch). The audio pipeline runs on the system clock | Done | `AudioEngineTest.OutputsSwitchedWhileRunningDoNotInterruptTheMaster` (three rounds; longest master pause 22 ms, no restart), `AudioEngineTest.OutputDeviceThatStopsTheStreamDoesNotStopTheMaster` (both sinks fail their stream: the master goes on, both come back, the warning goes), the output tests adapted (they wait for the branch); checked in the native app on the Mac (2026-12-27: monitor and master output switched ten times, no break heard, no rebuild in the log); needs a long check (the devices follow the system clock) and one on Windows |
 | A guest whose sound does not come still brings its picture (seen 2026-12-27 with a phone: its microphone sent nothing after the input was removed and added again; the input stayed "starting" with no picture and the guest heard nothing back). The guest's appsinks no longer wait for each other | Done | `RemoteGuestTest.GuestWithoutSoundStillBringsItsPicture` (failed before the fix), `RemoteGuestTest.NewGuestInputAfterARemovedOneGetsPictureAndMixMinusFromTheEngine`; needs a check with a phone |

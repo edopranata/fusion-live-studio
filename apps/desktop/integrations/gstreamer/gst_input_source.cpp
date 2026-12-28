@@ -1077,11 +1077,21 @@ void linkDecodedVideo(GstElement*, GstPad* pad, gpointer target)
 // First elements of the video and audio branches, for sources with dynamic pads.
 // A remote guest's first picture: when its picture packets began, when the first picture
 // reached the video branch, and the keyframes asked for meanwhile. Streaming threads only.
+// Also what the guest's picture is like (the log): its size as decoded, and, over each report
+// interval, the pictures per second and the bit rate of its packets.
 struct GuestPictureWatch {
     std::atomic<bool> pictured{false};
     std::atomic<gint64> firstPacket{-1}; // monotonic µs
     std::atomic<gint64> lastRequest{-1};
     std::atomic<int> requests{0};
+    std::atomic<guint64> packetBytes{0}; // picture packets since the last report
+    QString name;                        // of the input, for the log
+    // Only on the thread of the decoded pictures:
+    int width = 0;
+    int height = 0;
+    int pictures = 0;        // since the last report
+    gint64 intervalStart = -1; // monotonic µs
+    gint64 nextReport = -1;
 };
 
 struct StreamBranches {
@@ -1174,17 +1184,65 @@ GstPadProbeReturn askForGuestKeyframe(GstPad* pad, GstPadProbeInfo*, gpointer da
     return GST_PAD_PROBE_OK;
 }
 
-GstPadProbeReturn onGuestPicture(GstPad*, GstPadProbeInfo*, gpointer data)
+// The guest's picture in the log: its size whenever it changes (the host's quality choice,
+// or the phone lowering it), and pictures per second and bit rate 10 s after the first
+// picture, then every 30 s.
+constexpr gint64 kGuestPictureFirstReport = 10 * G_USEC_PER_SEC;
+constexpr gint64 kGuestPictureReportInterval = 30 * G_USEC_PER_SEC;
+
+GstPadProbeReturn countGuestPictureBytes(GstPad*, GstPadProbeInfo* info, gpointer data)
 {
     auto& watch = **static_cast<std::shared_ptr<GuestPictureWatch>*>(data);
+    guint64 bytes = 0;
+    if (GstBuffer* buffer = GST_PAD_PROBE_INFO_BUFFER(info); buffer && (info->type & GST_PAD_PROBE_TYPE_BUFFER)) {
+        bytes = gst_buffer_get_size(buffer);
+    } else if (GstBufferList* list = GST_PAD_PROBE_INFO_BUFFER_LIST(info);
+               list && (info->type & GST_PAD_PROBE_TYPE_BUFFER_LIST)) {
+        bytes = gst_buffer_list_calculate_size(list);
+    }
+    watch.packetBytes += bytes;
+    return GST_PAD_PROBE_OK;
+}
+
+GstPadProbeReturn onGuestPicture(GstPad* pad, GstPadProbeInfo*, gpointer data)
+{
+    auto& watch = **static_cast<std::shared_ptr<GuestPictureWatch>*>(data);
+    const gint64 now = g_get_monotonic_time();
     if (!watch.pictured.exchange(true)) {
         const gint64 first = watch.firstPacket.load();
         qCInfo(lcGuest).noquote() << "First picture of the guest"
                                   << (first < 0 ? QString() : QStringLiteral("%1 ms after its first picture packets")
-                                                                  .arg((g_get_monotonic_time() - first) / 1000))
+                                                                  .arg((now - first) / 1000))
                                   << "(" << watch.requests.load() << "keyframe requests of the host )";
+        watch.intervalStart = now;
+        watch.nextReport = now + kGuestPictureFirstReport;
+        watch.packetBytes = 0;
     }
-    return GST_PAD_PROBE_REMOVE;
+    ++watch.pictures;
+    if (GstCaps* caps = gst_pad_get_current_caps(pad)) {
+        GstVideoInfo video;
+        if (gst_video_info_from_caps(&video, caps) &&
+            (GST_VIDEO_INFO_WIDTH(&video) != watch.width || GST_VIDEO_INFO_HEIGHT(&video) != watch.height)) {
+            watch.width = GST_VIDEO_INFO_WIDTH(&video);
+            watch.height = GST_VIDEO_INFO_HEIGHT(&video);
+            qCInfo(lcMedia).noquote() << "Remote guest" << watch.name << "picture is now"
+                                      << QStringLiteral("%1x%2").arg(watch.width).arg(watch.height);
+        }
+        gst_caps_unref(caps);
+    }
+    if (now >= watch.nextReport) {
+        const double seconds = static_cast<double>(now - watch.intervalStart) / G_USEC_PER_SEC;
+        const guint64 bytes = watch.packetBytes.exchange(0);
+        qCInfo(lcMedia).noquote() << "Remote guest" << watch.name << "picture in the last"
+                                  << qRound(seconds) << "s:"
+                                  << QStringLiteral("%1x%2,").arg(watch.width).arg(watch.height)
+                                  << QString::number(watch.pictures / seconds, 'f', 1) << "pictures/s,"
+                                  << qRound64(static_cast<double>(bytes) * 8.0 / 1000.0 / seconds) << "kbit/s";
+        watch.pictures = 0;
+        watch.intervalStart = now;
+        watch.nextReport = now + kGuestPictureReportInterval;
+    }
+    return GST_PAD_PROBE_OK;
 }
 
 void deleteGuestPictureWatch(gpointer data)
@@ -1218,6 +1276,9 @@ void decodeGuestStream(GstElement* webrtc, GstPad* pad, gpointer data)
     if (streams->guestPicture && isVideoRtp(pad)) {
         gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
                           &askForGuestKeyframe, new std::shared_ptr<GuestPictureWatch>(streams->guestPicture),
+                          &deleteGuestPictureWatch);
+        gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
+                          &countGuestPictureBytes, new std::shared_ptr<GuestPictureWatch>(streams->guestPicture),
                           &deleteGuestPictureWatch);
     }
     GstObject* parent = gst_element_get_parent(webrtc);
@@ -3758,6 +3819,7 @@ Result<GstInputSource::Pipeline> GstInputSource::buildRemoteGuest()
         return linkFailure(m_definition.name);
     }
     auto pictureWatch = std::make_shared<GuestPictureWatch>();
+    pictureWatch->name = m_definition.name;
     if (GstPad* pictures = gst_element_get_static_pad(e[0], "sink")) {
         gst_pad_add_probe(pictures, GST_PAD_PROBE_TYPE_BUFFER, &onGuestPicture,
                           new std::shared_ptr<GuestPictureWatch>(pictureWatch), &deleteGuestPictureWatch);
