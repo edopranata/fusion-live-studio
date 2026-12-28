@@ -119,6 +119,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   of jumping back into step 30 ms at a time ("Audio of input … broke … largest jump 31 ms"
   in the log). The log gives the guest's sound clock once a minute ("Remote guest … sound
   clock: … % against the computer's").
+- Remote guest: the log gives the guest's packets the network lost or brought too late,
+  with its sound every 10 s and for its picture, and its sound's codec, as for an IP camera.
+  The guest's line always said 0 (webrtcbin's jitter buffers were not looked at, and their
+  caps only name the stream, not its media). Lost sound is filled with silence, so the sound
+  keeps its time.
 - Audio: adding or removing a remote guest input no longer breaks the sound. The guest's
   mix-minus now joins or leaves the running mix; before, the whole audio mix was built
   again, and the show's sound (monitor, stream, recordings) and every guest's return

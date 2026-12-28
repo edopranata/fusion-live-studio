@@ -25,6 +25,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -96,9 +98,10 @@ public:
     // never arrive (sent before the host listened, or lost), so no loss shows at the host.
     // sendsNoSound: the sound is offered but never sent (a phone whose microphone does not
     // record). clockSkewPpm: the guest's clock runs this much fast (or slow, below 0), as a
-    // phone's sample clock against the computer's.
+    // phone's sample clock against the computer's. losesSoundPackets: every tenth packet of
+    // the sound never arrives (Wi-Fi).
     explicit FakeGuest(bool takesReturn = true, bool losesPackets = false, bool missesFirstPicture = false,
-                       bool sendsNoSound = false, int clockSkewPpm = 0)
+                       bool sendsNoSound = false, int clockSkewPpm = 0, bool losesSoundPackets = false)
         : m_missesFirstPicture(missesFirstPicture)
     {
         // As a browser's offer: the picture asks for lost packets again (NACK) and for keyframes (PLI).
@@ -122,6 +125,18 @@ public:
             GstPad* packets = gst_element_get_static_pad(payloader, "src");
             gst_pad_add_probe(packets, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
                               &FakeGuest::loseSomePackets, this, nullptr);
+            gst_object_unref(packets);
+            gst_object_unref(payloader);
+        }
+        if (losesSoundPackets) {
+            GstElement* payloader = gst_bin_get_by_name(GST_BIN(m_pipeline), "soundpay");
+            GstPad* packets = gst_element_get_static_pad(payloader, "src");
+            gst_pad_add_probe(packets, GST_PAD_PROBE_TYPE_BUFFER,
+                              [](GstPad*, GstPadProbeInfo*, gpointer data) {
+                                  auto* count = static_cast<std::atomic<int>*>(data);
+                                  return count->fetch_add(1) % 10 == 9 ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+                              },
+                              &m_soundPackets, nullptr);
             gst_object_unref(packets);
             gst_object_unref(payloader);
         }
@@ -327,6 +342,7 @@ private:
     gint64 m_soundEnd = -1; // streaming thread only
     std::atomic<int> m_keyframeRequests{0};
     std::atomic<int> m_packets{0};
+    std::atomic<int> m_soundPackets{0};
     bool m_missesFirstPicture = false;
 };
 
@@ -590,6 +606,49 @@ TEST_F(RemoteGuestTest, GuestWhoseClockRunsFastIsHeardWithoutJumps)
 TEST_F(RemoteGuestTest, GuestWhoseClockRunsSlowIsHeardWithoutJumps)
 {
     expectSoundAtItsPace(-10'000);
+}
+
+// Packets of the guest that the network lost or brought too late are in the log with its
+// sound every 10 s, as an IP camera's (webrtcbin's jitter buffers). Before, the guest's line
+// always said 0 (user's log 2026-12-27, while its sound jumped by hundreds of ms).
+TEST_F(RemoteGuestTest, LostSoundPacketsOfTheGuestAreInTheLog)
+{
+    static std::mutex mutex;
+    static QStringList messages;
+    {
+        std::lock_guard lock(mutex);
+        messages.clear();
+    }
+    const QtMessageHandler previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+        std::lock_guard lock(mutex);
+        messages.append(text);
+    });
+    const auto soundLine = [] {
+        std::lock_guard lock(mutex);
+        for (const QString& text : messages) {
+            if (text.startsWith(QLatin1String("Remote guest Guest sound in the last"))) {
+                return text;
+            }
+        }
+        return QString();
+    };
+    startInput();
+    FakeGuest fake(true, false, false, false, 0, true);
+    ASSERT_FALSE(join(fake).isEmpty());
+    const bool reported = QTest::qWaitFor([&] { return !soundLine().isEmpty(); }, 20'000);
+    qInstallMessageHandler(previous);
+    ASSERT_TRUE(reported) << "a line on the guest's sound every 10 s";
+    const QString line = soundLine();
+    std::cout << "[guest] " << line.toStdString() << "\n";
+    const QRegularExpressionMatch lost =
+        QRegularExpression(QStringLiteral("network: (\\d+) packet\\(s\\) lost")).match(line);
+    ASSERT_TRUE(lost.hasMatch()) << line.toStdString();
+    EXPECT_GT(lost.captured(1).toInt(), 20) << "every tenth packet of 10 s of sound";
+    std::lock_guard lock(mutex);
+    EXPECT_TRUE(messages.contains(QStringLiteral("Remote guest Guest sends its sound as OPUS at 48000 Hz")))
+        << "the codec, from the payload type's caps";
+    m_source->stop();
+    m_factory.waitIdle();
 }
 
 TEST_F(RemoteGuestTest, GuestSeesProgramAndHearsItsMixMinus)
