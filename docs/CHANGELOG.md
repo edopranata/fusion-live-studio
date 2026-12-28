@@ -5,6 +5,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Virtual camera (Windows 11): the CAMERA button in the header makes Program a camera named
+  "Fusion Live Studio" in Teams, Zoom, browsers and other applications, without NDI. The
+  other application chooses 1920 × 1080 or 1280 × 720 at 30 or 60 fps; Program is sent only
+  while an application shows the camera. Picture only: for sound, send the master output to
+  a virtual audio cable. The installer sets the camera up (installation for all users); the
+  camera is not offered as an input of Fusion itself.
 - Remote guest: the guest link as a QR code. QR Code beside Copy in the Remote Guest
   dialog shows the link large, for the guest to scan with the phone's camera (or, later,
   in Fusion Live Camera) instead of typing it. Made by the QR Code generator library of
@@ -101,6 +107,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   mix-minus block came for 200 ms before it checks that no more come. On the Windows CI
   runner one or two blocks already on their way arrived after the mix-minus was removed,
   and the test failed on every run of #60.
+- Tests: `ProgramOutputTest.HeldInputKeepsItsPictureOnProgramWhileItGoesOn` counts in the
+  input's frames, not in time: Program keeps its picture while the input brings 10 frames.
+  On a busy macOS CI runner the input brought a frame every few hundred ms, so a frame from
+  before the hold came after the 200 ms the test waited, and none came in its 800 ms.
 - Tests: `ShutdownWatchdog.StepsThatFinishInTimeAreNotReported` measures how long each step
   really took. On a busy macOS CI runner a 40 ms sleep took more than its 150 ms budget, and
   the watchdog rightly reported it; only steps that stayed well inside their budget
@@ -117,6 +127,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Windows: after an NDI input had run, closing the application sometimes left its process
+  running without a window (after "Shutdown complete" in the log), keeping the program
+  file locked; it could not always be ended. A stack showed the NDI runtime waiting
+  forever in its clean-up, which Windows runs while the process exits, after it has ended
+  the runtime's own threads. The application now ends its process once its own clean-up is
+  done, without the libraries' clean-up (Windows only).
 - Remote guest: the guest's sound no longer breaks every few seconds. A phone's sample
   clock runs a little fast or slow against the computer's; the guest's sound now follows
   the computer's clock, as an IP camera's does (resampled by a ratio close to 1), instead

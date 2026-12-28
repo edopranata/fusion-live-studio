@@ -36,6 +36,18 @@ public:
     // (no destructors run; the log file is flushed line by line).
     [[noreturn]] static void forceExit(const QString& step, std::chrono::milliseconds budget, int exitCode);
 
+    // Ends the process at once with exitCode: no destructors and, on Windows, no clean-up
+    // of the loaded libraries either (TerminateProcess instead of ExitProcess). Standard
+    // streams are flushed first.
+    [[noreturn]] static void endProcess(int exitCode);
+
+    // Called just before main returns exitCode: once the application's own objects are
+    // destroyed, the process ends with endProcess (Windows; elsewhere nothing changes).
+    // Windows calls every library to clean up while the process exits, after it has ended
+    // all other threads; the NDI runtime then waits forever for its receive threads, and
+    // the process stays (without a window) until it is ended by hand.
+    static void endWithoutLibraryCleanup(int exitCode);
+
 private:
     void run();
 
