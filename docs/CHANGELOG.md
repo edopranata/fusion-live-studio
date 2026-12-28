@@ -4,6 +4,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Remote guest: the log says what the guest's picture is like: its size as decoded when it
+  first comes and whenever it changes ("Remote guest … picture is now 1920x1080"), and 10 s
+  after the first picture, then every 30 s, its pictures per second and the bit rate of its
+  packets. The quality chosen in the Remote Guest dialog can be checked in the log.
+
 ## [0.4.0] - 2026-12-28
 
 Fourth pre-release: remote guests on the local network (a phone or computer joins by
