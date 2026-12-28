@@ -10,6 +10,14 @@ $ErrorActionPreference = "Stop"
 
 $exe = Join-Path $Folder "FusionLiveStudio.exe"
 if (-not (Test-Path $exe)) { throw "$exe not found" }
+# The virtual camera's component runs in Windows' camera service: it may only need Windows
+# itself (its C++ runtime is linked in).
+$vcam = Join-Path $Folder "fusion_vcam.dll"
+if (-not (Test-Path $vcam)) { throw "$vcam not found" }
+$vcamText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($vcam))
+foreach ($foreign in @("Qt6Core.dll", "gstreamer-1.0-0.dll", "VCRUNTIME140.dll", "MSVCP140.dll")) {
+    if ($vcamText -match [regex]::Escape($foreign)) { throw "fusion_vcam.dll depends on $foreign" }
+}
 $png = Join-Path ([System.IO.Path]::GetTempPath()) "fusion-package-check.png"
 Remove-Item $png -ErrorAction SilentlyContinue
 

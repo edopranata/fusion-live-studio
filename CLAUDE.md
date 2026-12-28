@@ -67,6 +67,7 @@ Note: running the app writes to the real user settings and logs
 | `integrations/power` | `DisplaySleepInhibitor`: no screensaver or display sleep while the app runs (IOKit / Win32 / D-Bus) |
 | `integrations/capture` | Window capture input (implements `media::WindowCaptureSystem`): macOS `ScreenCaptureKit`; Windows `WindowsCapture` (Windows Graphics Capture through GStreamer's `d3d11screencapturesrc`, sound through `wasapi2src` process loopback; its tests capture a window of the test process). `keepAboveApplications` (output window above other apps; macOS and Windows). Do not call the macOS ones from tests or scripts: macOS asks the user for screen recording |
 | `src/midi` | MIDI controller: `parseMessages` (bytes to note/control messages), `MidiMapper` (mappings to `MidiCommand`, learn), `MidiController` (port of this machine, opened again when it comes back; messages from the MIDI thread through a `Bridge`). Mappings and port in the application settings (`midi`), not in projects. Commands are carried out in `app/main.cpp` |
+| `integrations/virtualcam` | Windows 11 only. Virtual camera "Fusion Live Studio": `fusion_vcam.dll`, a Media Foundation media source (COM, `source/`) that Windows' camera service (Frame Server, its own account and process) loads; plain Win32, static C++ runtime, no Qt or GStreamer. `vcam_shared` (shared memory, NV12 scaling) is used by both sides; `media::VirtualCamera` (`integrations/gstreamer/virtual_camera`) registers the camera for the session and writes Program into the memory while an application shows it. The installer registers the DLL (regsvr32, admin); for a dev build register `build/debug/fusion_vcam.dll` once, only with the user's consent (UAC prompt). Its tests load the DLL into the test process without registering it |
 | `integrations/midi` | `makeSystemMidiInput`: CoreMIDI (macOS), winmm (Windows), none elsewhere. Tests make their own CoreMIDI virtual source |
 | `src/guest` | Remote guests: `GuestServer` (HTTPS, Qt `QSslServer`, only while a remote guest input runs; guest page `guest_page.html`, offers by POST, non-trickle; the return feed on the offer's payload types, `guest_offer`), `GuestEndpoint` (implemented by `GstInputSource`), links (`guest_token`, never logged in full), self-signed certificate (OpenSSL, optional), the link as a QR code (`guest_link_qr`, Nayuki's qrcodegen in `third_party/qrcodegen`; QML type `QrCode`). The media are received in `integrations/gstreamer/webrtc_guest` (`webrtcbin`, optional: `FUSION_HAS_WEBRTC`). Tests run on the loopback address only (`setBindAddress`); never open a guest link on the user's network from tests |
 | `integrations/keychain` | `KeychainSecretStore` (QtKeychain): stream keys in the OS credential store |
@@ -125,5 +126,13 @@ use the native platform to check video visually.
 - Each change: build, run `ctest`, update `docs/CHANGELOG.md` and `docs/PROGRESS_PLAN.md`.
   A feature is done only when it builds, tests pass and acceptance criteria are met;
   mark hardware-dependent work as "needs hardware validation".
+- Platform-specific code: everything used only on one OS (variables, functions, constants,
+  includes, lambdas) goes inside the same platform check as its use (`#ifdef _WIN32`,
+  `#ifdef __APPLE__`, `#ifdef __linux__`), or into a platform file (`.mm`, `_win.cpp`); in the
+  other branch, mark parameters with `Q_UNUSED`. The macOS CI job builds with
+  `FUSION_WARNINGS_AS_ERRORS=ON` (clang `-Werror`): code that is unused on macOS stops the
+  build there, though MSVC and GCC accept it (PR #62: `g_exitCode`, used only on Windows).
+  Work done on one computer is built on the other platforms only by CI: before asking to
+  merge, all three CI jobs must have built it.
 - Before adding a dependency, document purpose, license and platform support in
   `docs/TECH_STACK.md`, and list it in `THIRD_PARTY.md` (the project is to become open source).
