@@ -8,8 +8,6 @@ namespace fusion::audio {
 namespace {
 
 constexpr double kNsPerSecond = 1e9;
-// Received time before the measured drift is trusted (shorter spans are mostly jitter).
-constexpr double kMeasureSeconds = 1.0;
 // Time constant of the ratio's smoothing.
 constexpr double kSmoothingSeconds = 0.5;
 
@@ -21,7 +19,12 @@ void DriftCompensator::reset()
     const int restarts = m_restarts;
     const std::int64_t ahead = m_gapAheadNs;
     const std::int64_t back = m_gapBackNs;
+    const double clock = m_clockRatio;
+    const bool measured = m_clockMeasured;
     *this = DriftCompensator();
+    m_clockRatio = clock;
+    m_clockMeasured = measured;
+    m_ratio = clock;
     m_gaps = gaps;
     m_restarts = restarts;
     m_gapAheadNs = ahead;
@@ -57,19 +60,29 @@ std::vector<float> DriftCompensator::process(const float* samples, std::size_t f
 
     // Frames that should have gone out by the start of this block, on the reference clock.
     const double expected = static_cast<double>(ptsNs - m_startNs) * m_rate / kNsPerSecond;
-    // Measured drift (output frames per input frame), once enough time has been received.
-    double base = 1.0;
-    if (m_inFrames >= kMeasureSeconds * m_rate && expected > 0.0) {
-        base = expected / m_inFrames;
+    // The clock (output frames per input frame), measured once the timestamps settled.
+    if (!m_measuring && static_cast<double>(ptsNs - m_startNs) >= kSettleSeconds * kNsPerSecond) {
+        m_measuring = true;
+        m_measureStartNs = ptsNs;
+        m_measureFrames = 0.0;
     }
-    // What is ahead (positive) or behind is worked off over kCatchUpSeconds.
+    if (m_measuring) {
+        const double span = static_cast<double>(ptsNs - m_measureStartNs) * m_rate / kNsPerSecond;
+        if (span >= kMeasureSeconds * m_rate && m_measureFrames > 0.0) {
+            m_clockRatio = std::clamp(span / m_measureFrames, 1.0 - kMaxCorrection, 1.0 + kMaxCorrection);
+            m_clockMeasured = true;
+        }
+    }
+    // What is ahead (positive) or behind is worked off slowly, on top of the clock.
     const double error = m_outFrames - expected;
-    const double target = std::clamp(base - error / (kCatchUpSeconds * m_rate), 1.0 - kMaxCorrection,
-                                     1.0 + kMaxCorrection);
+    const double catchUp = std::clamp(-error / (kCatchUpSeconds * m_rate), -kMaxCatchUp, kMaxCatchUp);
+    const double target = std::clamp(m_clockRatio + catchUp, 1.0 - kMaxCorrection, 1.0 + kMaxCorrection);
     // Smoothed: the timestamps jitter by milliseconds, the pitch must not.
     const double smoothing = std::min(1.0, static_cast<double>(frames) / (kSmoothingSeconds * m_rate));
     m_ratio += (target - m_ratio) * smoothing;
-    m_inFrames += static_cast<double>(frames);
+    if (m_measuring) {
+        m_measureFrames += static_cast<double>(frames);
+    }
 
     m_outputPtsNs = m_startNs + static_cast<std::int64_t>(std::llround(m_outFrames * kNsPerSecond / m_rate));
 

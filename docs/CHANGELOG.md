@@ -127,6 +127,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest and IP camera: the sound no longer changes its pitch by up to 2 % for
+  seconds. The drift compensator took a jitter buffer's timestamps for the source's clock:
+  webrtcbin's slew by about 110 ms in the first second of every guest, and by 300 ms after
+  each hold of the network longer than its latency (Wi-Fi). It now measures the clock from
+  2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
+  is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
+  said 2.041 % (the limit) on a phone over Wi-Fi.
 - Audio: switching the master output or the monitor on or off, choosing another device for
   them, a device that fails, comes back or is plugged in, and a new system default output no
   longer break the sound. Only the output's own branch is opened or closed; the mix, the
