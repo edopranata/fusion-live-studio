@@ -5,6 +5,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Remote guest: the log says what the guest's picture is like: its size as decoded when it
+  first comes and whenever it changes ("Remote guest … picture is now 1920x1080"), and 10 s
+  after the first picture, then every 30 s, its pictures per second and the bit rate of its
+  packets. The quality chosen in the Remote Guest dialog can be checked in the log.
 - Virtual camera (Windows 11): the CAMERA button in the header makes Program a camera named
   "Fusion Live Studio" in Teams, Zoom, browsers and other applications, without NDI. The
   other application chooses 1920 × 1080 or 1280 × 720 at 30 or 60 fps; Program is sent only

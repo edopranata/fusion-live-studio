@@ -651,6 +651,50 @@ TEST_F(RemoteGuestTest, LostSoundPacketsOfTheGuestAreInTheLog)
     m_factory.waitIdle();
 }
 
+// What the guest's picture is like, in the log: its size as decoded when it first comes (and
+// whenever it changes), then pictures per second and the bit rate of its packets. Asked for
+// on 2026-12-28 to tell 720p from 1080p in the user's log.
+TEST_F(RemoteGuestTest, GuestPictureSizeRateAndBitRateAreInTheLog)
+{
+    static std::mutex mutex;
+    static QStringList messages;
+    {
+        std::lock_guard lock(mutex);
+        messages.clear();
+    }
+    const QtMessageHandler previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+        std::lock_guard lock(mutex);
+        messages.append(text);
+    });
+    const auto lineStartingWith = [](const QString& start) {
+        std::lock_guard lock(mutex);
+        for (const QString& text : messages) {
+            if (text.startsWith(start)) {
+                return text;
+            }
+        }
+        return QString();
+    };
+    const QString rateStart = QStringLiteral("Remote guest Guest picture in the last 10 s: 640x360,");
+    startInput();
+    FakeGuest fake;
+    ASSERT_FALSE(join(fake).isEmpty());
+    const bool reported = QTest::qWaitFor([&] { return !lineStartingWith(rateStart).isEmpty(); }, 20'000);
+    qInstallMessageHandler(previous);
+    EXPECT_EQ(lineStartingWith(QStringLiteral("Remote guest Guest picture is now")),
+              QStringLiteral("Remote guest Guest picture is now 640x360"));
+    ASSERT_TRUE(reported) << "a line on the guest's picture 10 s after its first picture";
+    const QString line = lineStartingWith(rateStart);
+    std::cout << "[guest] " << line.toStdString() << "\n";
+    const QRegularExpressionMatch match =
+        QRegularExpression(QStringLiteral("([\\d.]+) pictures/s, (\\d+) kbit/s$")).match(line);
+    ASSERT_TRUE(match.hasMatch()) << line.toStdString();
+    EXPECT_GT(match.captured(1).toDouble(), 20.0) << "the fake guest sends 30 pictures/s";
+    EXPECT_GT(match.captured(2).toInt(), 50) << "VP8 at 640x360";
+    m_source->stop();
+    m_factory.waitIdle();
+}
+
 TEST_F(RemoteGuestTest, GuestSeesProgramAndHearsItsMixMinus)
 {
     startInput(QStringLiteral("480p"));
