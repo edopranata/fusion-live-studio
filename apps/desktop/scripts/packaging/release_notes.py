@@ -19,7 +19,8 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[4]  # apps/desktop/scripts/packaging/ -> root
 # Formulas whose code is inside the package and whose license asks for the source.
-FORMULAS = ["qt", "gstreamer", "glib", "glib-networking", "gnutls", "x264", "ffmpeg", "srt"]
+FORMULAS = ["qt", "gstreamer", "glib", "glib-networking", "gnutls", "x264", "ffmpeg", "srt",
+            "libnice", "libnice-gstreamer"]
 
 
 def changelog_section(version):
