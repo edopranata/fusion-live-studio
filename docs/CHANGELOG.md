@@ -131,6 +131,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   second page appeared was ignored while it was still loading.
 
 ### Fixed
+- Remote guest: a guest at 1080p sends at the bit rate of the chosen quality from the first
+  seconds instead of going down to 320x180 at about 0.3 Mbit/s for half a minute. The answer to the guest now takes the
+  transport-wide congestion control header extension of its offer, so the guest gets the
+  host's reports of its packets and finds its bandwidth at once (phone check: 4.3–4.6 Mbit/s
+  from the first 10 s, before 0.3–1.3 Mbit/s).
 - Audio: switching the master output or the monitor on or off, choosing another device for
   them, a device that fails, comes back or is plugged in, and a new system default output no
   longer break the sound. Only the output's own branch is opened or closed; the mix, the
