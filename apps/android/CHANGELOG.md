@@ -32,6 +32,10 @@ All notable changes are recorded here. Format based on Keep a Changelog. Release
   host's maximum bit rate (`VideoQuality`), instead of WebRTC's low start. In a check at
   1080p over Wi-Fi the host received 320x180 for half a minute and 1920x1080 only after a
   minute, and the picture looked soft that long.
+- The picture is sent at the size the host asked for from the start: the sender keeps the
+  size (`MAINTAIN_RESOLUTION`) and sends fewer pictures per second when bandwidth or the
+  processor runs short. With the host's congestion feedback (desktop PR #82) the full bit
+  rate came at once, but WebRTC still sent 540x960 for 46 s before 1080x1920.
 - Every call starts with the microphone and the show's sound on. A mute left over from the
   last call stayed on when the phone joined again: with the microphone, the host got the
   picture but no sound; with the show, the phone played no sound of the show. The log says
