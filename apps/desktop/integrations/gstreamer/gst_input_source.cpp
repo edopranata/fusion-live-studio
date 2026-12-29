@@ -65,6 +65,10 @@ struct GstInputSource::Bridge {
     std::atomic<bool> muteAudio{false}; // replay in slow motion: audio is not published
     std::atomic<bool> frozen{false};    // InputSource::setFrozen: no sound is published
     std::atomic<quint64> videoSamples{0}; // frames from the pipeline (cameras: rate check)
+    // Sound-only inputs: when their sound first came (monotonic µs, 0: not yet), and whether
+    // the owner was told that it kept coming (handleSteadySound).
+    std::atomic<gint64> firstSoundUs{0};
+    std::atomic<bool> steadySoundReported{false};
     // Live sources (cameras, IP cameras, NDI, audio devices): how long after their capture
     // pictures and sound reach the application, in the log every 10 s.
     bool timed = false;
@@ -570,6 +574,8 @@ using DriftProbePtr = std::shared_ptr<DriftProbe>;
 
 constexpr std::int64_t kSoundReportNs = 10'000'000'000;
 constexpr std::int64_t kClockReportNs = 60'000'000'000;
+// A sound-only input works again once its sound has kept coming this long (handleSteadySound).
+constexpr gint64 kSteadySoundUs = 2 * G_USEC_PER_SEC;
 
 void deleteDriftProbe(gpointer data)
 {
@@ -972,6 +978,37 @@ GstPadProbeReturn onCameraSound(GstPad* pad, GstPadProbeInfo* info, gpointer dat
     return GST_PAD_PROBE_OK;
 }
 
+// Tells the owner once that the sound of this pipeline has kept coming for
+// kSteadySoundUs (handleSteadySound). On the streaming thread.
+void reportSteadySound(const BridgePtr& bridge)
+{
+    if (bridge->steadySoundReported.load()) {
+        return;
+    }
+    const gint64 now = g_get_monotonic_time();
+    gint64 first = 0;
+    if (bridge->firstSoundUs.compare_exchange_strong(first, now) || now - first < kSteadySoundUs ||
+        bridge->steadySoundReported.exchange(true)) {
+        return;
+    }
+    std::lock_guard lock(bridge->mutex);
+    if (bridge->owner) {
+        QMetaObject::invokeMethod(
+            bridge->owner,
+            [bridge]() {
+                GstInputSource* owner = nullptr;
+                {
+                    std::lock_guard innerLock(bridge->mutex);
+                    owner = bridge->owner;
+                }
+                if (owner) {
+                    owner->handleSteadySound();
+                }
+            },
+            Qt::QueuedConnection);
+    }
+}
+
 // Audio samples go straight to the audio hub on the streaming thread (no UI involvement).
 GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
 {
@@ -981,6 +1018,7 @@ GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
         return GST_FLOW_OK;
     }
     reportTiming(bridge, sink, sample, true);
+    reportSteadySound(bridge);
     bool active = false;
     {
         std::lock_guard lock(bridge->mutex);
@@ -1347,6 +1385,8 @@ constexpr int kGuestGatherMs = 3000;
 // returns by itself without the laptop trying it all the time.
 constexpr int kQuickNetworkRetries = 3;
 constexpr int kSlowRetryMs = 30000;
+// An audio device that could not be opened after its quick tries: tried again this often.
+constexpr int kDeviceSlowRetryMs = 10000;
 // An offline NDI source that discovery does not list: a receiver is still built every
 // this many slow tries (5 minutes), in case discovery misses a source a receiver reaches.
 constexpr int kNdiUnlistedTries = 10;
@@ -1583,7 +1623,7 @@ void GstInputSource::start()
                                                    : inputs::InputStatus::Error,
                   error.userMessage());
         if (m_deviceBusy) {
-            m_retryTimer.start(); // starts once the other application lets the camera go
+            m_retryTimer.start(kNdiRetryMs); // starts once the other application lets the camera go
         }
         return;
     }
@@ -1717,7 +1757,7 @@ void GstInputSource::startWindowCapture()
         teardown(false);
         setStatus(inputs::InputStatus::Disconnected, message);
         if (m_wantRunning) {
-            m_retryTimer.start();
+            m_retryTimer.start(kNdiRetryMs);
         }
     });
     // Both handlers run on the capture thread; stop() returns only when none is running, so
@@ -2546,6 +2586,18 @@ void GstInputSource::restartAfterSharedCamera()
     }
 }
 
+void GstInputSource::handleSteadySound()
+{
+    // An input without pictures (an audio device) works again once its sound keeps coming:
+    // its tries after an error start from the first again. Before, only a picture did that,
+    // so a sound card that dropped out five times in a session (another program taking its
+    // driver, its software rearranging its devices) was given up for good (user's log
+    // 2026-12-29: "tries again ... 4 of 5" after minutes of sound).
+    if (m_definition.type == InputType::AudioDevice) {
+        m_errorRetries = 0;
+    }
+}
+
 void GstInputSource::handleFrame(const QVideoFrame& frame)
 {
     m_sinceFrame.restart();
@@ -2598,7 +2650,8 @@ void GstInputSource::handleBusMessage(GstMessage* message)
             }
             // A device that dropped off and came back between two checks (an HDMI capture
             // device resetting on USB) is not reported as plugged in again: tried again a few
-            // times, until a picture comes.
+            // times, until a picture comes (or, without pictures, until the sound keeps
+            // coming: handleSteadySound).
             if (m_wantRunning && m_errorRetries < kDeviceErrorRetries) {
                 ++m_errorRetries;
                 qCInfo(lcMedia) << "Input" << m_definition.name << "tries again in" << kNdiRetryMs << "ms ("
@@ -2606,7 +2659,26 @@ void GstInputSource::handleBusMessage(GstMessage* message)
                 setStatus(inputs::InputStatus::Disconnected,
                           camera ? tr("The camera could not be opened; trying again.")
                                  : tr("The audio device could not be opened; trying again."));
-                m_retryTimer.start();
+                m_retryTimer.start(kNdiRetryMs);
+                return;
+            }
+            if (m_wantRunning && !camera) {
+                // A sound card that stays taken (another program's driver holding it, e.g. an
+                // ASIO driver that opens the computer's devices exclusively; user's log
+                // 2026-12-29) is tried every kDeviceSlowRetryMs from now on: it comes back
+                // by itself once it is free, without a Reconnect during the show.
+                if (m_errorRetries == kDeviceErrorRetries) {
+                    ++m_errorRetries;
+                    qCInfo(lcMedia) << "Input" << m_definition.name << "tries again every"
+                                    << kDeviceSlowRetryMs / 1000 << "s until the device can be opened";
+                }
+                setStatus(inputs::InputStatus::Disconnected,
+                          tr("%1\n\nThe audio device is not available; it is tried again every %2 s. Check "
+                             "that no other application uses it exclusively and that microphone access "
+                             "is allowed (macOS: System Settings › Privacy & Security › Microphone).")
+                              .arg(text)
+                              .arg(kDeviceSlowRetryMs / 1000));
+                m_retryTimer.start(kDeviceSlowRetryMs);
                 return;
             }
             setStatus(inputs::InputStatus::Error,

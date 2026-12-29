@@ -28,6 +28,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   rearranges its devices) no longer stops the whole audio engine. The output is tried again
   and the mix, the meters and the stream's sound go on; before, the second report of the
   same error stopped the mix until Fusion was started again.
+- Audio inputs: a sound card that drops out now and then comes back every time. Its tries
+  after an error now start from the first again once its sound has kept coming for 2 s;
+  before, only a picture did that, so an audio input was given up for good at its sixth
+  drop-out in a session. A sound card that stays taken after the quick tries (another
+  program holding it, e.g. an ASIO driver that opens the computer's devices exclusively)
+  is tried again every 10 s and comes back by itself once it is free, instead of staying in
+  error until a Reconnect.
 
 ## [0.4.0] - 2026-12-28
 
