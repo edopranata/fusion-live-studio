@@ -12,6 +12,7 @@
 #include <gst/app/gstappsink.h>
 #include <gst/app/gstappsrc.h>
 #include <gst/audio/audio.h>
+#include <gst/base/gstbasesink.h>
 #include <gst/gst.h>
 
 #include <algorithm>
@@ -43,11 +44,16 @@ constexpr GstClockTime kMasterOutQueueTime = 200 * GST_MSECOND;
 // Delays of the tries to bring back an output device that failed: 1, 3, 10, 30 s, then every
 // minute. Each try rebuilds the mix (a short gap in the sound), so they become rare.
 constexpr int kOutputRetryMs[] = {1000, 3000, 10000, 30000, 60000};
-// Extra time the mixers wait for input blocks: absorbs scheduling jitter of the inputs.
-constexpr GstClockTime kMixerLatency = 40 * GST_MSECOND;
+// Extra time the mixers wait for input blocks: absorbs scheduling jitter of the inputs. Input
+// blocks are stamped at their arrival (pushSample), so the mixers wait only for blocks that
+// come later than the continuation of the previous one, never for a block's own length. It
+// is part of what the monitor and the master output wait before they play (the pipeline's
+// latency): 40 ms until 2026-12-29, when a microphone heard on the monitor came about 110 ms
+// late on Windows.
+constexpr GstClockTime kMixerLatency = 20 * GST_MSECOND;
 // An input block whose arrival time deviates more than this from the continuation of the
 // previous block is restamped at its arrival time (below kMixerLatency, so it is never late).
-constexpr GstClockTime kResyncThreshold = 30 * GST_MSECOND;
+constexpr GstClockTime kResyncThreshold = 15 * GST_MSECOND;
 // An input whose sound stops coming for longer than this (a failing source, a muted remote
 // microphone) is filled with silence up to the present, every output block, until its sound
 // comes back: the mixers would otherwise wait their whole latency for it on every block.
@@ -55,6 +61,13 @@ constexpr GstClockTime kStallThreshold = kResyncThreshold;
 // Breaks in an input's sound (restamps) are logged at most this often per input.
 constexpr GstClockTime kBreakReportInterval = 10 * GST_SECOND;
 constexpr GstClockTime kOutputBlock = 10 * GST_MSECOND;
+// Blocks of the mixers' silence sources: their length is part of the pipeline's latency
+// (a live source's latency), and they drive the stall fill (onMixTick).
+constexpr GstClockTime kSilenceBlock = 5 * GST_MSECOND;
+// Time an output device's sink gets to process a block before it plays it (basesink's
+// processing deadline, 20 ms by default, part of the pipeline's latency). Only a queue, a
+// volume and a converter come before it.
+constexpr GstClockTime kOutputDeadline = 10 * GST_MSECOND;
 constexpr GstClockTime kLevelInterval = 50 * GST_MSECOND;
 // Meters fall back to silence when their level element has not reported for this long.
 constexpr auto kLevelStale = std::chrono::milliseconds(300);
@@ -298,8 +311,8 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
     gst_object_unref(appSrc);
 }
 
-// Every output block (from the master's silence source): channels whose sound stopped coming
-// get silence up to the present, so the mixers never wait for them. When their sound comes
+// Every block of the master's silence source (kSilenceBlock): channels whose sound stopped
+// coming get silence up to the present, so the mixers never wait for them. When their sound comes
 // back it continues the silence (see pushSample).
 GstPadProbeReturn onMixTick(GstPad*, GstPadProbeInfo*, gpointer data)
 {
@@ -746,7 +759,7 @@ bool addSilence(GstBin* bin, GstElement* mixer, int sampleRate, const char* name
     auto& e = made.value();
     gst_object_set_name(GST_OBJECT(e[0]), name);
     g_object_set(e[0], "is-live", TRUE, "samplesperbuffer",
-                 static_cast<gint>(sampleRate / 100), "timestamp-offset", static_cast<gint64>(offset), nullptr);
+                 static_cast<gint>(gst_util_uint64_scale_int(kSilenceBlock, sampleRate, GST_SECOND)), "timestamp-offset", static_cast<gint64>(offset), nullptr);
     if (elements) {
         elements->push_back(GST_ELEMENT(gst_object_ref(e[0])));
         elements->push_back(GST_ELEMENT(gst_object_ref(e[1])));
@@ -1016,8 +1029,9 @@ GstClockTime latencyForNewBranch(GstElement* pipeline, GstElement* tee, GstEleme
         gst_object_unref(teeSink);
     }
     if (GST_CLOCK_TIME_IS_VALID(upstream)) {
-        // basesink's defaults: 20 ms processing deadline, no render delay.
-        const GstClockTime own = upstream + timeProperty(sink, "processing-deadline", 20 * GST_MSECOND) +
+        // The deadline the sink was given (a bin such as autoaudiosink passes it to its
+        // child), no render delay by default.
+        const GstClockTime own = upstream + timeProperty(sink, "processing-deadline", kOutputDeadline) +
                                  timeProperty(sink, "render-delay", 0);
         latency = GST_CLOCK_TIME_IS_VALID(latency) ? std::max(latency, own) : own;
     }
@@ -1858,6 +1872,31 @@ GstElement* GstAudioEngine::makeMonitorSink() const
     return makeOutputSink(m_monitor.deviceId, "monitor-out-sink", "Monitor");
 }
 
+namespace {
+
+// Gives an output sink kOutputDeadline, and its device's shortest period where the sink has
+// one ("low-latency": WASAPI; a device's sink got it from DeviceMonitor already). A bin
+// (autoaudiosink, the default output) gives them to the sink it makes.
+void setOutputLatency(GstElement* sink)
+{
+    if (hasProperty(sink, "processing-deadline")) {
+        g_object_set(sink, "processing-deadline", static_cast<guint64>(kOutputDeadline), nullptr);
+        if (hasProperty(sink, "low-latency")) {
+            g_object_set(sink, "low-latency", TRUE, nullptr);
+        }
+    } else if (GST_IS_BIN(sink)) {
+        g_signal_connect(sink, "deep-element-added",
+                         G_CALLBACK(+[](GstBin*, GstBin*, GstElement* child, gpointer) {
+                             if (GST_IS_BASE_SINK(child)) {
+                                 setOutputLatency(child);
+                             }
+                         }),
+                         nullptr);
+    }
+}
+
+} // namespace
+
 GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* name, const char* what) const
 {
     GstElement* sink = nullptr;
@@ -1878,6 +1917,7 @@ GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* 
         if (hasProperty(sink, "sync")) {
             g_object_set(sink, "sync", TRUE, nullptr);
         }
+        setOutputLatency(sink);
     }
     return sink;
 }
