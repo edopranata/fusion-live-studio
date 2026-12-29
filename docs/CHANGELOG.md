@@ -23,6 +23,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
   is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
   said 2.041 % (the limit) on a phone over Wi-Fi.
+- Audio: a sound card that stops taking sound while the master output or the monitor plays
+  on it (on Windows: "Failed to write to device", for example when its control software
+  rearranges its devices) no longer stops the whole audio engine. The output is tried again
+  and the mix, the meters and the stream's sound go on; before, the second report of the
+  same error stopped the mix until Fusion was started again.
 
 ## [0.4.0] - 2026-12-28
 

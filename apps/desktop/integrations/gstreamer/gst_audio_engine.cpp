@@ -2052,14 +2052,22 @@ void GstAudioEngine::handleBusMessage(GstMessage* message)
         qCWarning(lcAudio).noquote() << "Audio pipeline error from" << source << ":" << text << "|"
                                      << QString::fromUtf8(debug ? debug : "");
         g_free(debug);
-        if (source.startsWith(QLatin1String(kMasterOutPrefix)) && !m_masterOutFailed) {
-            // Like the monitor: the master goes on to the stream and the recording.
-            masterOutputFailed(tr("Master output unavailable: %1").arg(text));
+        // An output device's errors never stop the mix, also not a second one of the same
+        // failure: wasapi2sink reports a device that stops taking sound twice (a sound card's
+        // software rearranging its devices, user's log 2026-12-29), and the second error
+        // stopped the whole audio engine until a restart.
+        if (source.startsWith(QLatin1String(kMasterOutPrefix))) {
+            if (!m_masterOutFailed) {
+                // Like the monitor: the master goes on to the stream and the recording.
+                masterOutputFailed(tr("Master output unavailable: %1").arg(text));
+            }
             return;
         }
-        if (source.startsWith(QLatin1String(kMonitorPrefix)) && !m_monitorFailed) {
-            // A broken monitor device must not silence the master mix: continue without it.
-            monitorFailed(tr("Monitor output unavailable: %1").arg(text));
+        if (source.startsWith(QLatin1String(kMonitorPrefix))) {
+            if (!m_monitorFailed) {
+                // A broken monitor device must not silence the master mix: continue without it.
+                monitorFailed(tr("Monitor output unavailable: %1").arg(text));
+            }
             return;
         }
         teardown(false);

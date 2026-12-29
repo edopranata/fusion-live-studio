@@ -275,6 +275,20 @@ protected:
     QElapsedTimer m_clock;
 };
 
+// An output device that stops taking sound, as wasapi2sink reports it on Windows: the same
+// error twice (AUDCLNT_E_DEVICE_INVALIDATED). Takes the sink (owned).
+void failDevice(GstElement* sink)
+{
+    for (int k = 0; k < 2; ++k) {
+        gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
+                                                             g_error_new_literal(GST_RESOURCE_ERROR,
+                                                                                 GST_RESOURCE_ERROR_WRITE,
+                                                                                 "Failed to write to device"),
+                                                             "test: device invalidated"));
+    }
+    gst_object_unref(sink);
+}
+
 } // namespace
 
 TEST_F(AudioEngineTest, RunsAndPublishesSilentMasterWithoutChannels)
@@ -397,11 +411,7 @@ TEST_F(AudioEngineTest, MonitorComesBackAfterItsDeviceFailed)
 
     GstElement* sink = m_engine->monitorSinkForTests();
     ASSERT_NE(sink, nullptr);
-    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
-                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
-                                                                             "Failed to write to device"),
-                                                         "test: device invalidated"));
-    gst_object_unref(sink);
+    failDevice(sink);
     EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->monitorActive(); }, 2000)) << "goes on without it";
     EXPECT_TRUE(waitForMaster(kAudible)) << "the mix keeps going";
     EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, 4000)) << "tried again by itself";
@@ -441,14 +451,12 @@ TEST_F(AudioEngineTest, MasterOutputComesBackAfterItsDeviceFailed)
     ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, kTimeoutMs));
     GstElement* sink = m_engine->masterOutputSinkForTests();
     ASSERT_NE(sink, nullptr);
-    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
-                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
-                                                                             "Failed to write to device"),
-                                                         "test: device invalidated"));
-    gst_object_unref(sink);
+    failDevice(sink);
     EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->masterOutputActive(); }, 2000)) << "goes on without it";
     EXPECT_TRUE(waitForMaster(kAudible)) << "the stream's master keeps going";
     EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, 4000)) << "tried again by itself";
+    EXPECT_TRUE(waitForMaster(kAudible));
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
 }
 
 // "Default output" follows the system's choice while running (a sound card chosen in the
