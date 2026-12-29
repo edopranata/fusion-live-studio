@@ -11,6 +11,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   packets. The quality chosen in the Remote Guest dialog can be checked in the log.
 
 ### Fixed
+- Windows: a sound card in use no longer breaks off whenever a device list is made. To
+  list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
+  plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
+  inputs and outputs for a few seconds (a Maono P2: "device invalidated" on its microphone
+  and headphones each time; a listing without ASIO left it alone). Fusion now lists the ASIO
+  drivers from the registry and loads a driver only when an input or output uses it (its
+  first two channels). "Realtek ASIO" is no longer listed: a layer over the laptop's own
+  sound chip that holds the speakers while it is loaded, and once crashed Fusion; use the
+  speakers themselves (WASAPI) instead.
 - Remote guest: a guest at 1080p sends at the bit rate of the chosen quality from the first
   seconds instead of going down to 320x180 at about 0.3 Mbit/s for half a minute. The
   answer to the guest now takes the transport-wide congestion control header extension of
