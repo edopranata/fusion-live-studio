@@ -35,6 +35,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   program holding it, e.g. an ASIO driver that opens the computer's devices exclusively)
   is tried again every 10 s and comes back by itself once it is free, instead of staying in
   error until a Reconnect.
+- Audio: the monitor or the master output moved to another device while the mix runs plays
+  there for sure. Such an output joined without the mix's latency, so it played each block
+  at the last moment; when the device's clock ran a little ahead, the sound fell behind what
+  the device had played and the output stayed silent, without an error, until Fusion was
+  started again (seen with the laptop's speakers after an ASIO driver had been chosen).
+- Device menus (monitor, master output, audio and video inputs) keep their order: a device
+  picked in the menu is the one that is used. The system lists its devices in another order
+  now and then; with nothing plugged in or out the menu kept the old order, and a click
+  could choose the device listed there before.
 
 ## [0.4.0] - 2026-12-28
 

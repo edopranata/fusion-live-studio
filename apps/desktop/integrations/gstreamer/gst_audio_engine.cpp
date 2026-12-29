@@ -973,6 +973,57 @@ constexpr auto kMasterTee = "master-tee";
 constexpr auto kOutputFailed = "fusion-output-failed";
 constexpr auto kOutputOpened = "fusion-output-opened";
 
+// The latency (minimum) a latency query on `element` gives when its result is live, or
+// GST_CLOCK_TIME_NONE. `pad`: query the pad's peer (upstream) instead of an element.
+GstClockTime liveLatency(GstElement* element, GstPad* pad = nullptr)
+{
+    GstQuery* query = gst_query_new_latency();
+    GstClockTime latency = GST_CLOCK_TIME_NONE;
+    if (pad ? gst_pad_peer_query(pad, query) : gst_element_query(element, query)) {
+        gboolean live = FALSE;
+        GstClockTime min = 0;
+        GstClockTime max = 0;
+        gst_query_parse_latency(query, &live, &min, &max);
+        if (live) {
+            latency = min;
+        }
+    }
+    gst_query_unref(query);
+    return latency;
+}
+
+// A time property of an element (as basesink's "processing-deadline" and "render-delay"), or
+// `fallback` when it has none.
+GstClockTime timeProperty(GstElement* element, const char* name, GstClockTime fallback)
+{
+    if (!hasProperty(element, name)) {
+        return fallback;
+    }
+    guint64 value = 0;
+    g_object_get(element, name, &value, nullptr);
+    return value;
+}
+
+// The latency for a sink that joins a running pipeline from the tee `tee`: what the pipeline
+// would give it (its other sinks', and the tee's sound plus the sink's own deadline, as a
+// latency query on the linked sink would answer), or GST_CLOCK_TIME_NONE when nothing is live.
+GstClockTime latencyForNewBranch(GstElement* pipeline, GstElement* tee, GstElement* sink)
+{
+    GstClockTime latency = liveLatency(pipeline);
+    GstPad* teeSink = gst_element_get_static_pad(tee, "sink");
+    const GstClockTime upstream = teeSink ? liveLatency(tee, teeSink) : GST_CLOCK_TIME_NONE;
+    if (teeSink) {
+        gst_object_unref(teeSink);
+    }
+    if (GST_CLOCK_TIME_IS_VALID(upstream)) {
+        // basesink's defaults: 20 ms processing deadline, no render delay.
+        const GstClockTime own = upstream + timeProperty(sink, "processing-deadline", 20 * GST_MSECOND) +
+                                 timeProperty(sink, "render-delay", 0);
+        latency = GST_CLOCK_TIME_IS_VALID(latency) ? std::max(latency, own) : own;
+    }
+    return latency;
+}
+
 GstPadProbeReturn dropWhenBranchStopped(GstPad* /*pad*/, GstPadProbeInfo* /*info*/, gpointer data)
 {
     return gst_pad_get_task_state(static_cast<GstPad*>(data)) == GST_TASK_STARTED ? GST_PAD_PROBE_OK
@@ -1005,6 +1056,8 @@ bool attachOutputBranch(GstBin* bin, const char* teeName, const char* prefix, Gs
         gst_object_unref(tee);
         return false;
     }
+    // Asked before the branch is in the bin: its sink is not linked yet and would not answer.
+    const GstClockTime latency = running ? latencyForNewBranch(GST_ELEMENT(bin), tee, sink) : GST_CLOCK_TIME_NONE;
     std::vector<GstElement*> chain = made.value();
     gst_object_set_name(GST_OBJECT(chain[0]), partName(prefix, "queue").c_str());
     g_object_set(chain[0], "leaky", 2 /* downstream */, "max-size-buffers", 0u, "max-size-bytes", 0u,
@@ -1038,6 +1091,16 @@ bool attachOutputBranch(GstBin* bin, const char* teeName, const char* prefix, Gs
         GstElement* pipeline = GST_ELEMENT(bin);
         for (auto it = chain.rbegin(); it != chain.rend() && linked; ++it) {
             linked = startWithPipeline(*it, pipeline);
+        }
+        // The pipeline gave its latency to its sinks when it started, not to one that joins
+        // later: without it, the sink plays each block at its running time, with no room for
+        // the time the mix takes. A device clock a little ahead then puts the sound behind
+        // what the device already played, and an audio sink writes silence from then on,
+        // without an error (user's log 2026-12-29: the monitor on the laptop's speakers
+        // silent after another output device had been chosen, until Fusion was restarted).
+        // Before the tee feeds the branch, so its first block already has it.
+        if (linked && GST_CLOCK_TIME_IS_VALID(latency)) {
+            gst_element_send_event(sink, gst_event_new_latency(latency));
         }
     }
     linked = linked && gst_element_link(tee, chain[0]);
