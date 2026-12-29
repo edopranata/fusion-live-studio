@@ -117,6 +117,7 @@ QJsonObject projectToJson(const Project& project)
                         {QStringLiteral("pan"), a.pan},
                         {QStringLiteral("delay_ms"), a.delayMs},
                         {QStringLiteral("routes"), routes},
+                        {QStringLiteral("channels"), inputChannelsName(a.channels)},
                         {QStringLiteral("eq"),
                          QJsonObject{{QStringLiteral("enabled"), a.eq.enabled},
                                      {QStringLiteral("low_db"), a.eq.lowDb},

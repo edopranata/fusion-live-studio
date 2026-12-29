@@ -233,6 +233,19 @@ TEST(AudioMigration, ProjectFromSchemaVersionFourGetsDefaultAudio)
     EXPECT_EQ(project.inputs.front().audio, ChannelAudio{});
 }
 
+TEST(ChannelAudio, InputChannelNamesAreStable)
+{
+    using application::InputChannels;
+    EXPECT_EQ(application::inputChannelsName(InputChannels::Stereo), QStringLiteral("stereo"));
+    EXPECT_EQ(application::inputChannelsName(InputChannels::Left), QStringLiteral("left"));
+    EXPECT_EQ(application::inputChannelsName(InputChannels::Right), QStringLiteral("right"));
+    for (InputChannels channels : {InputChannels::Stereo, InputChannels::Left, InputChannels::Right}) {
+        EXPECT_EQ(application::inputChannelsFromName(application::inputChannelsName(channels)), channels);
+    }
+    EXPECT_FALSE(application::inputChannelsFromName(QStringLiteral("surround")));
+    EXPECT_EQ(ChannelAudio{}.channels, InputChannels::Stereo);
+}
+
 TEST(AudioBuses, NamesAndHubIdsAreStable)
 {
     for (application::AudioBus bus : application::kAudioBuses) {
@@ -283,6 +296,7 @@ TEST_F(AudioSettingsTest, RoutingFiltersAndBusesPersist)
     audio.eq = {true, 3.0, -2.5, 4.0};
     audio.compressor = {true, -24.0, 6.0, 3.0};
     audio.gate = {false, -42.0}; // a disabled filter keeps its settings
+    audio.channels = application::InputChannels::Left;
     ASSERT_TRUE(m_manager.updateInputAudio(clip.id, audio));
     ASSERT_TRUE(m_manager.updateBusAudio(application::AudioBus::A, {0.5, false, true}));
     ASSERT_TRUE(m_manager.updateBusAudio(application::AudioBus::B, {1.0, true, false}));
@@ -317,6 +331,27 @@ TEST_F(AudioSettingsTest, RoutingFiltersAndBusesPersist)
     EXPECT_EQ(count.value(0).toInt(), 0);
 }
 
+TEST_F(AudioSettingsTest, InputChannelsOfANewerVersionPlayBothSides)
+{
+    const auto clip = add(InputType::VideoFile,
+                          QJsonObject{{QLatin1String(keys::kFilePath), QStringLiteral("/a.mp4")}});
+    ChannelAudio audio;
+    audio.channels = application::InputChannels::Right;
+    ASSERT_TRUE(m_manager.updateInputAudio(clip.id, audio));
+    ASSERT_TRUE(m_manager.saveProject());
+    m_manager.closeProject();
+    {
+        auto db = storage::Database::open(path(), storage::OpenMode::OpenExisting);
+        ASSERT_TRUE(db);
+        QSqlQuery update(db.value()->connection());
+        ASSERT_TRUE(update.exec(QStringLiteral(
+            "UPDATE audio_filters SET settings = '{\"mode\":\"surround\"}' WHERE kind = 'channels'")));
+        EXPECT_EQ(update.numRowsAffected(), 1);
+    }
+    ASSERT_TRUE(m_manager.openProject(path()));
+    EXPECT_EQ(m_manager.findInput(clip.id)->audio.channels, application::InputChannels::Stereo);
+}
+
 TEST_F(AudioSettingsTest, RoutingAndFiltersAreExported)
 {
     const auto clip = add(InputType::VideoFile,
@@ -325,6 +360,7 @@ TEST_F(AudioSettingsTest, RoutingAndFiltersAreExported)
     audio.routes = {true, false, true};
     audio.delayMs = 40;
     audio.compressor.enabled = true;
+    audio.channels = application::InputChannels::Left;
     ASSERT_TRUE(m_manager.updateInputAudio(clip.id, audio));
     ASSERT_TRUE(m_manager.updateBusAudio(application::AudioBus::B, {0.5, false, true}));
     const QString exported = m_dir.filePath(QStringLiteral("config.json"));
@@ -341,4 +377,5 @@ TEST_F(AudioSettingsTest, RoutingAndFiltersAreExported)
               (QJsonArray{QStringLiteral("master"), QStringLiteral("bus_b")}));
     EXPECT_EQ(channel.value(QStringLiteral("delay_ms")).toInt(), 40);
     EXPECT_TRUE(channel.value(QStringLiteral("compressor")).toObject().value(QStringLiteral("enabled")).toBool());
+    EXPECT_EQ(channel.value(QStringLiteral("channels")).toString(), QStringLiteral("left"));
 }

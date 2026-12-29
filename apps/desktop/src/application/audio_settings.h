@@ -59,6 +59,14 @@ struct GateSettings {
     bool operator==(const GateSettings&) const = default;
 };
 
+// Which sides of an input's sound the channel takes. A microphone on the first jack of a
+// stereo sound card (Maono P2 "In 1/2") is heard on the left only: Left takes that side and
+// plays it on both. Applied first, before the gate.
+enum class InputChannels { Stereo, Left, Right };
+// "stereo", "left", "right" (database).
+[[nodiscard]] QString inputChannelsName(InputChannels channels);
+[[nodiscard]] std::optional<InputChannels> inputChannelsFromName(const QString& name);
+
 // Mixer settings of one input's audio channel. Stored with the input.
 //
 // The channel's contribution to the master bus is gain (trim) × volume (fader), and zero
@@ -78,6 +86,7 @@ struct ChannelAudio {
     EqualizerSettings eq;
     CompressorSettings compressor;
     GateSettings gate;
+    InputChannels channels = InputChannels::Stereo;
 
     bool operator==(const ChannelAudio&) const = default;
 };

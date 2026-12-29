@@ -142,6 +142,41 @@ TEST(ChannelDsp, PanAttenuatesTheFarSide)
     EXPECT_NEAR(tailPeakDb(out, 1), 20.0 * std::log10(0.5), 1e-4);
 }
 
+// A microphone on the first jack of a stereo sound card: sound on the left, silence on the
+// right. Left only plays it on both sides; Right only takes the silent side.
+TEST(ChannelDsp, OneInputChannelPlaysOnBothSides)
+{
+    std::vector<float> microphoneLeft = sine(1000.0, 0.5, 0.1);
+    for (std::size_t i = 1; i < microphoneLeft.size(); i += 2) {
+        microphoneLeft[i] = 0.0F;
+    }
+    ChannelAudio audio;
+    audio.channels = application::InputChannels::Left;
+    ChannelProcessor processor;
+    processor.configure(kRate, audio);
+    EXPECT_TRUE(processor.active());
+    auto out = run(audio, microphoneLeft);
+    EXPECT_EQ(out, ([&] {
+                  auto both = microphoneLeft;
+                  for (std::size_t i = 0; i < both.size(); i += 2) {
+                      both[i + 1] = both[i];
+                  }
+                  return both;
+              })());
+
+    audio.channels = application::InputChannels::Right;
+    out = run(audio, microphoneLeft);
+    EXPECT_LT(tailPeakDb(out, 0, 0.0), -200.0);
+    EXPECT_LT(tailPeakDb(out, 1, 0.0), -200.0);
+
+    // Before pan: a left-only microphone panned right is heard on the right.
+    audio.channels = application::InputChannels::Left;
+    audio.pan = 1.0;
+    out = run(audio, microphoneLeft);
+    EXPECT_LT(tailPeakDb(out, 0, 0.0), -200.0);
+    EXPECT_NEAR(tailPeakDb(out, 1, 0.0), 20.0 * std::log10(0.5), 0.01);
+}
+
 TEST(ChannelDsp, LimiterKeepsEverySampleBelowTheCeiling)
 {
     Limiter limiter;

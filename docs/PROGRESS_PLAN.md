@@ -1166,6 +1166,7 @@ Chosen by the user (2026-12-11) as the next M7 part ("advanced audio routing").
 | Settings saved, migrated and exported | Done | `RoutingFiltersAndBusesPersist` (including filter rows deleted with their input), `RoutingAndFiltersAreExported`; migration 0008 |
 | UI | Done | Offscreen screenshot: channel strip (pan, AFV, FX, MS/A/B), Bus A/B strips, LIM, Hear combo; Output Settings audio source combos |
 | Sound check by ear (filters, buses on a stream) | Pending | User |
+| Input channels per channel (2026-12-29, user's request: a Maono P2's "In 1/2" has the microphone on In 1, heard on the left only): Stereo, Left only (mono), Right only (mono) in the FX dialog, applied first (before the gate and pan); the FX button lights up; saved as an `audio_filters` row of kind `channels` (older versions ignore it), exported as `channels` | Implemented | `ChannelDsp.OneInputChannelPlaysOnBothSides`, `ChannelAudio.InputChannelNamesAreStable`, `RoutingFiltersAndBusesPersist`, `InputChannelsOfANewerVersionPlayBothSides`, `RoutingAndFiltersAreExported`; needs the user's check with the P2 |
 
 Full `ctest`: 295/295 on macOS (8 hardware/performance tests skipped).
 `OutputSinkTest.StreamsOverSrtToLocalListener` failed in several runs alone on
