@@ -972,6 +972,76 @@ GstPadProbeReturn onCameraSound(GstPad* pad, GstPadProbeInfo* info, gpointer dat
     return GST_PAD_PROBE_OK;
 }
 
+// Sound devices of this computer (a camera's or USB microphone, an audio interface): their
+// sample clock is the device's own. The audio engine follows the computer's clock, so a
+// device 0.01 % slow (a USB camera's microphone, 2026-12-28) fell behind the mix by 1 ms
+// every 10 s: the master's sound came later and later (up to 50 ms) and the device's sound
+// jumped by 30 ms every five minutes. The compensator resamples each block to the time it
+// arrived on the computer's clock (the pipeline's own clock may be the device's: its
+// timestamps would show no drift). Jitter of the arrival is worked off slowly; once a minute
+// the log gives the device's clock.
+GstPadProbeReturn onLocalSound(GstPad* pad, GstPadProbeInfo* info, gpointer data)
+{
+    DriftProbe* probe = static_cast<DriftProbePtr*>(data)->get();
+    GstBuffer* input = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!input) {
+        return GST_PAD_PROBE_OK;
+    }
+    probe->rate = 0;
+    if (GstCaps* caps = gst_pad_get_current_caps(pad)) {
+        GstAudioInfo audioInfo;
+        if (gst_audio_info_from_caps(&audioInfo, caps) && audioInfo.channels == 2 &&
+            GST_AUDIO_INFO_FORMAT(&audioInfo) == GST_AUDIO_FORMAT_F32) {
+            probe->rate = audioInfo.rate;
+        }
+        gst_caps_unref(caps);
+    }
+    if (probe->rate <= 0) {
+        return GST_PAD_PROBE_OK;
+    }
+    GstMapInfo map;
+    if (!gst_buffer_map(input, &map, GST_MAP_READ)) {
+        return GST_PAD_PROBE_OK;
+    }
+    const auto* samples = reinterpret_cast<const float*>(map.data);
+    const std::size_t frames = map.size / (2 * sizeof(float));
+    // The block ends now: it starts its length earlier.
+    const std::int64_t arrivedNs = g_get_monotonic_time() * 1000;
+    const std::int64_t ptsNs = arrivedNs - static_cast<std::int64_t>(frames) * 1'000'000'000 / probe->rate;
+    const std::vector<float> out = probe->compensator.process(samples, frames, probe->rate, ptsNs);
+    gst_buffer_unmap(input, &map);
+    if (out.empty()) {
+        return GST_PAD_PROBE_DROP;
+    }
+    GstBuffer* buffer = gst_buffer_new_allocate(nullptr, out.size() * sizeof(float), nullptr);
+    gst_buffer_fill(buffer, 0, out.data(), out.size() * sizeof(float));
+    gst_buffer_copy_into(buffer, input, GST_BUFFER_COPY_TIMESTAMPS, 0, 0);
+    GST_BUFFER_DURATION(buffer) = gst_util_uint64_scale_int(out.size() / 2, GST_SECOND, probe->rate);
+    gst_buffer_unref(input);
+    GST_PAD_PROBE_INFO_DATA(info) = buffer;
+    const std::int64_t now = probe->compensator.outputPtsNs();
+    if (probe->lastClockReportNs < 0) {
+        probe->lastClockReportNs = now;
+    } else if (now - probe->lastClockReportNs >= kClockReportNs && probe->compensator.clockMeasured()) {
+        qCInfo(lcMedia).noquote() << probe->label << probe->name << "sound clock:"
+                                  << QString::number((1.0 / probe->compensator.clockRatio() - 1.0) * 100.0, 'f', 3)
+                                  << "% against the computer's, at" << probe->rate << "Hz";
+        probe->lastClockReportNs = now;
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+// Puts onLocalSound before a local sound device's audio appsink.
+void followComputerClock(GstElement* audioSink, const QString& label, const QString& name)
+{
+    auto drift = std::make_shared<DriftProbe>();
+    drift->label = label;
+    drift->name = name;
+    GstPad* pad = gst_element_get_static_pad(audioSink, "sink");
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &onLocalSound, new DriftProbePtr(drift), &deleteDriftProbe);
+    gst_object_unref(pad);
+}
+
 // Audio samples go straight to the audio hub on the streaming thread (no UI involvement).
 GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
 {
@@ -3103,6 +3173,7 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
         return nullptr;
     }
     qCInfo(lcMedia) << "Camera" << m_definition.name << "takes its sound from" << device->displayName;
+    followComputerClock(tail.sink, QStringLiteral("Camera"), m_definition.name);
     return tail.sink;
 }
 
@@ -3618,6 +3689,7 @@ Result<GstInputSource::Pipeline> GstInputSource::buildAudioDevice()
         return linkFailure(m_definition.name);
     }
     qCInfo(lcMedia) << "Audio input" << m_definition.name << "uses" << device->displayName;
+    followComputerClock(tail.sink, QStringLiteral("Audio input"), m_definition.name);
     return Pipeline{pipeline, nullptr, tail.sink};
 }
 
