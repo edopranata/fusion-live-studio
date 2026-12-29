@@ -23,6 +23,27 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
   is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
   said 2.041 % (the limit) on a phone over Wi-Fi.
+- Audio: a sound card that stops taking sound while the master output or the monitor plays
+  on it (on Windows: "Failed to write to device", for example when its control software
+  rearranges its devices) no longer stops the whole audio engine. The output is tried again
+  and the mix, the meters and the stream's sound go on; before, the second report of the
+  same error stopped the mix until Fusion was started again.
+- Audio inputs: a sound card that drops out now and then comes back every time. Its tries
+  after an error now start from the first again once its sound has kept coming for 2 s;
+  before, only a picture did that, so an audio input was given up for good at its sixth
+  drop-out in a session. A sound card that stays taken after the quick tries (another
+  program holding it, e.g. an ASIO driver that opens the computer's devices exclusively)
+  is tried again every 10 s and comes back by itself once it is free, instead of staying in
+  error until a Reconnect.
+- Audio: the monitor or the master output moved to another device while the mix runs plays
+  there for sure. Such an output joined without the mix's latency, so it played each block
+  at the last moment; when the device's clock ran a little ahead, the sound fell behind what
+  the device had played and the output stayed silent, without an error, until Fusion was
+  started again (seen with the laptop's speakers after an ASIO driver had been chosen).
+- Device menus (monitor, master output, audio and video inputs) keep their order: a device
+  picked in the menu is the one that is used. The system lists its devices in another order
+  now and then; with nothing plugged in or out the menu kept the old order, and a click
+  could choose the device listed there before.
 
 ## [0.4.0] - 2026-12-28
 

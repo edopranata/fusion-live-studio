@@ -105,6 +105,7 @@ gtest_discover_tests(fusion_unit_tests DISCOVERY_MODE PRE_TEST)
 add_executable(fusion_integration_tests
     integration/test_main.cpp
     integration/test_camera_mjpeg.cpp
+    integration/test_audio_device_input.cpp
     integration/test_camera_sound.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_playlist.cpp
