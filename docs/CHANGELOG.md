@@ -17,7 +17,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   The mixers now wait 20 ms for late input blocks (was 40), output devices get 10 ms to
   process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): 47 ms
   from capture to the monitor's sink. An input block more than 15 ms (was 30) off the end of
-  the previous one starts again at its arrival. Sound devices (WASAPI on Windows) open in
+  the previous one starts again at its arrival; an input is still taken as stopped (silence in
+  its place) only after 30 ms without sound, as busy computers deliver blocks that much apart
+  now and then. Sound devices (WASAPI on Windows) open in
   their shortest period ("low latency" in the log), the default output too. The stream and
   the recording are not changed: they take the mix as soon as it is made. Checked with a USB
   sound card's microphone on its headphone output: the delay is hardly noticeable now, no

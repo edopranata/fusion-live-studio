@@ -57,7 +57,11 @@ constexpr GstClockTime kResyncThreshold = 15 * GST_MSECOND;
 // An input whose sound stops coming for longer than this (a failing source, a muted remote
 // microphone) is filled with silence up to the present, every output block, until its sound
 // comes back: the mixers would otherwise wait their whole latency for it on every block.
-constexpr GstClockTime kStallThreshold = kResyncThreshold;
+// Not lower than 30 ms: a busy computer delivers blocks that much apart now and then (the
+// macOS CI runners, 2026-12-30), and every stall adds silence ahead of the input's sound, so
+// its delay grew to a quarter of a second at 15 ms. A block later than kMixerLatency is
+// restamped at its arrival instead (kResyncThreshold).
+constexpr GstClockTime kStallThreshold = 30 * GST_MSECOND;
 // Breaks in an input's sound (restamps) are logged at most this often per input.
 constexpr GstClockTime kBreakReportInterval = 10 * GST_SECOND;
 constexpr GstClockTime kOutputBlock = 10 * GST_MSECOND;
