@@ -490,9 +490,17 @@ GstElement* DeviceMonitor::createElement(const MediaDevice& device) const
     GstElement* element = gst_device_create_element(gstDevice, nullptr);
     gst_object_unref(gstDevice);
     if (element) {
+        // Sound devices in their shortest period (WASAPI: 3 ms instead of 10 for most
+        // devices): a microphone heard on the monitor comes sooner (2026-12-29: about 110 ms
+        // late with a USB sound card on Windows).
+        const bool lowLatency = m_kind != Kind::Camera && hasProperty(element, "low-latency");
+        if (lowLatency) {
+            g_object_set(element, "low-latency", TRUE, nullptr);
+        }
         GstElementFactory* factory = gst_element_get_factory(element);
         qCInfo(lcMedia).noquote() << kindLabel(m_kind) << device.displayName << "opened with"
-                                  << (factory ? GST_OBJECT_NAME(factory) : "an unknown element");
+                                  << (factory ? GST_OBJECT_NAME(factory) : "an unknown element")
+                                  << (lowLatency ? "(low latency)" : "");
     }
     return element;
 }

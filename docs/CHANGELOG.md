@@ -10,6 +10,23 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   after the first picture, then every 30 s, its pictures per second and the bit rate of its
   packets. The quality chosen in the Remote Guest dialog can be checked in the log.
 
+### Changed
+- Audio: the monitor and the master output play the mix sooner. A microphone heard on the
+  monitor came about 110 ms after it was captured on Windows (with a USB sound card); Fusion
+  itself took 82 ms of it, of which the mix needed 12 and the rest was reserve.
+  The mixers now wait 20 ms for late input blocks (was 40), output devices get 10 ms to
+  process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): 47 ms
+  from capture to the monitor's sink. An input block more than 15 ms (was 30) off the end of
+  the previous one starts again at its arrival; an input is still taken as stopped (silence in
+  its place) only after 30 ms without sound, as busy computers deliver blocks that much apart
+  now and then. Sound devices (WASAPI on Windows) open in
+  their shortest period ("low latency" in the log), the default output too; the default output
+  (Windows' default device, which has no shortest period) asks for a 20 ms buffer instead of
+  200 ms, so it plays as soon as the same card chosen by name. The stream and
+  the recording are not changed: they take the mix as soon as it is made. Checked with a USB
+  sound card's microphone on its headphone output: the delay is hardly noticeable now, no
+  breaks.
+
 ### Fixed
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
@@ -24,6 +41,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   outputs (HP Out, default output) go silent, and its ASIO output was not heard on HP Out
   either, even from GStreamer alone; its ASIO input works. Use the P2 through its Windows
   devices (low latency) rather than its ASIO driver.
+- Tests: `LocalSoundClock` measures the sound's rate from all its blocks (least squares)
+  instead of the first and the last; on the busy macOS CI runners one late block moved the
+  rate by up to 0.6 % and the test failed on main.
 - Remote guest: a guest at 1080p sends at the bit rate of the chosen quality from the first
   seconds instead of going down to 320x180 at about 0.3 Mbit/s for half a minute. The
   answer to the guest now takes the transport-wide congestion control header extension of
@@ -36,6 +56,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
   is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
   said 2.041 % (the limit) on a phone over Wi-Fi.
+- Audio: the sound of a USB camera, a USB microphone or a sound card no longer falls behind
+  the mix. Their sample clock is the device's own and runs a little slow or fast against
+  the computer's (0.009–0.01 % measured), which the audio engine follows: the master's
+  sound came about 1 ms later every 10 s, up to 50 ms, and the device's sound jumped by
+  30 ms every few minutes. Their sound is now resampled to the computer's clock, as an IP
+  camera's already was; the mix stays at 2–4 ms (10 minutes with a USB sound card), and the
+  log gives each device's "sound clock" once a minute.
 - Audio: a sound card that stops taking sound while the master output or the monitor plays
   on it (on Windows: "Failed to write to device", for example when its control software
   rearranges its devices) no longer stops the whole audio engine. The output is tried again
