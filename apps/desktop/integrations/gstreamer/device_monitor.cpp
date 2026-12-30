@@ -490,9 +490,17 @@ GstElement* DeviceMonitor::createElement(const MediaDevice& device) const
     GstElement* element = gst_device_create_element(gstDevice, nullptr);
     gst_object_unref(gstDevice);
     if (element) {
+        // Sound devices in their shortest period (WASAPI: 3 ms instead of 10 for most
+        // devices): a microphone heard on the monitor comes sooner (2026-12-29: about 110 ms
+        // late with a USB sound card on Windows).
+        const bool lowLatency = m_kind != Kind::Camera && hasProperty(element, "low-latency");
+        if (lowLatency) {
+            g_object_set(element, "low-latency", TRUE, nullptr);
+        }
         GstElementFactory* factory = gst_element_get_factory(element);
         qCInfo(lcMedia).noquote() << kindLabel(m_kind) << device.displayName << "opened with"
-                                  << (factory ? GST_OBJECT_NAME(factory) : "an unknown element");
+                                  << (factory ? GST_OBJECT_NAME(factory) : "an unknown element")
+                                  << (lowLatency ? "(low latency)" : "");
     }
     return element;
 }
@@ -600,6 +608,32 @@ void DeviceMonitor::refresh()
         }
         return false;
     };
+
+    // The devices that stay keep their places, new ones come last: the system and the polled
+    // providers list them in another order now and then, and a list shown in a menu stays as
+    // it is when nothing came or went (no devicesChanged). A menu item picked by its index
+    // then named another device (user's check 2026-12-29: the monitor went to a sound card's
+    // playback channel instead of the ASIO driver clicked).
+    {
+        std::vector<Entry> ordered;
+        ordered.reserve(current.size());
+        std::vector<bool> taken(current.size(), false);
+        for (const Entry& old : m_entries) {
+            for (std::size_t i = 0; i < current.size(); ++i) {
+                if (!taken[i] && current[i].info == old.info) {
+                    taken[i] = true;
+                    ordered.push_back(std::move(current[i]));
+                    break;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < current.size(); ++i) {
+            if (!taken[i]) {
+                ordered.push_back(std::move(current[i]));
+            }
+        }
+        current = std::move(ordered);
+    }
 
     QList<MediaDevice> added;
     QList<MediaDevice> removed;

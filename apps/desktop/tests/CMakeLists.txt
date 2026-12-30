@@ -105,7 +105,10 @@ gtest_discover_tests(fusion_unit_tests DISCOVERY_MODE PRE_TEST)
 add_executable(fusion_integration_tests
     integration/test_main.cpp
     integration/test_camera_mjpeg.cpp
+    integration/test_audio_device_input.cpp
     integration/test_camera_sound.cpp
+    integration/test_local_sound_clock.cpp
+    integration/test_monitor_latency.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_playlist.cpp
     integration/test_sound_picture.cpp
@@ -113,6 +116,7 @@ add_executable(fusion_integration_tests
     integration/test_sample_lag.cpp
     integration/test_single_instance.cpp
     integration/test_midi_input.cpp
+    integration/test_asio_devices.cpp
     integration/test_recording_sync.cpp
     integration/test_program_output.cpp
     integration/test_scene_source.cpp

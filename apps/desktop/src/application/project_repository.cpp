@@ -94,6 +94,8 @@ bool readRoutes(const QString& text, ChannelAudio& audio)
 constexpr auto kEqFilter = "eq";
 constexpr auto kCompressorFilter = "compressor";
 constexpr auto kGateFilter = "gate";
+// Not a filter, but stored like one: older versions ignore the kind and play both sides.
+constexpr auto kChannelsFilter = "channels";
 
 // Filter rows of the inputs (only filters that differ from the defaults). Must run inside
 // the caller's transaction, after writeInputs (rows of removed inputs are deleted with
@@ -145,6 +147,13 @@ Result<void> writeAudioFilters(storage::Database& database, const Project& proje
                 return r;
             }
         }
+        if (audio.channels != InputChannels::Stereo) {
+            if (auto r = write(input, kChannelsFilter, true,
+                               {{QStringLiteral("mode"), inputChannelsName(audio.channels)}});
+                !r) {
+                return r;
+            }
+        }
     }
     return {};
 }
@@ -178,6 +187,11 @@ Result<void> readAudioFilters(storage::Database& database, std::vector<InputDefi
             } else if (kind == QLatin1String(kGateFilter)) {
                 input.audio.gate = {enabled, s.value(QStringLiteral("threshold_db"))
                                                  .toDouble(GateSettings{}.thresholdDb)};
+            } else if (kind == QLatin1String(kChannelsFilter)) {
+                // A mode from a newer version plays both sides.
+                input.audio.channels =
+                    inputChannelsFromName(s.value(QStringLiteral("mode")).toString())
+                        .value_or(InputChannels::Stereo);
             }
             // Unknown kinds come from newer versions: ignored.
         }

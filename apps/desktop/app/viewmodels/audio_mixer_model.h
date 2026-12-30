@@ -155,8 +155,9 @@ public:
     Q_INVOKABLE bool setDelayMs(const QString& inputId, int delayMs);
     // busName: "master", "bus_a" or "bus_b".
     Q_INVOKABLE bool setRoute(const QString& inputId, const QString& busName, bool routed);
-    // {delayMs, eq: {enabled, lowDb, midDb, highDb}, compressor: {enabled, thresholdDb,
-    // ratio, makeupDb}, gate: {enabled, thresholdDb}} of a channel.
+    // {delayMs, channels ("stereo", "left", "right"), eq: {enabled, lowDb, midDb, highDb},
+    // compressor: {enabled, thresholdDb, ratio, makeupDb}, gate: {enabled, thresholdDb}} of a
+    // channel.
     [[nodiscard]] Q_INVOKABLE QVariantMap channelFilters(const QString& inputId) const;
     Q_INVOKABLE bool setChannelFilters(const QString& inputId, const QVariantMap& filters);
     Q_INVOKABLE bool setBusVolumeDb(const QString& busName, double decibels);

@@ -155,7 +155,8 @@ QVariant AudioMixerModel::data(const QModelIndex& index, int role) const
         return input->audio.routes[2];
     case FxActiveRole:
         return input->audio.eq.enabled || input->audio.compressor.enabled ||
-               input->audio.gate.enabled || input->audio.delayMs > 0;
+               input->audio.gate.enabled || input->audio.delayMs > 0 ||
+               input->audio.channels != application::InputChannels::Stereo;
     default:
         return {};
     }
@@ -440,6 +441,7 @@ QVariantMap AudioMixerModel::channelFilters(const QString& inputId) const
     const application::ChannelAudio audio = input ? input->audio : application::ChannelAudio{};
     return {
         {QStringLiteral("delayMs"), audio.delayMs},
+        {QStringLiteral("channels"), application::inputChannelsName(audio.channels)},
         {QStringLiteral("eq"), QVariantMap{{QStringLiteral("enabled"), audio.eq.enabled},
                                            {QStringLiteral("lowDb"), audio.eq.lowDb},
                                            {QStringLiteral("midDb"), audio.eq.midDb},
@@ -459,6 +461,11 @@ bool AudioMixerModel::setChannelFilters(const QString& inputId, const QVariantMa
     return updateChannel(inputId, [&filters](application::ChannelAudio& audio) {
         audio.delayMs = std::clamp(filters.value(QStringLiteral("delayMs"), audio.delayMs).toInt(), 0,
                                    application::kMaxDelayMs);
+        if (filters.contains(QStringLiteral("channels"))) {
+            audio.channels = application::inputChannelsFromName(
+                                 filters.value(QStringLiteral("channels")).toString())
+                                 .value_or(audio.channels);
+        }
         const QVariantMap eq = filters.value(QStringLiteral("eq")).toMap();
         if (!eq.isEmpty()) {
             const auto band = [&eq](const char* key, double current) {

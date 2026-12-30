@@ -1,6 +1,7 @@
 #include "gstreamer/gst_runtime.h"
 
 #include "core/logging.h"
+#include "gstreamer/asio_devices.h"
 #include "gstreamer/gst_ndi.h"
 
 #include <QByteArray>
@@ -141,6 +142,7 @@ core::Result<void> initializeGStreamer()
             useBundledCertificates(*bundled);
         }
         excludeNdiFromDeviceMonitors();
+        replaceAsioDeviceProvider();
         qCInfo(lcMedia).noquote() << "Initialized" << gstreamerVersion();
     });
 

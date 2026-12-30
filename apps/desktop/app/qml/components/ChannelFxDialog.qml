@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Processing of one mixer channel: noise gate, 3-band EQ, compressor and delay (lip-sync).
+// Processing of one mixer channel: input channels (stereo, left or right only), noise gate,
+// 3-band EQ, compressor and delay (lip-sync).
 // Changes apply at once (like the faders); Close only closes the dialog.
 FlatDialog {
     id: root
@@ -23,6 +24,7 @@ FlatDialog {
         inputId = id
         channelName = name
         filters = mixer.channelFilters(id)
+        channelsBox.currentIndex = Math.max(0, channelsBox.indexOfValue(filters.channels || "stereo"))
         open()
     }
 
@@ -84,6 +86,33 @@ FlatDialog {
     ColumnLayout {
         width: root.availableWidth
         spacing: 10
+
+        // Input channels
+        RowLayout {
+            Layout.fillWidth: true
+            SectionTitle { text: qsTr("INPUT CHANNELS"); Layout.fillWidth: true }
+            FlatCombo {
+                id: channelsBox
+                Layout.preferredWidth: 170
+                textRole: "label"
+                valueRole: "value"
+                model: [
+                    {label: qsTr("Stereo"), value: "stereo"},
+                    {label: qsTr("Left only (mono)"), value: "left"},
+                    {label: qsTr("Right only (mono)"), value: "right"}
+                ]
+                onActivated: root.apply({channels: currentValue})
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: qsTr("A microphone on one jack of a stereo sound card is heard on one side only: take that side, and it plays on both.")
+            color: Theme.textDisabled
+            font.pixelSize: 10
+        }
+
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
 
         // Gate
         RowLayout {
@@ -186,7 +215,7 @@ FlatDialog {
         Text {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: qsTr("Delays this channel's audio so it matches a late camera picture. Order: gate, EQ, compressor, then pan and fader.")
+            text: qsTr("Delays this channel's audio so it matches a late camera picture. Order: input channels, gate, EQ, compressor, then pan and fader.")
             color: Theme.textDisabled
             font.pixelSize: 10
         }

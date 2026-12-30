@@ -96,6 +96,26 @@ std::optional<AudioBus> audioBusFromName(const QString& name)
     return std::nullopt;
 }
 
+QString inputChannelsName(InputChannels channels)
+{
+    switch (channels) {
+    case InputChannels::Left: return QStringLiteral("left");
+    case InputChannels::Right: return QStringLiteral("right");
+    case InputChannels::Stereo: break;
+    }
+    return QStringLiteral("stereo");
+}
+
+std::optional<InputChannels> inputChannelsFromName(const QString& name)
+{
+    for (InputChannels channels : {InputChannels::Stereo, InputChannels::Left, InputChannels::Right}) {
+        if (name == inputChannelsName(channels)) {
+            return channels;
+        }
+    }
+    return std::nullopt;
+}
+
 QString audioBusLabel(AudioBus bus)
 {
     switch (bus) {

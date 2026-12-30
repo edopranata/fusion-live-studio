@@ -16,8 +16,45 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   encode VP8 in software and lowered its picture to keep up. Browsers name VP8 first: their
   calls stay as before. Without an H.264 decoder the host answers VP8, with a warning in
   the log.
+- Audio mixer: each channel's FX dialog chooses the input channels: Stereo, Left only
+  (mono) or Right only (mono). A microphone on the first jack of a stereo sound card (a
+  Maono P2's "In 1/2") was heard on the left only; Left only plays it on both sides. Applied
+  before the gate, EQ, compressor and pan; the FX button lights up while one side is chosen.
+
+### Changed
+- Audio: the monitor and the master output play the mix sooner. A microphone heard on the
+  monitor came about 110 ms after it was captured on Windows (with a USB sound card); Fusion
+  itself took 82 ms of it, of which the mix needed 12 and the rest was reserve.
+  The mixers now wait 20 ms for late input blocks (was 40), output devices get 10 ms to
+  process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): 47 ms
+  from capture to the monitor's sink. An input block more than 15 ms (was 30) off the end of
+  the previous one starts again at its arrival; an input is still taken as stopped (silence in
+  its place) only after 30 ms without sound, as busy computers deliver blocks that much apart
+  now and then. Sound devices (WASAPI on Windows) open in
+  their shortest period ("low latency" in the log), the default output too; the default output
+  (Windows' default device, which has no shortest period) asks for a 20 ms buffer instead of
+  200 ms, so it plays as soon as the same card chosen by name. The stream and
+  the recording are not changed: they take the mix as soon as it is made. Checked with a USB
+  sound card's microphone on its headphone output: the delay is hardly noticeable now, no
+  breaks.
 
 ### Fixed
+- Windows: a sound card in use no longer breaks off whenever a device list is made. To
+  list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
+  plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
+  inputs and outputs for a few seconds (a Maono P2: "device invalidated" on its microphone
+  and headphones each time; a listing without ASIO left it alone). Fusion now lists the ASIO
+  drivers from the registry and loads a driver only when an input or output uses it (its
+  first two channels). "Realtek ASIO" is no longer listed: a layer over the laptop's own
+  sound chip that holds the speakers while it is loaded, and once crashed Fusion; use the
+  speakers themselves (WASAPI) instead.
+  Known limit, Maono P2 (driver of ProStudio): while its ASIO driver runs, the card's Windows
+  outputs (HP Out, default output) go silent, and its ASIO output was not heard on HP Out
+  either, even from GStreamer alone; its ASIO input works. Use the P2 through its Windows
+  devices (low latency) rather than its ASIO driver.
+- Tests: `LocalSoundClock` measures the sound's rate from all its blocks (least squares)
+  instead of the first and the last; on the busy macOS CI runners one late block moved the
+  rate by up to 0.6 % and the test failed on main.
 - Remote guest: a guest at 1080p sends at the bit rate of the chosen quality from the first
   seconds instead of going down to 320x180 at about 0.3 Mbit/s for half a minute. The
   answer to the guest now takes the transport-wide congestion control header extension of
@@ -30,6 +67,34 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
   is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
   said 2.041 % (the limit) on a phone over Wi-Fi.
+- Audio: the sound of a USB camera, a USB microphone or a sound card no longer falls behind
+  the mix. Their sample clock is the device's own and runs a little slow or fast against
+  the computer's (0.009–0.01 % measured), which the audio engine follows: the master's
+  sound came about 1 ms later every 10 s, up to 50 ms, and the device's sound jumped by
+  30 ms every few minutes. Their sound is now resampled to the computer's clock, as an IP
+  camera's already was; the mix stays at 2–4 ms (10 minutes with a USB sound card), and the
+  log gives each device's "sound clock" once a minute.
+- Audio: a sound card that stops taking sound while the master output or the monitor plays
+  on it (on Windows: "Failed to write to device", for example when its control software
+  rearranges its devices) no longer stops the whole audio engine. The output is tried again
+  and the mix, the meters and the stream's sound go on; before, the second report of the
+  same error stopped the mix until Fusion was started again.
+- Audio inputs: a sound card that drops out now and then comes back every time. Its tries
+  after an error now start from the first again once its sound has kept coming for 2 s;
+  before, only a picture did that, so an audio input was given up for good at its sixth
+  drop-out in a session. A sound card that stays taken after the quick tries (another
+  program holding it, e.g. an ASIO driver that opens the computer's devices exclusively)
+  is tried again every 10 s and comes back by itself once it is free, instead of staying in
+  error until a Reconnect.
+- Audio: the monitor or the master output moved to another device while the mix runs plays
+  there for sure. Such an output joined without the mix's latency, so it played each block
+  at the last moment; when the device's clock ran a little ahead, the sound fell behind what
+  the device had played and the output stayed silent, without an error, until Fusion was
+  started again (seen with the laptop's speakers after an ASIO driver had been chosen).
+- Device menus (monitor, master output, audio and video inputs) keep their order: a device
+  picked in the menu is the one that is used. The system lists its devices in another order
+  now and then; with nothing plugged in or out the menu kept the old order, and a click
+  could choose the device listed there before.
 
 ## [0.4.0] - 2026-12-28
 

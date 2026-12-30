@@ -5,6 +5,8 @@ add_library(fusion_gstreamer STATIC
     gst_frame_converter.cpp
     device_monitor.h
     device_monitor.cpp
+    asio_devices.h
+    asio_devices.cpp
     device_in_use.h
     camera_sound.h
     camera_sound.cpp
@@ -54,6 +56,7 @@ fusion_set_warnings(fusion_gstreamer)
 target_link_libraries(fusion_gstreamer PUBLIC fusion_guest)
 if(WIN32)
     # The virtual camera: its shared memory and the Media Foundation registration.
+    # advapi32 also for the ASIO driver list (registry).
     target_link_libraries(fusion_gstreamer PRIVATE fusion_vcam_shared mfplat mfuuid ole32 advapi32)
 endif()
 if(FUSION_HAS_WEBRTC)

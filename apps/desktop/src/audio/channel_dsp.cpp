@@ -151,8 +151,8 @@ void ChannelProcessor::configure(int sampleRate, const application::ChannelAudio
 
 bool ChannelProcessor::active() const
 {
-    return m_settings.eq.enabled || m_settings.compressor.enabled || m_settings.gate.enabled ||
-           m_settings.pan != 0.0;
+    return m_settings.channels != application::InputChannels::Stereo || m_settings.eq.enabled ||
+           m_settings.compressor.enabled || m_settings.gate.enabled || m_settings.pan != 0.0;
 }
 
 void ChannelProcessor::process(float* samples, std::size_t frames)
@@ -169,6 +169,13 @@ void ChannelProcessor::process(float* samples, std::size_t frames)
     for (std::size_t i = 0; i < frames; ++i) {
         float& left = samples[2 * i];
         float& right = samples[2 * i + 1];
+
+        // One side of the input on both sides.
+        if (m_settings.channels == application::InputChannels::Left) {
+            right = left;
+        } else if (m_settings.channels == application::InputChannels::Right) {
+            left = right;
+        }
 
         if (gate.enabled) {
             // Smoothed in dB, so closing reaches the floor within a few release times.
