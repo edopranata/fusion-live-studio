@@ -703,8 +703,17 @@ TEST_F(AudioEngineTest, ChosenOutputUnpluggedAndPluggedInAgainIsOpenedAgain)
         },
         kTimeoutMs);
     EXPECT_TRUE(reopened) << "the outputs were opened again on the device that came back";
-    GstElement* master = engine.masterOutputSinkForTests();
-    EXPECT_NE(master, nullptr);
+    // The master output is opened again right after the monitor: wait for it too.
+    GstElement* master = nullptr;
+    EXPECT_TRUE(QTest::qWaitFor(
+        [&]() {
+            if (master) {
+                gst_object_unref(master);
+            }
+            master = engine.masterOutputSinkForTests();
+            return master != nullptr;
+        },
+        kTimeoutMs));
 
     for (GstElement* e : {before, unplugged, after, master}) {
         if (e) {

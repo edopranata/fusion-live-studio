@@ -1,0 +1,379 @@
+#include "application/input_definition.h"
+#include "audio/mix_state.h"
+#include "gstreamer/device_monitor.h"
+#include "gstreamer/gst_audio_engine.h"
+#include "gstreamer/gst_input_source_factory.h"
+#include "gstreamer/gst_runtime.h"
+#include "inputs/input_source.h"
+
+#include <QJsonObject>
+#include <QTest>
+
+#include <gst/audio/audio.h>
+#include <gst/gst.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <mutex>
+#include <vector>
+
+using namespace fusion;
+using application::InputType;
+namespace keys = application::input_settings;
+
+namespace {
+
+// A sound card that hears a click every half second: silence, and every 50th block of 10 ms
+// starts with 1 ms at 0.9. Each click's capture time (its block's timestamp, on the
+// computer's monotonic clock) is noted, and the test looks for the click in the audio hub
+// (the input's sound), in the master and at the monitor's sink, which plays it then.
+constexpr auto kClickCardId = "fusion-click-sound-card";
+constexpr auto kClickCardName = "Fusion Click Sound Card";
+constexpr int kTimeoutMs = 10000;
+constexpr int kSampleRate = 48000;
+constexpr int kClickEvery = 50; // blocks
+constexpr int kClickFrames = kSampleRate / 1000;
+constexpr float kClickLevel = 0.9F;
+constexpr float kDetectLevel = 0.3F;
+
+struct Clicks {
+    std::mutex mutex;
+    std::vector<gint64> capturedUs; // monotonic time of each click's first sample
+    std::vector<gint64> hubUs;      // the input's sound in the audio hub
+    std::vector<gint64> masterUs;   // the master in the audio hub
+    std::vector<gint64> monitorUs;  // played by the monitor's sink
+    std::vector<double> sourceLagMs; // block handed on this long after its timestamp
+    int blocks = 0;
+};
+
+Clicks& clicks()
+{
+    static Clicks instance;
+    return instance;
+}
+
+// Running time of the pad's clock now and of the buffer's timestamp; -1 when unknown.
+bool runningTimes(GstPad* pad, GstBuffer* buffer, GstClockTime& now, GstClockTime& stamp)
+{
+    GstElement* element = gst_pad_get_parent_element(pad);
+    if (!element) {
+        return false;
+    }
+    GstClock* clock = gst_element_get_clock(element);
+    GstEvent* event = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+    bool ok = false;
+    if (clock && event && GST_BUFFER_PTS_IS_VALID(buffer)) {
+        const GstSegment* segment = nullptr;
+        gst_event_parse_segment(event, &segment);
+        stamp = gst_segment_to_running_time(segment, GST_FORMAT_TIME, GST_BUFFER_PTS(buffer));
+        now = gst_clock_get_time(clock) - gst_element_get_base_time(element);
+        ok = GST_CLOCK_TIME_IS_VALID(stamp);
+    }
+    if (event) {
+        gst_event_unref(event);
+    }
+    if (clock) {
+        gst_object_unref(clock);
+    }
+    gst_object_unref(element);
+    return ok;
+}
+
+GstPadProbeReturn onCardBlock(GstPad* pad, GstPadProbeInfo* info, gpointer)
+{
+    GstBuffer* buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!buffer) {
+        return GST_PAD_PROBE_OK;
+    }
+    const gint64 nowUs = g_get_monotonic_time();
+    GstClockTime now = 0;
+    GstClockTime stamp = 0;
+    const bool timed = runningTimes(pad, buffer, now, stamp);
+    Clicks& c = clicks();
+    std::lock_guard lock(c.mutex);
+    if (timed) {
+        c.sourceLagMs.push_back((static_cast<double>(now) - static_cast<double>(stamp)) / GST_MSECOND);
+    }
+    if (++c.blocks % kClickEvery != 0 || !timed) {
+        return GST_PAD_PROBE_OK;
+    }
+    buffer = gst_buffer_make_writable(buffer);
+    GST_PAD_PROBE_INFO_DATA(info) = buffer;
+    GstMapInfo map;
+    if (gst_buffer_map(buffer, &map, GST_MAP_WRITE)) {
+        auto* samples = reinterpret_cast<float*>(map.data);
+        const std::size_t frames = std::min<std::size_t>(kClickFrames, map.size / (2 * sizeof(float)));
+        for (std::size_t i = 0; i < 2 * frames; ++i) {
+            samples[i] = kClickLevel;
+        }
+        gst_buffer_unmap(buffer, &map);
+        // Captured when its timestamp says: as a sound card stamps its blocks.
+        c.capturedUs.push_back(nowUs - static_cast<gint64>((now - stamp) / GST_USECOND));
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+GstElement* createClickCard(GstDevice*, const gchar* name)
+{
+    GError* error = nullptr;
+    GstElement* bin = gst_parse_bin_from_description(
+        "audiotestsrc is-live=true wave=silence samplesperbuffer=480 ! "
+        "capsfilter caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2\"",
+        TRUE, &error);
+    if (error) {
+        g_error_free(error);
+        return nullptr;
+    }
+    gst_object_set_name(GST_OBJECT(bin), name);
+    GstPad* pad = gst_element_get_static_pad(bin, "src");
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &onCardBlock, nullptr, nullptr);
+    gst_object_unref(pad);
+    return bin;
+}
+
+GType clickCardType()
+{
+    static GType type = 0;
+    if (!type) {
+        type = g_type_register_static_simple(
+            GST_TYPE_DEVICE, "FusionClickSoundCardDevice", sizeof(GstDeviceClass),
+            [](gpointer klass, gpointer) { GST_DEVICE_CLASS(klass)->create_element = createClickCard; },
+            sizeof(GstDevice), nullptr, GTypeFlags(0));
+    }
+    return type;
+}
+
+GList* probeClickCard(GstDeviceProvider*)
+{
+    GstCaps* caps = gst_caps_from_string("audio/x-raw,rate=48000,channels=2");
+    GstStructure* properties =
+        gst_structure_new("fake-proplist", "device.path", G_TYPE_STRING, kClickCardId, nullptr);
+    auto* device = GST_DEVICE(g_object_new(clickCardType(), "display-name", kClickCardName, "device-class",
+                                           "Audio/Source", "caps", caps, "properties", properties, nullptr));
+    gst_caps_unref(caps);
+    gst_structure_free(properties);
+    return g_list_append(nullptr, device);
+}
+
+GType clickCardProviderType()
+{
+    static GType type = 0;
+    if (!type) {
+        type = g_type_register_static_simple(
+            GST_TYPE_DEVICE_PROVIDER, "FusionClickSoundCardProvider", sizeof(GstDeviceProviderClass),
+            [](gpointer klass, gpointer) {
+                auto* provider = GST_DEVICE_PROVIDER_CLASS(klass);
+                provider->probe = probeClickCard;
+                gst_device_provider_class_set_static_metadata(provider, "Click sound card", "Source/Audio",
+                                                              "A device for the tests", "Fusion Live Studio");
+            },
+            sizeof(GstDeviceProvider), nullptr, GTypeFlags(0));
+    }
+    return type;
+}
+
+gboolean registerClickCard(GstPlugin* plugin)
+{
+    return gst_device_provider_register(plugin, "fusionclicksoundcardprovider", GST_RANK_PRIMARY,
+                                        clickCardProviderType());
+}
+
+// Monotonic time of the first click sample in an F32 stereo buffer that starts at startUs,
+// or -1. Only the first loud sample after a quiet one counts (a click spans at most two
+// blocks).
+gint64 findClick(GstBuffer* buffer, gint64 startUs, bool& loud)
+{
+    GstMapInfo map;
+    if (!buffer || !gst_buffer_map(buffer, &map, GST_MAP_READ)) {
+        return -1;
+    }
+    const auto* samples = reinterpret_cast<const float*>(map.data);
+    const std::size_t frames = map.size / (2 * sizeof(float));
+    gint64 found = -1;
+    for (std::size_t i = 0; i < frames; ++i) {
+        const bool now = std::max(std::fabs(samples[2 * i]), std::fabs(samples[2 * i + 1])) > kDetectLevel;
+        if (now && !loud && found < 0) {
+            found = startUs + static_cast<gint64>(i) * 1'000'000 / kSampleRate;
+        }
+        loud = now;
+    }
+    gst_buffer_unmap(buffer, &map);
+    return found;
+}
+
+struct MonitorWatch {
+    bool loud = false;
+};
+
+void onMonitorHandoff(GstElement*, GstBuffer* buffer, GstPad*, gpointer data)
+{
+    auto* watch = static_cast<MonitorWatch*>(data);
+    const gint64 at = findClick(buffer, g_get_monotonic_time(), watch->loud);
+    if (at >= 0) {
+        Clicks& c = clicks();
+        std::lock_guard lock(c.mutex);
+        c.monitorUs.push_back(at);
+    }
+}
+
+// Delay of each arrival after the latest click captured before it (clicks are 500 ms apart).
+std::vector<double> delaysMs(const std::vector<gint64>& captured, const std::vector<gint64>& arrived)
+{
+    std::vector<double> delays;
+    for (gint64 at : arrived) {
+        auto it = std::upper_bound(captured.begin(), captured.end(), at);
+        if (it != captured.begin()) {
+            delays.push_back(static_cast<double>(at - *(it - 1)) / 1000.0);
+        }
+    }
+    return delays;
+}
+
+double median(std::vector<double> values)
+{
+    if (values.empty()) {
+        return -1.0;
+    }
+    std::sort(values.begin(), values.end());
+    return values[values.size() / 2];
+}
+
+void report(const char* stage, const std::vector<double>& delays)
+{
+    if (delays.empty()) {
+        std::cout << "  " << stage << ": no click\n";
+        return;
+    }
+    std::cout << "  " << stage << ": median " << median(delays) << " ms, min "
+              << *std::min_element(delays.begin(), delays.end()) << ", max "
+              << *std::max_element(delays.begin(), delays.end()) << " (" << delays.size() << " clicks)\n";
+}
+
+} // namespace
+
+// How long a sound card's sound takes to be heard on the monitor: from the time its block
+// was captured (its timestamp) to the moment the monitor's sink plays it, with the steps
+// between (the input's sound in the audio hub, the master). The devices' own buffers
+// (capture period, the output device's buffer) come on top on a real computer: a microphone
+// on a USB sound card was heard on the monitor about 110 ms late on Windows (2026-12-29).
+TEST(MonitorLatency, SoundCardToMonitor)
+{
+    ASSERT_TRUE(media::initializeGStreamer());
+    static const bool registered = gst_plugin_register_static(
+        GST_VERSION_MAJOR, GST_VERSION_MINOR, "fusionclicksoundcard", "A click sound card for the tests",
+        registerClickCard, "1.0", "LGPL", "fusion", "fusion", "https://example.invalid");
+    ASSERT_TRUE(registered);
+
+    media::DeviceMonitor cameras(media::DeviceMonitor::Kind::Camera);
+    media::DeviceMonitor microphones(media::DeviceMonitor::Kind::AudioInput);
+    ASSERT_TRUE(microphones.start());
+    ASSERT_TRUE(QTest::qWaitFor(
+        [&]() { return microphones.find(QLatin1String(kClickCardId), QString()).has_value(); }, kTimeoutMs));
+    media::GstInputSourceFactory factory(&cameras, &microphones);
+    const application::InputDefinition input = application::makeInputDefinition(
+        InputType::AudioDevice, QLatin1String(kClickCardName),
+        QJsonObject{{QLatin1String(keys::kDeviceId), QLatin1String(kClickCardId)},
+                    {QLatin1String(keys::kDeviceName), QLatin1String(kClickCardName)}});
+
+    MonitorWatch monitorWatch;
+    bool hubLoud = false;
+    bool masterLoud = false;
+    const auto consumer = factory.audioHub().addConsumer([&](const QUuid& id, GstSample* sample) {
+        const gint64 now = g_get_monotonic_time();
+        GstBuffer* buffer = gst_sample_get_buffer(sample);
+        Clicks& c = clicks();
+        if (id == input.id) {
+            // Available from now on (the card hands its blocks on as they start, see sourceLagMs).
+            const gint64 at = findClick(buffer, now, hubLoud);
+            if (at >= 0) {
+                std::lock_guard lock(c.mutex);
+                c.hubUs.push_back(at);
+            }
+        } else if (id == media::GstAudioEngine::masterBusId()) {
+            const gint64 at = findClick(buffer, now, masterLoud);
+            if (at >= 0) {
+                std::lock_guard lock(c.mutex);
+                c.masterUs.push_back(at);
+            }
+        }
+    });
+
+    media::GstAudioEngine engine(factory.audioHub(), nullptr, QStringLiteral("fakesink"));
+    std::unique_ptr<inputs::InputSource> source = factory.create(input, {640, 360, {30, 1}});
+    source->start();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return source->status() == inputs::InputStatus::Running; }, kTimeoutMs))
+        << source->statusMessage().toStdString();
+    engine.start(kSampleRate);
+    audio::MixState state;
+    audio::ChannelMix channel;
+    channel.id = input.id;
+    state.channels.push_back(channel);
+    state.onAir.push_back(input.id);
+    engine.setState(state);
+    engine.setMonitor({true, {}, 1.0});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.monitorActive(); }, kTimeoutMs));
+    GstElement* sink = engine.monitorSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    g_object_set(sink, "signal-handoffs", TRUE, nullptr);
+    const gulong handler = g_signal_connect(sink, "handoff", G_CALLBACK(onMonitorHandoff), &monitorWatch);
+
+    QTest::qWait(3000); // settle
+    {
+        Clicks& c = clicks();
+        std::lock_guard lock(c.mutex);
+        c.capturedUs.clear();
+        c.hubUs.clear();
+        c.masterUs.clear();
+        c.monitorUs.clear();
+        c.sourceLagMs.clear();
+    }
+    QTest::qWait(10000);
+
+    GstClockTime latency = GST_CLOCK_TIME_NONE;
+    if (GstObject* pipeline = gst_element_get_parent(sink)) {
+        GstQuery* query = gst_query_new_latency();
+        if (gst_element_query(GST_ELEMENT(pipeline), query)) {
+            gboolean live = FALSE;
+            gst_query_parse_latency(query, &live, &latency, nullptr);
+        }
+        gst_query_unref(query);
+        gst_object_unref(pipeline);
+    }
+    g_signal_handler_disconnect(sink, handler);
+    engine.stopBlocking();
+    factory.audioHub().removeConsumer(consumer);
+    source->stopBlocking();
+
+    Clicks& c = clicks();
+    std::lock_guard lock(c.mutex);
+    const auto hub = delaysMs(c.capturedUs, c.hubUs);
+    const auto master = delaysMs(c.capturedUs, c.masterUs);
+    const auto monitor = delaysMs(c.capturedUs, c.monitorUs);
+    std::cout << "Sound card to monitor (" << c.capturedUs.size() << " clicks captured; the card hands its "
+              << "blocks on " << median(c.sourceLagMs) << " ms after their timestamp):\n";
+    report("input in the audio hub", hub);
+    report("master in the audio hub", master);
+    report("played by the monitor's sink", monitor);
+    std::cout << "  audio pipeline latency: "
+              << (GST_CLOCK_TIME_IS_VALID(latency) ? static_cast<double>(latency) / GST_MSECOND : -1.0) << " ms\n";
+
+    ASSERT_GE(c.capturedUs.size(), 15U);
+    // A busy computer (the shared macOS CI runners) delays the last clicks past the end of the
+    // measurement: every click is required only when measuring on request (FUSION_PERF=1).
+    const bool measuring = qEnvironmentVariableIntValue("FUSION_PERF") == 1;
+    EXPECT_GE(monitor.size(), measuring ? c.capturedUs.size() - 2 : c.capturedUs.size() / 2)
+        << "the clicks are heard on the monitor";
+    // The monitor plays at the pipeline's latency: 80 ms until 2026-12-29 (40 ms of mixer
+    // latency, 20 ms of sink deadline, 10 ms blocks of the silence source), now 45 ms.
+    ASSERT_TRUE(GST_CLOCK_TIME_IS_VALID(latency));
+    EXPECT_LE(latency, 50 * GST_MSECOND);
+    EXPECT_LT(median(master), median(monitor)) << "the mix is ready before the monitor plays it";
+    // When the monitor plays depends on how busy the computer is (shared CI runners play it
+    // 20-30 ms later than an idle laptop): measured on request only.
+    if (measuring) {
+        EXPECT_LT(median(monitor), static_cast<double>(latency) / GST_MSECOND + 15.0);
+    }
+}

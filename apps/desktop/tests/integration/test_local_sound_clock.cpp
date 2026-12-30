@@ -13,6 +13,8 @@
 #include <gtest/gtest.h>
 
 #include <mutex>
+#include <utility>
+#include <vector>
 
 using namespace fusion;
 using application::InputType;
@@ -94,15 +96,36 @@ gboolean registerSlowCard(GstPlugin* plugin)
                                         slowCardProviderType());
 }
 
-// Frames of one input's sound that reach the audio hub, and when the first and the last came.
+// Frames of one input's sound that reach the audio hub: the arrival time of each block and
+// the frames that came before it.
 struct SoundCount {
     std::mutex mutex;
     QUuid input;
     bool counting = false;
     quint64 frames = 0;
-    gint64 firstUs = 0;
-    gint64 lastUs = 0;
+    std::vector<std::pair<double, double>> points; // (seconds, frames before the block)
 };
+
+// Frames per second: the slope of the least-squares line through the blocks' arrivals. A busy
+// computer (the shared macOS CI runners) hands blocks on tens of milliseconds late now and
+// then; the first and the last arrival alone moved the rate by up to 0.6 % in 10 s.
+double framesPerSecond(const std::vector<std::pair<double, double>>& points)
+{
+    const auto n = static_cast<double>(points.size());
+    double meanT = 0.0;
+    double meanF = 0.0;
+    for (const auto& [t, f] : points) {
+        meanT += t / n;
+        meanF += f / n;
+    }
+    double num = 0.0;
+    double den = 0.0;
+    for (const auto& [t, f] : points) {
+        num += (t - meanT) * (f - meanF);
+        den += (t - meanT) * (t - meanT);
+    }
+    return den > 0.0 ? num / den : 0.0;
+}
 
 } // namespace
 
@@ -141,13 +164,9 @@ TEST(LocalSoundClock, SlowSoundCardIsResampledToTheComputersClock)
         if (!count.counting) {
             return;
         }
-        const gint64 now = g_get_monotonic_time();
-        if (count.firstUs == 0) {
-            count.firstUs = now; // its frames came before: not counted
-        } else {
-            count.frames += gst_buffer_get_size(buffer) / (2 * sizeof(float));
-        }
-        count.lastUs = now;
+        count.points.emplace_back(static_cast<double>(g_get_monotonic_time()) / 1e6,
+                                  static_cast<double>(count.frames));
+        count.frames += gst_buffer_get_size(buffer) / (2 * sizeof(float));
     });
 
     std::unique_ptr<inputs::InputSource> source = factory.create(input, {640, 360, {30, 1}});
@@ -164,8 +183,8 @@ TEST(LocalSoundClock, SlowSoundCardIsResampledToTheComputersClock)
     {
         std::lock_guard lock(count.mutex);
         count.counting = false;
-        ASSERT_GT(count.lastUs, count.firstUs);
-        rate = static_cast<double>(count.frames) * 1e6 / static_cast<double>(count.lastUs - count.firstUs);
+        ASSERT_GT(count.points.size(), 100U);
+        rate = framesPerSecond(count.points);
     }
     factory.audioHub().removeConsumer(consumer);
     source->stopBlocking();
