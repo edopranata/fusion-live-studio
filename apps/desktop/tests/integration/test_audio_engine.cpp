@@ -16,10 +16,13 @@
 
 #include <iostream>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <thread>
+#include <vector>
 
 using namespace fusion;
 using application::InputType;
@@ -275,6 +278,20 @@ protected:
     QElapsedTimer m_clock;
 };
 
+// An output device that stops taking sound, as wasapi2sink reports it on Windows: the same
+// error twice (AUDCLNT_E_DEVICE_INVALIDATED). Takes the sink (owned).
+void failDevice(GstElement* sink)
+{
+    for (int k = 0; k < 2; ++k) {
+        gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
+                                                             g_error_new_literal(GST_RESOURCE_ERROR,
+                                                                                 GST_RESOURCE_ERROR_WRITE,
+                                                                                 "Failed to write to device"),
+                                                             "test: device invalidated"));
+    }
+    gst_object_unref(sink);
+}
+
 } // namespace
 
 TEST_F(AudioEngineTest, RunsAndPublishesSilentMasterWithoutChannels)
@@ -397,11 +414,7 @@ TEST_F(AudioEngineTest, MonitorComesBackAfterItsDeviceFailed)
 
     GstElement* sink = m_engine->monitorSinkForTests();
     ASSERT_NE(sink, nullptr);
-    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
-                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
-                                                                             "Failed to write to device"),
-                                                         "test: device invalidated"));
-    gst_object_unref(sink);
+    failDevice(sink);
     EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->monitorActive(); }, 2000)) << "goes on without it";
     EXPECT_TRUE(waitForMaster(kAudible)) << "the mix keeps going";
     EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, 4000)) << "tried again by itself";
@@ -441,14 +454,90 @@ TEST_F(AudioEngineTest, MasterOutputComesBackAfterItsDeviceFailed)
     ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, kTimeoutMs));
     GstElement* sink = m_engine->masterOutputSinkForTests();
     ASSERT_NE(sink, nullptr);
-    gst_element_post_message(sink, gst_message_new_error(GST_OBJECT(sink),
-                                                         g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE,
-                                                                             "Failed to write to device"),
-                                                         "test: device invalidated"));
-    gst_object_unref(sink);
+    failDevice(sink);
     EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->masterOutputActive(); }, 2000)) << "goes on without it";
     EXPECT_TRUE(waitForMaster(kAudible)) << "the stream's master keeps going";
     EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->masterOutputActive(); }, 4000)) << "tried again by itself";
+    EXPECT_TRUE(waitForMaster(kAudible));
+    EXPECT_EQ(m_engine->status(), AudioStatus::Running) << m_engine->statusMessage().toStdString();
+}
+
+// How long after its running time each block reaches the monitor's sink, which plays it then
+// (its handoff comes after the sink waited for the clock); ms of the blocks seen in `ms`.
+struct RenderLag {
+    std::mutex mutex;
+    std::vector<double> ms;
+};
+
+void onMonitorHandoff(GstElement* sink, GstBuffer* buffer, GstPad* pad, gpointer data)
+{
+    auto* lag = static_cast<RenderLag*>(data);
+    GstEvent* event = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+    GstClock* clock = gst_element_get_clock(sink);
+    if (event && clock && GST_BUFFER_PTS_IS_VALID(buffer)) {
+        const GstSegment* segment = nullptr;
+        gst_event_parse_segment(event, &segment);
+        const GstClockTime runningTime = gst_segment_to_running_time(segment, GST_FORMAT_TIME, GST_BUFFER_PTS(buffer));
+        const GstClockTime now = gst_clock_get_time(clock) - gst_element_get_base_time(sink);
+        if (GST_CLOCK_TIME_IS_VALID(runningTime)) {
+            std::lock_guard lock(lag->mutex);
+            lag->ms.push_back((static_cast<double>(now) - static_cast<double>(runningTime)) / GST_MSECOND);
+        }
+    }
+    if (event) {
+        gst_event_unref(event);
+    }
+    if (clock) {
+        gst_object_unref(clock);
+    }
+}
+
+// A monitor switched on (or to another device) while the mix runs joins a running pipeline,
+// whose sinks got its latency when it started. Without it, the new sink played each block at
+// its running time, with no room for the mix's own time: a device clock a little ahead then put
+// the sound behind what the device had played, and the sink wrote silence from then on
+// (user's log 2026-12-29: the laptop's speakers silent as the monitor until a restart).
+TEST_F(AudioEngineTest, MonitorSwitchedOnWhileTheMixRunsPlaysWithThePipelinesLatency)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    ASSERT_TRUE(waitForMaster(kAudible));
+
+    m_engine->setMonitor({true, {}, 0.5});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
+    GstElement* sink = m_engine->monitorSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    GstObject* pipeline = gst_element_get_parent(sink);
+    ASSERT_NE(pipeline, nullptr);
+    GstQuery* query = gst_query_new_latency();
+    ASSERT_TRUE(gst_element_query(GST_ELEMENT(pipeline), query));
+    gboolean live = FALSE;
+    GstClockTime latency = 0;
+    gst_query_parse_latency(query, &live, &latency, nullptr);
+    gst_query_unref(query);
+    gst_object_unref(pipeline);
+    ASSERT_TRUE(live);
+    const double latencyMs = static_cast<double>(latency) / GST_MSECOND;
+    ASSERT_GE(latencyMs, 10.0) << "the mix has a latency to keep";
+
+    RenderLag lag;
+    g_object_set(sink, "signal-handoffs", TRUE, nullptr);
+    const gulong handler = g_signal_connect(sink, "handoff", G_CALLBACK(onMonitorHandoff), &lag);
+    QTest::qWait(1000);
+    g_signal_handler_disconnect(sink, handler);
+    gst_object_unref(sink);
+
+    std::vector<double> ms;
+    {
+        std::lock_guard lock(lag.mutex);
+        ms = lag.ms;
+    }
+    ASSERT_GE(ms.size(), 20U);
+    std::sort(ms.begin(), ms.end());
+    const double median = ms[ms.size() / 2];
+    EXPECT_GE(median, latencyMs - 5.0) << "pipeline latency " << latencyMs << " ms";
+    EXPECT_LE(median, latencyMs + 30.0) << "pipeline latency " << latencyMs << " ms";
 }
 
 // "Default output" follows the system's choice while running (a sound card chosen in the

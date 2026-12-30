@@ -601,6 +601,32 @@ void DeviceMonitor::refresh()
         return false;
     };
 
+    // The devices that stay keep their places, new ones come last: the system and the polled
+    // providers list them in another order now and then, and a list shown in a menu stays as
+    // it is when nothing came or went (no devicesChanged). A menu item picked by its index
+    // then named another device (user's check 2026-12-29: the monitor went to a sound card's
+    // playback channel instead of the ASIO driver clicked).
+    {
+        std::vector<Entry> ordered;
+        ordered.reserve(current.size());
+        std::vector<bool> taken(current.size(), false);
+        for (const Entry& old : m_entries) {
+            for (std::size_t i = 0; i < current.size(); ++i) {
+                if (!taken[i] && current[i].info == old.info) {
+                    taken[i] = true;
+                    ordered.push_back(std::move(current[i]));
+                    break;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < current.size(); ++i) {
+            if (!taken[i]) {
+                ordered.push_back(std::move(current[i]));
+            }
+        }
+        current = std::move(ordered);
+    }
+
     QList<MediaDevice> added;
     QList<MediaDevice> removed;
     for (const Entry& entry : current) {

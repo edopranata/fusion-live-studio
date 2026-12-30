@@ -127,6 +127,7 @@ public:
     // Cameras: the running mode sends JPEG pictures (MJPEG), decoded here.
     [[nodiscard]] bool decodesJpeg() const { return m_decodesJpeg; }
     void handleFrame(const QVideoFrame& frame);
+    void handleSteadySound();
     void handleBusMessage(GstMessage* message);
     // Playlist: the file prepared to follow is heard now.
     void onTrackStarted();
