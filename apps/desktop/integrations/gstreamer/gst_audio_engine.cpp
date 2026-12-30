@@ -72,6 +72,12 @@ constexpr GstClockTime kSilenceBlock = 5 * GST_MSECOND;
 // processing deadline, 20 ms by default, part of the pipeline's latency). Only a queue, a
 // volume and a converter come before it.
 constexpr GstClockTime kOutputDeadline = 10 * GST_MSECOND;
+// Buffer a low-latency sound device asks for (audiobasesink's buffer-time, 200 ms by default).
+// A device opened by its id gets the shortest buffer of IAudioClient3 anyway (22 ms on a USB
+// sound card); the default output (Windows' default device, followed when it changes) has no
+// IAudioClient3 and took the 200 ms: the monitor came that much later on the default output
+// than on the same card chosen by name (user's check 2026-12-30). 20 ms gives it 22 ms too.
+constexpr gint64 kLowLatencyBufferUs = 20000;
 constexpr GstClockTime kLevelInterval = 50 * GST_MSECOND;
 // Meters fall back to silence when their level element has not reported for this long.
 constexpr auto kLevelStale = std::chrono::milliseconds(300);
@@ -1887,6 +1893,9 @@ void setOutputLatency(GstElement* sink)
         g_object_set(sink, "processing-deadline", static_cast<guint64>(kOutputDeadline), nullptr);
         if (hasProperty(sink, "low-latency")) {
             g_object_set(sink, "low-latency", TRUE, nullptr);
+            if (hasProperty(sink, "buffer-time")) {
+                g_object_set(sink, "buffer-time", kLowLatencyBufferUs, nullptr);
+            }
         }
     } else if (GST_IS_BIN(sink)) {
         g_signal_connect(sink, "deep-element-added",

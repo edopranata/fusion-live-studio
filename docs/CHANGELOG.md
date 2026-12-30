@@ -20,7 +20,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   the previous one starts again at its arrival; an input is still taken as stopped (silence in
   its place) only after 30 ms without sound, as busy computers deliver blocks that much apart
   now and then. Sound devices (WASAPI on Windows) open in
-  their shortest period ("low latency" in the log), the default output too. The stream and
+  their shortest period ("low latency" in the log), the default output too; the default output
+  (Windows' default device, which has no shortest period) asks for a 20 ms buffer instead of
+  200 ms, so it plays as soon as the same card chosen by name. The stream and
   the recording are not changed: they take the mix as soon as it is made. Checked with a USB
   sound card's microphone on its headphone output: the delay is hardly noticeable now, no
   breaks.
