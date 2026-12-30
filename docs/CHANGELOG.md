@@ -20,6 +20,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   first two channels). "Realtek ASIO" is no longer listed: a layer over the laptop's own
   sound chip that holds the speakers while it is loaded, and once crashed Fusion; use the
   speakers themselves (WASAPI) instead.
+  Known limit, Maono P2 (driver of ProStudio): while its ASIO driver runs, the card's Windows
+  outputs (HP Out, default output) go silent, and its ASIO output was not heard on HP Out
+  either, even from GStreamer alone; its ASIO input works. Use the P2 through its Windows
+  devices (low latency) rather than its ASIO driver.
 - Remote guest: a guest at 1080p sends at the bit rate of the chosen quality from the first
   seconds instead of going down to 320x180 at about 0.3 Mbit/s for half a minute. The
   answer to the guest now takes the transport-wide congestion control header extension of
