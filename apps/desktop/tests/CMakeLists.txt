@@ -107,6 +107,7 @@ add_executable(fusion_integration_tests
     integration/test_camera_mjpeg.cpp
     integration/test_audio_device_input.cpp
     integration/test_camera_sound.cpp
+    integration/test_local_sound_clock.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_playlist.cpp
     integration/test_sound_picture.cpp

@@ -23,6 +23,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   2 s after a start, trusts it after 10 s, keeps it across restarts, and catches up on what
   is ahead or behind by at most 0.3 %. The log's "sound clock" gives the measured clock; it
   said 2.041 % (the limit) on a phone over Wi-Fi.
+- Audio: the sound of a USB camera, a USB microphone or a sound card no longer falls behind
+  the mix. Their sample clock is the device's own and runs a little slow or fast against
+  the computer's (0.009–0.01 % measured), which the audio engine follows: the master's
+  sound came about 1 ms later every 10 s, up to 50 ms, and the device's sound jumped by
+  30 ms every few minutes. Their sound is now resampled to the computer's clock, as an IP
+  camera's already was; the mix stays at 2–4 ms (10 minutes with a USB sound card), and the
+  log gives each device's "sound clock" once a minute.
 - Audio: a sound card that stops taking sound while the master output or the monitor plays
   on it (on Windows: "Failed to write to device", for example when its control software
   rearranges its devices) no longer stops the whole audio engine. The output is tried again
