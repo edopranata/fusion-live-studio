@@ -10,6 +10,23 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   after the first picture, then every 30 s, its pictures per second and the bit rate of its
   packets. The quality chosen in the Remote Guest dialog can be checked in the log.
 
+### Changed
+- Audio: the monitor and the master output play the mix sooner. A microphone heard on the
+  monitor came about 110 ms after it was captured on Windows (with a USB sound card); Fusion
+  itself took 82 ms of it, of which the mix needed 12 and the rest was reserve.
+  The mixers now wait 20 ms for late input blocks (was 40), output devices get 10 ms to
+  process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): 47 ms
+  from capture to the monitor's sink. An input block more than 15 ms (was 30) off the end of
+  the previous one starts again at its arrival; an input is still taken as stopped (silence in
+  its place) only after 30 ms without sound, as busy computers deliver blocks that much apart
+  now and then. Sound devices (WASAPI on Windows) open in
+  their shortest period ("low latency" in the log), the default output too; the default output
+  (Windows' default device, which has no shortest period) asks for a 20 ms buffer instead of
+  200 ms, so it plays as soon as the same card chosen by name. The stream and
+  the recording are not changed: they take the mix as soon as it is made. Checked with a USB
+  sound card's microphone on its headphone output: the delay is hardly noticeable now, no
+  breaks.
+
 ### Fixed
 - Tests: `LocalSoundClock` measures the sound's rate from all its blocks (least squares)
   instead of the first and the last; on the busy macOS CI runners one late block moved the
