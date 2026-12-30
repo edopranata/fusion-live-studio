@@ -590,7 +590,7 @@ Panel {
                                 checkable: false
                                 checked: strip.model.fxActive
                                 onClicked: fxDialog.openFor(strip.model.inputId, strip.model.name)
-                                ToolTip.text: qsTr("Noise gate, equalizer, compressor and delay")
+                                ToolTip.text: qsTr("Input channels, noise gate, equalizer, compressor and delay")
                             }
                         }
                         // Routing: the buses this channel feeds.

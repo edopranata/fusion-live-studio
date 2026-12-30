@@ -138,9 +138,13 @@ defaults are stored):
 |---|---|---|
 | id | TEXT PK | UUID |
 | input_id | TEXT FK → inputs.id | ON DELETE CASCADE |
-| kind | TEXT | `gate`, `eq`, `compressor`; UNIQUE `(input_id, kind)` |
+| kind | TEXT | `gate`, `eq`, `compressor`, `channels`; UNIQUE `(input_id, kind)` |
 | enabled | INTEGER | 0/1 |
-| settings | TEXT | JSON: gate `{threshold_db}`, eq `{low_db, mid_db, high_db}`, compressor `{threshold_db, ratio, makeup_db}` |
+| settings | TEXT | JSON: gate `{threshold_db}`, eq `{low_db, mid_db, high_db}`, compressor `{threshold_db, ratio, makeup_db}`, channels `{mode}` |
+
+The `channels` row (no migration, 2026-12-29) holds the input channels of the channel:
+`mode` is `left` or `right` (one side of the input on both sides); no row means stereo.
+Older versions ignore the kind; an unknown mode is read as stereo.
 
 Files with schema version 7 are upgraded when opened: every channel goes to the master
 only, centered, without delay or filters; Bus A and Bus B at 0 dB; stream and recording

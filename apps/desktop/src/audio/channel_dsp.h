@@ -31,7 +31,8 @@ private:
     std::array<double, 2> m_z1{}, m_z2{};
 };
 
-// Gate → 3-band EQ → compressor → balance (pan) of one channel.
+// Input channels (stereo, left or right only) → gate → 3-band EQ → compressor → balance
+// (pan) of one channel.
 class ChannelProcessor {
 public:
     static constexpr double kEqLowHz = 120.0;
@@ -45,10 +46,11 @@ public:
     static constexpr double kCompressorAttackMs = 10.0;
     static constexpr double kCompressorReleaseMs = 150.0;
 
-    // Uses the pan, eq, compressor and gate fields of audio.
+    // Uses the channels, pan, eq, compressor and gate fields of audio.
     void configure(int sampleRate, const application::ChannelAudio& audio);
     void process(float* interleavedStereo, std::size_t frames);
-    // True when process() changes the signal (any filter on, or pan off centre).
+    // True when process() changes the signal (one side only, any filter on, or pan off
+    // centre).
     [[nodiscard]] bool active() const;
     // Current compressor gain reduction (dB, ≥ 0) and whether the gate is closed.
     [[nodiscard]] double gainReductionDb() const { return m_reductionDb; }
