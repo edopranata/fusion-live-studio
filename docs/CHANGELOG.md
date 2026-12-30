@@ -28,6 +28,19 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Windows: a sound card in use no longer breaks off whenever a device list is made. To
+  list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
+  plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
+  inputs and outputs for a few seconds (a Maono P2: "device invalidated" on its microphone
+  and headphones each time; a listing without ASIO left it alone). Fusion now lists the ASIO
+  drivers from the registry and loads a driver only when an input or output uses it (its
+  first two channels). "Realtek ASIO" is no longer listed: a layer over the laptop's own
+  sound chip that holds the speakers while it is loaded, and once crashed Fusion; use the
+  speakers themselves (WASAPI) instead.
+  Known limit, Maono P2 (driver of ProStudio): while its ASIO driver runs, the card's Windows
+  outputs (HP Out, default output) go silent, and its ASIO output was not heard on HP Out
+  either, even from GStreamer alone; its ASIO input works. Use the P2 through its Windows
+  devices (low latency) rather than its ASIO driver.
 - Tests: `LocalSoundClock` measures the sound's rate from all its blocks (least squares)
   instead of the first and the last; on the busy macOS CI runners one late block moved the
   rate by up to 0.6 % and the test failed on main.

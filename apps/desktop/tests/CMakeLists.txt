@@ -116,6 +116,7 @@ add_executable(fusion_integration_tests
     integration/test_sample_lag.cpp
     integration/test_single_instance.cpp
     integration/test_midi_input.cpp
+    integration/test_asio_devices.cpp
     integration/test_recording_sync.cpp
     integration/test_program_output.cpp
     integration/test_scene_source.cpp
