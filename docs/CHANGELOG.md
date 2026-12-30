@@ -28,6 +28,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Tests: `LocalSoundClock` measures the sound's rate from all its blocks (least squares)
+  instead of the first and the last; on the busy macOS CI runners one late block moved the
+  rate by up to 0.6 % and the test failed on main.
 - Remote guest: a guest at 1080p sends at the bit rate of the chosen quality from the first
   seconds instead of going down to 320x180 at about 0.3 Mbit/s for half a minute. The
   answer to the guest now takes the transport-wide congestion control header extension of
