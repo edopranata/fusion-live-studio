@@ -18,10 +18,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Audio: the monitor and the master output play the mix sooner. A microphone heard on the
   monitor came about 110 ms after it was captured on Windows (with a USB sound card); Fusion
   itself took 82 ms of it, of which the mix needed 12 and the rest was reserve.
-  The mixers now wait 20 ms for late input blocks (was 40), output devices get 10 ms to
-  process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): 47 ms
-  from capture to the monitor's sink. An input block more than 15 ms (was 30) off the end of
-  the previous one starts again at its arrival; an input is still taken as stopped (silence in
+  The mixers now wait 30 ms for late input blocks (was 40), output devices get 10 ms to
+  process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): about
+  57 ms from capture to the monitor's sink. An input block more than 25 ms (was 30) off the
+  end of the previous one starts again at its arrival (at 15 ms, a remote guest's sound over
+  Wi-Fi, in 20 ms blocks, clicked); an input is still taken as stopped (silence in
   its place) only after 30 ms without sound, as busy computers deliver blocks that much apart
   now and then. Sound devices (WASAPI on Windows) open in
   their shortest period ("low latency" in the log), the default output too; the default output
