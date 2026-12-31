@@ -9,6 +9,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   first comes and whenever it changes ("Remote guest … picture is now 1920x1080"), and 10 s
   after the first picture, then every 30 s, its pictures per second and the bit rate of its
   packets. The quality chosen in the Remote Guest dialog can be checked in the log.
+- Remote guest: a guest that offers its picture in H.264 before VP8 (Fusion Live Camera on
+  a phone with a hardware H.264 encoder) sends H.264, decoded on this computer (VideoToolbox
+  on macOS); Program still goes back to it as VP8. The answer now names that H.264 payload
+  first: webrtcbin answered only VP8, the codec of the return feed, so such a phone had to
+  encode VP8 in software and lowered its picture to keep up. Browsers name VP8 first: their
+  calls stay as before. Without an H.264 decoder the host answers VP8, with a warning in
+  the log.
 - Audio mixer: each channel's FX dialog chooses the input channels: Stereo, Left only
   (mono) or Right only (mono). A microphone on the first jack of a stereo sound card (a
   Maono P2's "In 1/2") was heard on the left only; Left only plays it on both sides. Applied
