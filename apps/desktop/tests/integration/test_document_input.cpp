@@ -425,7 +425,8 @@ TEST_F(PresentationInputTest, ANoticeIsShownAndReloadConvertsAgain)
         m_program.notice.clear();
     }
     m_source->reload();
-    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_program.runs == 2 && m_source->statusMessage().isEmpty(); }, kTimeoutMs));
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return m_program.runs == 2 && m_source->statusMessage().isEmpty(); }, kTimeoutMs))
+        << "runs " << m_program.runs << ", message: " << m_source->statusMessage().toStdString();
     m_source->reload(); // nothing to improve any more
     QTest::qWait(200);
     EXPECT_EQ(m_program.runs, 2);

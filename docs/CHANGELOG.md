@@ -32,6 +32,17 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Windows: a presentation shown on air can be converted again (Reload). The PDF on air was
+  kept open, and Windows does not replace an open file: "The converted presentation … cannot
+  be stored". Documents are now read into memory to be shown, so the file stays free (also a
+  PDF the user edits while Fusion shows it). `PresentationInputTest.ANoticeIsShownAndReloadConvertsAgain`
+  runs in Windows CI again.
+- Tests on Windows: the web page tests (browser, text, presentation) run on the graphics
+  card with Direct3D where the computer has one (minimal platform, no window); with the
+  offscreen platform Chromium got no graphics context and 13 tests failed on a laptop with a
+  graphics card. CI runners have none and keep the offscreen platform. Still failing on that
+  laptop: `BrowserInputTest.ClicksForwardedFromAnotherWindowReachThePage` (the click does not
+  reach the page, also on the native platform; to be looked at).
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
   plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
