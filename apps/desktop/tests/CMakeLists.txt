@@ -173,6 +173,8 @@ if(WIN32)
     # The virtual camera's component, loaded from next to the tests.
     target_sources(fusion_integration_tests PRIVATE integration/test_virtual_camera.cpp)
     target_link_libraries(fusion_integration_tests PRIVATE fusion_vcam_shared mfplat mfuuid)
+    # test_main: is there a graphics card for the web page tests (DXGI)?
+    target_link_libraries(fusion_integration_tests PRIVATE dxgi)
     add_dependencies(fusion_integration_tests fusion_vcam)
 endif()
 if(FUSION_HAS_PDF)
