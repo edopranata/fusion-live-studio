@@ -50,11 +50,14 @@ constexpr int kOutputRetryMs[] = {1000, 3000, 10000, 30000, 60000};
 // come later than the continuation of the previous one, never for a block's own length. It
 // is part of what the monitor and the master output wait before they play (the pipeline's
 // latency): 40 ms until 2026-12-29, when a microphone heard on the monitor came about 110 ms
-// late on Windows.
-constexpr GstClockTime kMixerLatency = 20 * GST_MSECOND;
+// late on Windows. Not lower than 30 ms: it must stay above kResyncThreshold.
+constexpr GstClockTime kMixerLatency = 30 * GST_MSECOND;
 // An input block whose arrival time deviates more than this from the continuation of the
 // previous block is restamped at its arrival time (below kMixerLatency, so it is never late).
-constexpr GstClockTime kResyncThreshold = 15 * GST_MSECOND;
+// Above one block of a network source: a remote guest's sound comes in 20 ms Opus blocks, one
+// of which often arrives a block late over Wi-Fi; at 15 ms each of those was a restamp, heard
+// as a small click (up to 54 in 10 s, user's check 2026-12-30).
+constexpr GstClockTime kResyncThreshold = 25 * GST_MSECOND;
 // An input whose sound stops coming for longer than this (a failing source, a muted remote
 // microphone) is filled with silence up to the present, every output block, until its sound
 // comes back: the mixers would otherwise wait their whole latency for it on every block.
