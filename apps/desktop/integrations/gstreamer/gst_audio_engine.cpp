@@ -3,6 +3,7 @@
 #include "audio/channel_dsp.h"
 #include "core/lag_stats.h"
 #include "core/logging.h"
+#include "gstreamer/audio_thread_priority.h"
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_runtime.h"
 #include "gstreamer/gst_utils.h"
@@ -660,6 +661,9 @@ GstBusSyncReply onBusMessage(GstBus*, GstMessage* message, gpointer data)
     switch (GST_MESSAGE_TYPE(message)) {
     case GST_MESSAGE_ELEMENT:
         storeLevel(shared, message); // on the streaming thread: meters never wait for the UI
+        return dropBusMessage(message);
+    case GST_MESSAGE_STREAM_STATUS:
+        applyAudioThreadPriority(message); // on the thread it describes
         return dropBusMessage(message);
     case GST_MESSAGE_ERROR:
     case GST_MESSAGE_APPLICATION:

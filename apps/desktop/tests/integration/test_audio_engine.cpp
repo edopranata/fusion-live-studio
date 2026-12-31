@@ -1,4 +1,5 @@
 #include "audio/mix_state.h"
+#include "gstreamer/audio_thread_priority.h"
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_input_source_factory.h"
@@ -303,6 +304,70 @@ TEST_F(AudioEngineTest, RunsAndPublishesSilentMasterWithoutChannels)
     ASSERT_TRUE(QTest::qWaitFor([&]() { return m_masterBlocks.load() >= 20; }, kTimeoutMs));
     EXPECT_LT(loudest(m_engine->levels().master), kSilent);
     EXPECT_LT(m_firstLoudMs.load(), 0);
+}
+
+// The mixing threads run with a raised priority while the mix runs and give it back when
+// it stops (the task pool runs other pipelines on the same threads).
+TEST_F(AudioEngineTest, MixingThreadsHaveAudioPriorityWhileTheMixRuns)
+{
+    m_engine->start(kSampleRate);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
+                                kTimeoutMs))
+        << m_engine->statusMessage().toStdString();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_masterBlocks.load() >= 20; }, kTimeoutMs));
+#ifdef _WIN32
+    std::cout << "  audio threads with a raised priority: " << media::raisedAudioThreads() << "\n";
+    EXPECT_GT(media::raisedAudioThreads(), 0);
+#endif
+    m_engine->stopBlocking();
+    EXPECT_EQ(media::raisedAudioThreads(), 0);
+}
+
+// An input with sound and pictures (a test pattern with its tone) runs its threads with a
+// raised priority, and gives it back when it stops.
+TEST_F(AudioEngineTest, InputWithSoundHasMediaPriorityWhileItRuns)
+{
+    addTone();
+    ASSERT_TRUE(QTest::qWaitFor(
+        [&]() { return m_sources.back()->status() == inputs::InputStatus::Running; }, kTimeoutMs));
+#ifdef _WIN32
+    std::cout << "  input threads with a raised priority: " << media::raisedAudioThreads() << "\n";
+    EXPECT_GT(media::raisedAudioThreads(), 0);
+#endif
+    m_sources.back()->stopBlocking();
+    EXPECT_EQ(media::raisedAudioThreads(), 0);
+}
+
+// A raised thread can make threads: GLib gives a new thread its creator's priority and
+// aborts the application if Windows refuses it (it did with MMCSS, 2026-12-30: a clip's
+// decoder made a thread from an input's streaming thread).
+TEST(AudioThreadPriority, ARaisedThreadCanMakeThreads)
+{
+    ASSERT_TRUE(media::initializeGStreamer().hasValue());
+    GstElement* owner = gst_element_factory_make("fakesrc", nullptr);
+    ASSERT_NE(owner, nullptr);
+    bool made = false;
+    std::thread streaming([&]() {
+        GstMessage* enter = gst_message_new_stream_status(GST_OBJECT(owner),
+                                                          GST_STREAM_STATUS_TYPE_ENTER, owner);
+        media::applyAudioThreadPriority(enter);
+#ifdef _WIN32
+        EXPECT_EQ(media::raisedAudioThreads(), 1);
+#endif
+        GThread* child = g_thread_new("child", [](gpointer) -> gpointer { return nullptr; },
+                                      nullptr);
+        g_thread_join(child);
+        made = true;
+        GstMessage* leave = gst_message_new_stream_status(GST_OBJECT(owner),
+                                                          GST_STREAM_STATUS_TYPE_LEAVE, owner);
+        media::applyAudioThreadPriority(leave);
+        gst_message_unref(enter);
+        gst_message_unref(leave);
+    });
+    streaming.join();
+    EXPECT_TRUE(made);
+    EXPECT_EQ(media::raisedAudioThreads(), 0);
+    gst_object_unref(owner);
 }
 
 TEST_F(AudioEngineTest, ToneOnAirReachesMasterAndChannelMeter)
@@ -1127,13 +1192,22 @@ TEST_F(AudioEngineTest, GuestsJoinAndLeaveTheMixWithoutInterruptingIt)
     std::atomic<int> benBlocks{0};
     std::atomic<float> annHears{0.0F};
     std::atomic<float> benHears{0.0F};
+    std::atomic<float> benLoudest{0.0F}; // the loudest of Ben's blocks since it was last reset
+    std::atomic<int> benSilent{0};       // Ben's blocks without sound since then
     const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& id, GstSample* sample) {
         if (id == application::mixMinusHubId(ann)) {
             annBlocks.fetch_add(1);
             annHears.store(samplePeak(sample));
         } else if (id == application::mixMinusHubId(ben)) {
             benBlocks.fetch_add(1);
-            benHears.store(samplePeak(sample));
+            const float peak = samplePeak(sample);
+            benHears.store(peak);
+            if (peak > benLoudest.load()) {
+                benLoudest.store(peak);
+            }
+            if (peak <= 0.05F) {
+                benSilent.fetch_add(1);
+            }
         }
     });
     m_engine->setMonitor({true, {}, 0.5});
@@ -1174,10 +1248,15 @@ TEST_F(AudioEngineTest, GuestsJoinAndLeaveTheMixWithoutInterruptingIt)
     QTest::qWait(300);
     const int annLast = annBlocks.load();
     const int benLast = benBlocks.load();
+    benLoudest.store(0.0F);
+    benSilent.store(0);
     QTest::qWait(500);
     EXPECT_EQ(annBlocks.load(), annLast);
     EXPECT_GT(benBlocks.load(), benLast + 30);
-    EXPECT_GT(benHears.load(), 0.05F);
+    // Over the half second, not the last block alone: a busy CI runner gave one silent block
+    // just then (macOS and Linux, 2026-12-30/31). More than 5 (50 ms) is a break Ben hears.
+    EXPECT_GT(benLoudest.load(), 0.05F) << "Ben hears the host";
+    EXPECT_LE(benSilent.load(), 5) << "Ben's blocks without sound after Ann left";
 
     std::cout << "[audio] longest pause of the master while guests came and went: " << m_masterMaxGapMs.load()
               << " ms\n";
