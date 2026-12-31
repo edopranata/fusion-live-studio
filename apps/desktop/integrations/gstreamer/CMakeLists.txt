@@ -18,6 +18,8 @@ add_library(fusion_gstreamer STATIC
     gst_utils.cpp
     sample_hub.h
     sample_hub.cpp
+    audio_thread_priority.h
+    audio_thread_priority.cpp
     gst_audio_engine.h
     gst_audio_engine.cpp
     bgra_to_nv12.h

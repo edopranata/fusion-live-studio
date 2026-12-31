@@ -143,6 +143,7 @@ Result<void> AppSettings::load()
     m_data.midiPort = midi.value(QStringLiteral("port")).toString();
     m_data.midiMappings = midi.value(QStringLiteral("mappings")).toArray();
     setGuestPort(root.value(QStringLiteral("remote_guest")).toObject().value(QStringLiteral("port")).toInt(7443));
+    m_data.asioChannels = root.value(QStringLiteral("asio_channels")).toObject();
     return {};
 }
 
@@ -204,6 +205,7 @@ Result<void> AppSettings::save() const
     root.insert(QStringLiteral("midi"), QJsonObject{{QStringLiteral("port"), m_data.midiPort},
                                                     {QStringLiteral("mappings"), m_data.midiMappings}});
     root.insert(QStringLiteral("remote_guest"), QJsonObject{{QStringLiteral("port"), m_data.guestPort}});
+    root.insert(QStringLiteral("asio_channels"), m_data.asioChannels);
 
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -326,6 +328,14 @@ void AppSettings::setNdiOutputName(const QString& name)
 {
     const QString simplified = name.simplified();
     m_data.ndiOutputName = simplified.isEmpty() ? AppSettingsData{}.ndiOutputName : simplified;
+}
+
+void AppSettings::setAsioChannels(const QString& clsid, const QString& driver, const QStringList& inputs,
+                                  const QStringList& outputs)
+{
+    m_data.asioChannels.insert(clsid, QJsonObject{{QStringLiteral("driver"), driver},
+                                                  {QStringLiteral("inputs"), QJsonArray::fromStringList(inputs)},
+                                                  {QStringLiteral("outputs"), QJsonArray::fromStringList(outputs)}});
 }
 
 } // namespace fusion::core

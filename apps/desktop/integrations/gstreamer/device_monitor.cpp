@@ -323,6 +323,11 @@ void DeviceMonitor::rescan()
         refresh();
         return;
     }
+    // The monitor's own list now: a provider that changed its devices without the monitor
+    // passing it on is listed (user's check 2026-12-31: the ASIO channels were read, the
+    // output list showed their pairs, the input list stayed as it was). The poll may also be
+    // running already, and then does not list again.
+    refresh();
     poll(true);
 }
 

@@ -1,6 +1,7 @@
 #include "document/document_thumbnails.h"
 
 #include "application/input_definition.h"
+#include "document/pdf_file.h"
 #include "document/presentation_converter.h"
 
 #include <QPainter>
@@ -45,8 +46,10 @@ public:
         const QString path = m_converter && application::isPresentationFile(file) ? m_converter->shown(file) : file;
         if (path != m_path || !m_document) {
             m_path = path;
+            m_document.reset(); // before its data
+            m_data = std::make_unique<QBuffer>();
             m_document = std::make_unique<QPdfDocument>();
-            if (m_document->load(path) != QPdfDocument::Error::None) {
+            if (loadPdf(*m_document, *m_data, path) != QPdfDocument::Error::None) {
                 m_document.reset();
                 return {};
             }
@@ -69,6 +72,7 @@ public:
 private:
     PresentationConverter* m_converter;
     QString m_path;
+    std::unique_ptr<QBuffer> m_data; // the PDF in memory, before m_document (destroyed after it)
     std::unique_ptr<QPdfDocument> m_document;
 };
 

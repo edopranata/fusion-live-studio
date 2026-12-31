@@ -346,9 +346,22 @@ Stored in the platform config directory
   "last_project_directory": "/path",
   "default_video": { "width": 1920, "height": 1080, "fps": 30 },
   "audio_monitor": { "enabled": true, "device_id": "", "volume": 1, "source": "master" },
-  "ndi_output": { "name": "Fusion Live Studio" }
+  "ndi_output": { "name": "Fusion Live Studio" },
+  "asio_channels": {
+    "{568C8866-6963-470E-B451-3A2A457F36DB}": {
+      "driver": "Maono ASIO",
+      "inputs": ["In 1", "In 2", "Playback 1", "Playback 2"],
+      "outputs": ["HP Out 1", "HP Out 2", "Stream Out 1", "Stream Out 2"]
+    }
+  }
 }
 ```
+
+`asio_channels` (Windows) keeps the channel names of the ASIO drivers, by the driver's CLSID,
+as read with *Add Input › Read ASIO channels*. A driver with names is listed once per pair of
+its channels ("Maono ASIO · Stream Out 1/2"); its first pair keeps the driver's name as its
+device id, so devices chosen before the channels were read stay chosen. Missing: the driver's
+first two channels only.
 
 `ndi_output.name` is the NDI source name of the program output (an empty name falls back to
 the default); the output itself is never started automatically.

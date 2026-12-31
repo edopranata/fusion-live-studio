@@ -12,7 +12,7 @@ import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraVideoCapturer
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
-import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.GuestVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -36,7 +36,8 @@ import kotlin.coroutines.resumeWithException
 /**
  * One call to the host: this phone's camera and microphone go to the host, and the host sends
  * the show back (Program, and its sound without this guest's own: mix-minus). Built like the
- * desktop's guest page: one bundle, sendrecv transceivers with VP8 and Opus first, the offer
+ * desktop's guest page: one bundle, sendrecv transceivers with VP8 (H.264 if this phone encodes
+ * it in hardware) and Opus first, the offer
  * sent once the network addresses are gathered (the host does not take trickled candidates).
  *
  * Create it, call [start] (camera), [createOffer], then [acceptAnswer] with the host's answer;
@@ -57,6 +58,7 @@ class CallSession(
     val eglBase: EglBase = EglBase.create()
 
     private val factory: PeerConnectionFactory
+    private val encoders: GuestVideoEncoderFactory
     private var capturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var videoSource: VideoSource? = null
@@ -78,13 +80,14 @@ class CallSession(
 
     init {
         initializeOnce(context)
+        encoders = GuestVideoEncoderFactory(eglBase.eglBaseContext)
         val audio = JavaAudioDeviceModule.builder(context)
             .setUseHardwareAcousticEchoCanceler(true) // the show's sound plays on this phone
             .setUseHardwareNoiseSuppressor(true)
             .createAudioDeviceModule()
         factory = PeerConnectionFactory.builder()
             .setAudioDeviceModule(audio)
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true))
+            .setVideoEncoderFactory(encoders)
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase.eglBaseContext))
             .createPeerConnectionFactory()
         audio.release() // the factory holds its own reference
@@ -129,7 +132,7 @@ class CallSession(
         peer = connection
         val init = { RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf(STREAM)) }
         val video = connection.addTransceiver(localVideo, init())
-        prefer(video, MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, "VP8")
+        prefer(video, MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, CodecOrder.videoCodec(encoders.hasHardwareH264()))
         videoSender = video.sender
         val audio = connection.addTransceiver(localAudio, init())
         prefer(audio, MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, "opus")
@@ -300,13 +303,12 @@ class CallSession(
         override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) = Unit
     }
 
-    /** The host decodes VP8 and Opus everywhere: put them first, keep the rest after them. */
+    /** Puts the codecs named [name] first ([CodecOrder]), keeps the rest after them. */
     private fun prefer(transceiver: RtpTransceiver, type: MediaStreamTrack.MediaType, name: String) {
         val codecs = factory.getRtpSenderCapabilities(type).codecs
-        val (first, rest) = codecs.partition { it.name.equals(name, ignoreCase = true) }
-        if (first.isEmpty()) return
+        if (codecs.none { it.name.equals(name, ignoreCase = true) }) return
         try {
-            transceiver.setCodecPreferences(first + rest)
+            transceiver.setCodecPreferences(CodecOrder.withFirst(codecs, name, { it.name }, { it.parameters }))
         } catch (e: Exception) {
             Log.w(TAG, "Codec order not set: ${e.message}")
         }
