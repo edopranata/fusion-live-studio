@@ -153,7 +153,9 @@ public:
     [[nodiscard]] Q_INVOKABLE QString cameraSound(const QString& inputId) const;
     // Empty id and name: the camera has no sound (no mixer channel).
     Q_INVOKABLE bool setCameraSound(const QString& inputId, const QString& deviceId, const QString& deviceName);
-    Q_INVOKABLE bool addAudioInput(const QString& deviceId, const QString& deviceName);
+    // sides: stereo, left, right or both (two inputs, one per jack; application::AudioInputSides).
+    Q_INVOKABLE bool addAudioInput(const QString& deviceId, const QString& deviceName,
+                                   const QString& sides = QStringLiteral("stereo"));
     // Starts NDI discovery (it browses the local network, so only when asked).
     Q_INVOKABLE void discoverNdiSources();
     Q_INVOKABLE bool addNdi(const QString& sourceName);

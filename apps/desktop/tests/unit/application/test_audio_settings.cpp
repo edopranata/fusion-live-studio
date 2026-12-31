@@ -379,3 +379,64 @@ TEST_F(AudioSettingsTest, RoutingAndFiltersAreExported)
     EXPECT_TRUE(channel.value(QStringLiteral("compressor")).toObject().value(QStringLiteral("enabled")).toBool());
     EXPECT_EQ(channel.value(QStringLiteral("channels")).toString(), QStringLiteral("left"));
 }
+
+// Add Input › Audio › Channels: one input with both sides, one jack, or two inputs (two
+// microphones on a stereo input such as a Maono P2's "In 1/2").
+TEST(AudioInputSides, OneOrTwoInputsTakeTheirSides)
+{
+    using application::AudioInputSides;
+    using application::InputChannels;
+    const QString device = QStringLiteral("In 1/2 (Card)");
+    const auto stereo = application::makeAudioInputs(QStringLiteral("id"), device, AudioInputSides::Stereo);
+    ASSERT_EQ(stereo.size(), 1U);
+    EXPECT_EQ(stereo[0].name, device);
+    EXPECT_EQ(stereo[0].audio.channels, InputChannels::Stereo);
+    EXPECT_EQ(stereo[0].type, InputType::AudioDevice);
+    EXPECT_FALSE(stereo[0].audio.followsVideo); // a microphone is always on
+
+    const auto right = application::makeAudioInputs(QStringLiteral("id"), device, AudioInputSides::Right);
+    ASSERT_EQ(right.size(), 1U);
+    EXPECT_EQ(right[0].name, QStringLiteral("Input 2 \u00B7 In 1/2 (Card)"));
+    EXPECT_EQ(right[0].audio.channels, InputChannels::Right);
+
+    const auto both = application::makeAudioInputs(QStringLiteral("id"), device, AudioInputSides::Both);
+    ASSERT_EQ(both.size(), 2U);
+    EXPECT_EQ(both[0].name, QStringLiteral("Input 1 \u00B7 In 1/2 (Card)"));
+    EXPECT_EQ(both[0].audio.channels, InputChannels::Left);
+    EXPECT_EQ(both[1].audio.channels, InputChannels::Right);
+    EXPECT_NE(both[0].id, both[1].id);
+    for (const auto& input : both) {
+        EXPECT_EQ(input.settings.value(QLatin1String(keys::kDeviceId)).toString(), QStringLiteral("id"));
+        EXPECT_EQ(input.settings.value(QLatin1String(keys::kDeviceName)).toString(), device);
+    }
+}
+
+TEST(AudioInputSides, NamesAreStable)
+{
+    using application::AudioInputSides;
+    for (AudioInputSides sides : {AudioInputSides::Stereo, AudioInputSides::Left,
+                                  AudioInputSides::Right, AudioInputSides::Both}) {
+        EXPECT_EQ(application::audioInputSidesFromName(application::audioInputSidesName(sides)), sides);
+    }
+    EXPECT_EQ(application::audioInputSidesName(AudioInputSides::Both), QStringLiteral("both"));
+    EXPECT_FALSE(application::audioInputSidesFromName(QStringLiteral("middle")));
+}
+
+// Both inputs keep their side when the project is opened again.
+TEST_F(AudioSettingsTest, TwoMicrophonesOfOneStereoInputPersist)
+{
+    for (const auto& input : application::makeAudioInputs(QStringLiteral("id"), QStringLiteral("Card"),
+                                                          application::AudioInputSides::Both)) {
+        ASSERT_TRUE(m_manager.addInput(input));
+    }
+    ASSERT_TRUE(m_manager.saveProject());
+    m_manager.closeProject();
+    ASSERT_TRUE(m_manager.openProject(path()));
+    const auto& inputs = m_manager.currentProject()->inputs;
+    ASSERT_EQ(inputs.size(), 2U);
+    for (const auto& input : inputs) {
+        EXPECT_EQ(input.audio.channels, input.name.startsWith(QStringLiteral("Input 1"))
+                                            ? application::InputChannels::Left
+                                            : application::InputChannels::Right);
+    }
+}

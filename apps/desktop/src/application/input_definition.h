@@ -212,6 +212,22 @@ inline constexpr int kMaxInputNameLength = 100;
 [[nodiscard]] InputDefinition makeInputDefinition(InputType type, const QString& name,
                                                   const QJsonObject& settings = {});
 
+// Which sides of a sound card's stereo input new audio inputs take. A stereo input such as
+// "In 1/2" carries two jacks: the first on the left, the second on the right.
+enum class AudioInputSides {
+    Stereo, // one input with both sides
+    Left,   // one input: the first jack only, heard on both sides
+    Right,  // one input: the second jack only, heard on both sides
+    Both,   // two inputs, the first jack and the second jack (two microphones)
+};
+[[nodiscard]] QString audioInputSidesName(AudioInputSides sides); // stereo, left, right, both
+[[nodiscard]] std::optional<AudioInputSides> audioInputSidesFromName(const QString& name);
+// The new inputs of an audio device: one, or one per jack, named "Input 1 · <device>" and
+// "Input 2 · <device>" when they take one side (names are made unique when added).
+[[nodiscard]] std::vector<InputDefinition> makeAudioInputs(const QString& deviceId,
+                                                           const QString& deviceName,
+                                                           AudioInputSides sides);
+
 // Where an input appears when it is on a Program layer (see switcher::ProgramState).
 enum class LayerPosition {
     Auto, // as on Preview: where the input's picture placement puts it
