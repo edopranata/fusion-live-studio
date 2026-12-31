@@ -87,6 +87,9 @@ Status of every feature per platform (Mac, Windows, Linux): `PLATFORM_TEST_STATU
   bring both back. The music goes on without lag or a jump. In the log: "Audio of input …
   stopped coming" once per stop, and "Timing of the audio mix" stays at about 4 ms (it was
   about 50 ms while an input had stopped).
+- [ ] **Own voice without delay** *(sound card with direct monitoring)*. Set up as in
+  `AUDIO_MONITORING.md`: your voice is heard once and without delay, music from bus A in the
+  headphones, the microphone in a recording.
 - [ ] **Picture and sound together.** Record a few seconds of a clap in front of a camera with
   its microphone. In the recording, the clap is heard when the hands meet.
 

@@ -13,6 +13,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   (mono) or Right only (mono). A microphone on the first jack of a stereo sound card (a
   Maono P2's "In 1/2") was heard on the left only; Left only plays it on both sides. Applied
   before the gate, EQ, compressor and pan; the FX button lights up while one side is chosen.
+- Documentation: `AUDIO_MONITORING.md`, hearing your own microphone without delay: the
+  sound card's direct monitoring for the microphones, the monitor on bus A for everything
+  else, the master for the stream and the recording.
 
 ### Changed
 - Audio: the monitor and the master output play the mix sooner. A microphone heard on the
