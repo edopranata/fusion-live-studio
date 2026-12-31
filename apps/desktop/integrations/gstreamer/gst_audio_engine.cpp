@@ -1150,11 +1150,68 @@ bool attachOutputBranch(GstBin* bin, const char* teeName, const char* prefix, Gs
     return linked;
 }
 
+#ifdef _WIN32
+// How long an ASIO sink plays silence before it stops (silenceAsioSink): the sound it holds
+// (about the mix's latency) and both halves of the driver's double buffer, for buffers up to
+// 2048 samples at 48 kHz, with a margin.
+constexpr auto kAsioSilenceTime = std::chrono::milliseconds(150);
+
+bool isAsioSink(GstElement* element)
+{
+    GstElementFactory* factory = element ? gst_element_get_factory(element) : nullptr;
+    return factory && g_strcmp0(GST_OBJECT_NAME(factory), "asiosink") == 0;
+}
+
+GstPadProbeReturn dropBuffer(GstPad*, GstPadProbeInfo*, gpointer)
+{
+    return GST_PAD_PROBE_DROP;
+}
+
+// An ASIO driver keeps running while another element uses the same sound card (an ASIO input,
+// or the other output), and an asiosink that stops leaves its last blocks in the driver's
+// output buffers: nothing clears them, and the driver plays them again and again (user's
+// Maono P2, 2026-12-31: a buzz in the headphones after the master output and the monitor were
+// switched off, while an ASIO input of the P2 ran). A playing asiosink clears each part of its
+// ring buffer once the driver has taken it: without new sound it gives the driver silence. The
+// sink `sink` gets no more sound (its blocks are dropped at its pad, so nothing upstream
+// waits); true when it is an ASIO sink, then the caller waits kAsioSilenceTime before it
+// stops it. Not by pausing the sink: a paused sink holds the thread that brings it a block
+// (preroll), and stopping the queue before it then waits for that thread for ever (the dev
+// app hung so, 2026-12-31).
+bool silenceAsioSink(GstElement* sink)
+{
+    if (!isAsioSink(sink)) {
+        return false;
+    }
+    GstPad* pad = gst_element_get_static_pad(sink, "sink");
+    if (!pad) {
+        return false;
+    }
+    gst_pad_add_probe(pad, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST), &dropBuffer,
+                      nullptr, nullptr);
+    gst_object_unref(pad);
+    return true;
+}
+
+void waitForAsioSilence()
+{
+    g_usleep(static_cast<gulong>(std::chrono::microseconds(kAsioSilenceTime).count()));
+}
+#endif
+
 // Takes an output device's branch (attachOutputBranch) out of the pipeline: the tee lets go
 // of it first, then it stops. Nothing when there is none. On the executor thread.
 void detachOutputBranch(GstElement* pipeline, const char* teeName, const char* prefix)
 {
     GstBin* bin = GST_BIN(pipeline);
+#ifdef _WIN32
+    if (GstElement* sink = gst_bin_get_by_name(bin, partName(prefix, "sink").c_str())) {
+        if (silenceAsioSink(sink)) {
+            waitForAsioSilence();
+        }
+        gst_object_unref(sink);
+    }
+#endif
     GstElement* queue = gst_bin_get_by_name(bin, partName(prefix, "queue").c_str());
     if (queue) {
         GstPad* queueSink = gst_element_get_static_pad(queue, "sink");
@@ -2155,6 +2212,19 @@ void GstAudioEngine::teardown(bool blocking)
     }
     GstElement* pipeline = std::exchange(m_pipeline, nullptr);
     m_executor.post([pipeline]() {
+#ifdef _WIN32
+        // ASIO output devices play silence before they stop (silenceAsioSink).
+        bool silenced = false;
+        for (const char* prefix : {kMasterOutPrefix, kMonitorPrefix}) {
+            if (GstElement* sink = gst_bin_get_by_name(GST_BIN(pipeline), partName(prefix, "sink").c_str())) {
+                silenced = silenceAsioSink(sink) || silenced;
+                gst_object_unref(sink);
+            }
+        }
+        if (silenced) {
+            waitForAsioSilence();
+        }
+#endif
         gst_element_set_state(pipeline, GST_STATE_NULL);
         gst_object_unref(pipeline);
     });

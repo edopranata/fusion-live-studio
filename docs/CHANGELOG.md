@@ -54,6 +54,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Windows, ASIO: an output switched off no longer leaves a buzz in the headphones. While
+  another part of Fusion used the same sound card's ASIO driver (an ASIO input), the driver
+  kept running after the master output or the monitor on it was switched off, and played the
+  last few milliseconds of sound again and again. An ASIO output now plays silence for
+  150 ms before it stops (also when the mix is rebuilt or Fusion closes).
 - Tests that failed now and then on CI, then passed when run again:
   - `MonitorLatency.SoundCardToMonitor` took a block stamped a little after the clock's
     time as captured 2^64 ns early (unsigned difference), so every delay came out as 1.8e13 ms
