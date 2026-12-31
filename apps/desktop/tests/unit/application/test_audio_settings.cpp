@@ -331,6 +331,20 @@ TEST_F(AudioSettingsTest, RoutingFiltersAndBusesPersist)
     EXPECT_EQ(count.value(0).toInt(), 0);
 }
 
+TEST_F(AudioSettingsTest, AChannelRoutedNowherePersists)
+{
+    const auto clip = add(InputType::VideoFile,
+                          QJsonObject{{QLatin1String(keys::kFilePath), QStringLiteral("/a.mp4")}});
+    ChannelAudio audio;
+    audio.routes = {false, false, false};
+    ASSERT_TRUE(m_manager.updateInputAudio(clip.id, audio));
+    ASSERT_TRUE(m_manager.saveProject());
+    m_manager.closeProject();
+
+    ASSERT_TRUE(m_manager.openProject(path()));
+    EXPECT_EQ(m_manager.findInput(clip.id)->audio, audio);
+}
+
 TEST_F(AudioSettingsTest, InputChannelsOfANewerVersionPlayBothSides)
 {
     const auto clip = add(InputType::VideoFile,

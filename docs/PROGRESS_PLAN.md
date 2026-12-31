@@ -645,6 +645,10 @@ a later change.
   copy of the file elsewhere, switched off, timer), `AppSettingsTest` (autosave settings).
   App run offscreen (scratch home, temporary change hook removed): copy written after 15 s,
   `kill -9`, the project file unchanged, next start shows the dialog with the time.
+  Fix 2026-12-31 (user's log on Windows: "Recovery copy not written: NOT NULL constraint
+  failed: inputs.audio_routes" every 30 s): a channel routed nowhere (M, A and B off) was
+  saved as NULL routes; it is saved as an empty text now. Test:
+  `AudioSettingsTest.AChannelRoutedNowherePersists` (fails without the fix).
 
 - Layout (user request 2026-12-14, after a review of the user's screenshots, maximized and
   fullscreen, 12 inputs): Scenes and the editor in one column with tabs (`TabbedPanel`;
