@@ -32,6 +32,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Windows, ASIO: an output switched off no longer leaves a buzz in the headphones. While
+  another part of Fusion used the same sound card's ASIO driver (an ASIO input), the driver
+  kept running after the master output or the monitor on it was switched off, and played the
+  last few milliseconds of sound again and again. An ASIO output now plays silence for
+  150 ms before it stops (also when the mix is rebuilt or Fusion closes).
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
   plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
