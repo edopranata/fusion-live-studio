@@ -23,6 +23,8 @@ struct ChannelMix {
     // (pan, eq, compressor and gate fields of the input's ChannelAudio).
     std::array<bool, application::kAudioBusCount> routes{true, false, false};
     int delayMs = 0;
+    // Arrival jitter its sound is allowed (application::soundJitterMs): played that much later.
+    int jitterMs = 0;
     application::ChannelAudio processing{};
 
     [[nodiscard]] bool routedTo(application::AudioBus bus) const

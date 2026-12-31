@@ -14,7 +14,11 @@ namespace fusion::ui {
 
 namespace {
 
-constexpr int kLevelPollMs = 50;
+// Meters move in steps at this rate, without an animation between them: a 60 ms animation
+// after every 50 ms poll never ended, so the window was drawn at the screen's full rate
+// (143 fps on a 144 Hz laptop screen, 2027-01-01), keeping the UI thread busy, which delayed
+// a browser input's page sound.
+constexpr int kLevelPollMs = 33;
 // Meter changes smaller than this are not sent to QML.
 constexpr double kMeterResolutionDb = 0.5;
 

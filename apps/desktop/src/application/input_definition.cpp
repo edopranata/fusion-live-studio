@@ -541,6 +541,11 @@ int pictureHoldMs(const InputDefinition& input)
     return pictureDelayMs(input) + soundLateMs(input);
 }
 
+int soundJitterMs(const InputDefinition& input)
+{
+    return input.type == InputType::Browser && hasAudio(input) ? kPageSoundJitterMs : 0;
+}
+
 bool sameCamera(const InputDefinition& a, const InputDefinition& b)
 {
     if (a.type != InputType::Camera || b.type != InputType::Camera) {

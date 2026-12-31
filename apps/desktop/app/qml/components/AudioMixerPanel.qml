@@ -60,7 +60,6 @@ Panel {
             height: parent.height * (1 - meter.level)
             radius: 1
             color: "#0e1013"
-            Behavior on height { NumberAnimation { duration: 60 } }
         }
     }
 

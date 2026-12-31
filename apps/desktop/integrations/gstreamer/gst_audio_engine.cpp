@@ -224,15 +224,21 @@ GstClockTime runningTime(GstElement* pipeline)
     return now > base ? now - base : 0;
 }
 
-// The channel's delay (lip-sync) in the mix state. Needs shared.mutex.
-int channelDelayMs(const GstAudioEngine::Shared& shared, const QUuid& inputId)
+// The channel's delay (lip-sync) and arrival jitter in the mix state. Needs shared.mutex.
+struct ChannelTiming {
+    GstClockTime delay = 0;  // lip-sync: added to every block's time
+    GstClockTime jitter = 0; // added too, and allowed in arrivals (application::soundJitterMs)
+};
+
+ChannelTiming channelTiming(const GstAudioEngine::Shared& shared, const QUuid& inputId)
 {
     for (const audio::ChannelMix& mix : shared.state.channels) {
         if (mix.id == inputId) {
-            return mix.delayMs;
+            return {static_cast<GstClockTime>(std::max(mix.delayMs, 0)) * GST_MSECOND,
+                    static_cast<GstClockTime>(std::max(mix.jitterMs, 0)) * GST_MSECOND};
         }
     }
-    return 0;
+    return {};
 }
 
 void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample)
@@ -267,12 +273,14 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
             return; // not playing yet
         }
         Channel& channel = it.value();
-        const int delayMs = channelDelayMs(*shared, inputId);
+        const ChannelTiming timing = channelTiming(*shared, inputId);
         channel.stalled = false;
         pts = now;
         if (GST_CLOCK_TIME_IS_VALID(channel.next)) {
             const GstClockTime diff = channel.next > now ? channel.next - now : now - channel.next;
-            if (diff <= kResyncThreshold) {
+            // A jittery input's blocks are played timing.jitter later, so a block that late
+            // still reaches the mixers in time and continues the previous one.
+            if (diff <= std::max(kResyncThreshold, timing.jitter)) {
                 pts = channel.next; // continuous: no clicks from arrival jitter
             } else {
                 ++channel.breaks;
@@ -292,8 +300,8 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
             channel.lastBreakReport = now;
         }
         channel.next = pts + duration;
-        // Delay (lip-sync): the mixers play the block later; the branch queues hold it.
-        pts += static_cast<GstClockTime>(delayMs) * GST_MSECOND;
+        // Delay (lip-sync) and jitter: the mixers play the block later; the branch queues hold it.
+        pts += timing.delay + timing.jitter;
         appSrc = GST_ELEMENT(gst_object_ref(channel.appSrc));
         if (!channel.caps || !gst_caps_is_equal(channel.caps, caps)) {
             gst_caps_replace(&channel.caps, caps);
@@ -345,8 +353,11 @@ GstPadProbeReturn onMixTick(GstPad*, GstPadProbeInfo*, gpointer data)
         }
         for (auto it = shared->channels.begin(); it != shared->channels.end(); ++it) {
             Channel& channel = it.value();
+            // A jittery input stalls only when its sound is later than it may be: a fill
+            // before that would put silence in front of a block that is late but in time.
+            const ChannelTiming timing = channelTiming(*shared, it.key());
             if (!GST_CLOCK_TIME_IS_VALID(channel.next) || !channel.caps || channel.next >= now ||
-                (!channel.stalled && now - channel.next <= kStallThreshold)) {
+                (!channel.stalled && now - channel.next <= std::max(kStallThreshold, timing.jitter))) {
                 continue;
             }
             GstAudioInfo info;
@@ -369,8 +380,7 @@ GstPadProbeReturn onMixTick(GstPad*, GstPadProbeInfo*, gpointer data)
             }
             gst_audio_format_info_fill_silence(info.finfo, map.data, map.size);
             gst_buffer_unmap(buffer, &map);
-            GST_BUFFER_PTS(buffer) =
-                channel.next + static_cast<GstClockTime>(channelDelayMs(*shared, it.key())) * GST_MSECOND;
+            GST_BUFFER_PTS(buffer) = channel.next + timing.delay + timing.jitter;
             GST_BUFFER_DURATION(buffer) = duration;
             GST_BUFFER_FLAG_SET(buffer, GST_BUFFER_FLAG_GAP);
             if (!channel.stalled) {

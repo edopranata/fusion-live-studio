@@ -16,6 +16,7 @@
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -32,6 +33,7 @@
 #include <mach/mach.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <ctime>
@@ -772,6 +774,129 @@ TEST_F(BrowserInputTest, PageWebAudioReachesTheMixer)
     ASSERT_TRUE(QTest::qWaitFor([&]() { return m_soundPeak.load() > 0.3F; }, kTimeoutMs))
         << "peak " << m_soundPeak.load() << " in " << m_soundBlocks.load() << " blocks";
     EXPECT_LT(m_soundPeak.load(), 0.6F);
+    source->stopBlocking();
+}
+
+namespace {
+
+// Log lines while a test runs (the page sound server logs on its own thread).
+struct LogCapture {
+    static inline std::mutex mutex;
+    static inline QStringList lines;
+    QtMessageHandler previous;
+
+    LogCapture()
+    {
+        {
+            std::lock_guard lock(mutex);
+            lines.clear();
+        }
+        previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+            std::lock_guard lock(mutex);
+            lines.append(text);
+        });
+    }
+    ~LogCapture() { qInstallMessageHandler(previous); }
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
+
+    QString all()
+    {
+        std::lock_guard lock(mutex);
+        return lines.join(QLatin1Char('\n'));
+    }
+
+    bool contains(const QString& text)
+    {
+        std::lock_guard lock(mutex);
+        return std::any_of(lines.cbegin(), lines.cend(), [&](const QString& line) { return line.contains(text); });
+    }
+};
+
+} // namespace
+
+// The page's sound goes through the local socket (its own thread), not through console
+// messages on the UI thread, whose delays were heard as breaks (2027-01-01).
+TEST_F(BrowserInputTest, PageSoundComesThroughTheLocalSocket)
+{
+    LogCapture log;
+    auto source = createSounding(QStringLiteral("socket.html"), kWebAudioTone);
+    source->start();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_soundPeak.load() > 0.3F; }, kTimeoutMs))
+        << "peak " << m_soundPeak.load() << " in " << m_soundBlocks.load() << " blocks";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("through the local socket")); }, 2000));
+    // Made on the audio thread and sent by a Worker: the page's main thread has no part in it.
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("sound by worklet and worker")); }, 2000));
+    source->stopBlocking();
+}
+
+// A site whose Content Security Policy refuses the connection still sends its sound, as
+// console messages.
+TEST_F(BrowserInputTest, PageSoundFallsBackToConsoleMessagesWhenTheSiteRefusesTheSocket)
+{
+    LogCapture log;
+    const QString page = writePage(
+        QStringLiteral("strict.html"),
+        QStringLiteral("<!DOCTYPE html><html><head><meta http-equiv='Content-Security-Policy' "
+                       "content=\"connect-src 'none'\"></head><body><script>") +
+            kWebAudioTone + QStringLiteral("</script></body></html>"));
+    listen();
+    auto source = create(page, false, {}, QJsonObject{{QLatin1String(keys::kPageAudio), true}});
+    source->start();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_soundPeak.load() > 0.3F; }, kTimeoutMs))
+        << "peak " << m_soundPeak.load() << " in " << m_soundBlocks.load() << " blocks";
+    QTest::qWait(500);
+    EXPECT_FALSE(log.contains(QStringLiteral("through the local socket")));
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("socket refused")); }, 6000))
+        << log.all().toStdString();
+    source->stopBlocking();
+}
+
+// A site that allows no scripts from blob addresses (no worklet, no Worker) still sends its
+// sound, made by a ScriptProcessor on the page's main thread.
+TEST_F(BrowserInputTest, PageSoundWithoutWorkletComesFromTheMainThread)
+{
+    LogCapture log;
+    const QString page = writePage(
+        QStringLiteral("noblob.html"),
+        QStringLiteral("<!DOCTYPE html><html><head><meta http-equiv='Content-Security-Policy' "
+                       "content=\"script-src 'unsafe-inline'\"></head><body><script>") +
+            kWebAudioTone + QStringLiteral("</script></body></html>"));
+    listen();
+    auto source = create(page, false, {}, QJsonObject{{QLatin1String(keys::kPageAudio), true}});
+    source->start();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_soundPeak.load() > 0.3F; }, kTimeoutMs))
+        << "peak " << m_soundPeak.load() << " in " << m_soundBlocks.load() << " blocks";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("script processor")); }, 2000));
+    source->stopBlocking();
+}
+
+// A video site's policies (YouTube, 2027-01-01): scripts only from its own hosts, only with
+// a nonce ('strict-dynamic', which ignores scheme sources such as blob:), and Trusted Types.
+// The sound must still be made on the audio thread (the worklet comes from fusion-sound:).
+TEST_F(BrowserInputTest, PageSoundUnderAStrictPolicyIsMadeByTheWorklet)
+{
+    LogCapture log;
+    const QString page = writePage(
+        QStringLiteral("strictdynamic.html"),
+        QStringLiteral("<!DOCTYPE html><html><head><meta http-equiv='Content-Security-Policy' "
+                       "content=\"script-src 'nonce-fusion' 'strict-dynamic' 'unsafe-eval' https: http:; "
+                       "require-trusted-types-for 'script'\"><meta http-equiv='Content-Security-Policy' "
+                       "content=\"script-src 'self' 'unsafe-inline' 'unsafe-eval' https://example.com\">"
+                       "</head><body><script nonce='fusion'>") +
+            kWebAudioTone + QStringLiteral("</script></body></html>"));
+    // The page is a local file: let it load the worklet from fusion-sound: as a site would.
+    struct LocalPagesRemote {
+        LocalPagesRemote() { qputenv("FUSION_TEST_LOCAL_PAGES_REMOTE", "1"); }
+        ~LocalPagesRemote() { qunsetenv("FUSION_TEST_LOCAL_PAGES_REMOTE"); }
+    } localPagesRemote;
+    listen();
+    auto source = create(page, false, {}, QJsonObject{{QLatin1String(keys::kPageAudio), true}});
+    source->start();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_soundPeak.load() > 0.3F; }, kTimeoutMs))
+        << "peak " << m_soundPeak.load() << " in " << m_soundBlocks.load() << " blocks";
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("sound by worklet")); }, 3000))
+        << log.all().toStdString();
     source->stopBlocking();
 }
 

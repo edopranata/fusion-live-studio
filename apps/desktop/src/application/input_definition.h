@@ -161,6 +161,14 @@ inline constexpr int kMaxSoundLateMs = 500;
 [[nodiscard]] int soundLateMs(const InputDefinition& input);
 // The whole hold of the picture: pictureDelayMs() + soundLateMs().
 [[nodiscard]] int pictureHoldMs(const InputDefinition& input);
+// How unevenly a source's sound may arrive and still be heard without breaks: the mix plays
+// its sound that much later and continues it across late blocks up to that much. A browser
+// input's page sound comes in blocks through the page's console messages, handled on the
+// UI thread between its frames: often a block or two late, then several at once (2027-01-01,
+// a YouTube video on Windows broke 11 to 28 times in 10 s with the mix's usual 25 ms).
+// 0 for the others: they arrive evenly and keep the mix's short latency.
+inline constexpr int kPageSoundJitterMs = 100;
+[[nodiscard]] int soundJitterMs(const InputDefinition& input);
 // Whether two inputs are of the same camera (its device id, or its name where no id was
 // stored). They share the camera while running (one opens it, the others follow) and so
 // its timing: a delay set on one of them is set on all.

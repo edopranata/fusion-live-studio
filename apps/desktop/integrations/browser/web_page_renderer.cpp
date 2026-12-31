@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QFile>
+#include <QBuffer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -21,6 +22,10 @@
 #include <QScreen>
 #include <QThread>
 #include <QWheelEvent>
+#include <QtWebEngineCore/QWebEngineUrlRequestJob>
+#include <QtWebEngineCore/QWebEngineUrlScheme>
+#include <QtWebEngineCore/QWebEngineUrlSchemeHandler>
+#include <QtWebEngineQuick/qquickwebengineprofile.h>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <rhi/qrhi.h>
 
@@ -65,6 +70,10 @@ WebEngineView {
         script.runsOnSubFrames = true
         userScripts.insert(script)
     }
+    // Tests only (FUSION_TEST_LOCAL_PAGES_REMOTE): their pages are local files, which may not
+    // load from other schemes, such as fusion-sound: for the page sound's worklet.
+    property bool localPagesRemote: false
+    settings.localContentCanAccessRemoteUrls: localPagesRemote
     settings.showScrollBars: false
     settings.playbackRequiresUserGesture: false
     settings.focusOnNavigationEnabled: false
@@ -86,7 +95,7 @@ WebEngineView {
     // Page messages may contain access tokens: keep them out of the log. Sound blocks of
     // page_sound.js start with a control character no page writes by chance.
     onJavaScriptConsoleMessage: (level, message) => {
-        if (soundScript.length > 0 && message.startsWith("\u0001fusion-sound:"))
+        if (soundScript.length > 0 && message.startsWith("\u0001fusion-sound"))
             soundBlock(message)
     }
     onRenderProcessTerminated: (status, code) => loadFinished(false, "the page process ended (" + code + ")")
@@ -263,9 +272,61 @@ private:
     QObject m_worker; // lives in m_thread
 };
 
+namespace {
+
+constexpr auto kSoundScheme = "fusion-sound";
+
+QByteArray resource(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+} // namespace
+
+// Serves the page sound's AudioWorklet (fusion-sound:tap.js) to every page. The scheme is
+// exempt from Content Security Policies: a video site's policies allow scripts only from its
+// own hosts (YouTube, 2027-01-01), so a worklet from a blob address was refused there.
+class PageSoundSchemeHandler final : public QWebEngineUrlSchemeHandler {
+public:
+    using QWebEngineUrlSchemeHandler::QWebEngineUrlSchemeHandler;
+
+    void requestStarted(QWebEngineUrlRequestJob* job) override
+    {
+        if (job->requestUrl().path() != QStringLiteral("/tap.js")) {
+            job->fail(QWebEngineUrlRequestJob::UrlNotFound);
+            return;
+        }
+        auto* buffer = new QBuffer(job); // freed with the job
+        buffer->setData(resource(QStringLiteral(":/fusion/browser/page_sound_tap.js")));
+        buffer->open(QIODevice::ReadOnly);
+        // A worklet's module is fetched with CORS from the page's origin.
+        job->setAdditionalResponseHeaders({{"Access-Control-Allow-Origin", "*"}});
+        job->reply("text/javascript", buffer);
+    }
+};
+
+namespace {
+
+// One handler for the application, on the UI thread; installed on each profile a page uses.
+void installSoundScheme(QQuickWebEngineProfile* profile)
+{
+    static PageSoundSchemeHandler* handler = new PageSoundSchemeHandler(QCoreApplication::instance());
+    if (profile && !profile->urlSchemeHandler(kSoundScheme)) {
+        profile->installUrlSchemeHandler(kSoundScheme, handler);
+    }
+}
+
+} // namespace
+
 void initializeBeforeApplication()
 {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    QWebEngineUrlScheme scheme(kSoundScheme);
+    scheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
+    scheme.setFlags(QWebEngineUrlScheme::SecureScheme | QWebEngineUrlScheme::ContentSecurityPolicyIgnored |
+                    QWebEngineUrlScheme::CorsEnabled | QWebEngineUrlScheme::FetchApiAllowed);
+    QWebEngineUrlScheme::registerScheme(scheme);
     QtWebEngineQuick::initialize();
 }
 
@@ -333,12 +394,25 @@ void WebPageRenderer::start()
         QFile script(QStringLiteral(":/fusion/browser/page_sound.js"));
         if (script.open(QIODevice::ReadOnly)) {
             soundScript = QString::fromUtf8(script.readAll());
+            m_soundServer = std::make_unique<PageSoundServer>(
+                [this](const QString& stream, const float* samples, std::size_t frames) {
+                    deliverSound(stream, samples, frames);
+                });
+            // Without a server the placeholder stays, and the page uses console messages.
+            soundScript.replace(QStringLiteral("__FUSION_SOUND_SOCKET__"), m_soundServer->url());
+            // The worklet's code as a string, for a blob address where the scheme is missing.
+            const QByteArray tap = QJsonDocument(QJsonArray{QString::fromUtf8(
+                                                     resource(QStringLiteral(":/fusion/browser/page_sound_tap.js")))})
+                                       .toJson(QJsonDocument::Compact);
+            soundScript.replace(QStringLiteral("__FUSION_SOUND_TAP__"),
+                                QString::fromUtf8(tap.mid(1, tap.size() - 2)));
         } else {
             qCWarning(lcMedia) << "The page sound script is missing from this build";
         }
     }
     QObject* object = component.createWithInitialProperties(
         {{QStringLiteral("soundScript"), soundScript},
+         {QStringLiteral("localPagesRemote"), qEnvironmentVariableIsSet("FUSION_TEST_LOCAL_PAGES_REMOTE")},
          {QStringLiteral("zoomFactor"), 1.0 / dpr},
          {QStringLiteral("backgroundColor"), transparent ? QColor(Qt::transparent) : QColor(Qt::white)}});
     m_view = qobject_cast<QQuickItem*>(object);
@@ -350,6 +424,9 @@ void WebPageRenderer::start()
         m_window.reset();
         emit failed(tr("The web page could not be prepared."));
         return;
+    }
+    if (!soundScript.isEmpty()) {
+        installSoundScheme(m_view->property("profile").value<QQuickWebEngineProfile*>());
     }
     m_view->setParentItem(m_window->contentItem());
     m_view->setSize(logical);
@@ -374,8 +451,19 @@ void WebPageRenderer::start()
 
 void WebPageRenderer::onSoundBlock(const QString& message)
 {
-    // "\u0001fusion-sound:<frame>:<base64 of 16-bit stereo at 48 kHz>"
+    // "\u0001fusion-sound:<frame>:<base64 of 16-bit stereo at 48 kHz>", or the way a frame
+    // sends its sound: "\u0001fusion-sound-status:<way>" (logged once per way).
     static const QString kTag = QStringLiteral("\u0001fusion-sound:");
+    static const QString kStatusTag = QStringLiteral("\u0001fusion-sound-status:");
+    if (message.startsWith(kStatusTag)) {
+        const QString way = message.mid(kStatusTag.size()).left(100);
+        if (!m_soundWays.contains(way)) {
+            m_soundWays.insert(way);
+            qCInfo(lcMedia).noquote() << "Browser input" << m_input.name << ": a frame of the page sends its sound by"
+                                      << way;
+        }
+        return;
+    }
     constexpr qsizetype kMaxLength = 64 * 1024; // a block is about 5.5 kB
     if (!message.startsWith(kTag) || message.size() > kMaxLength) {
         return;
@@ -385,17 +473,26 @@ void WebPageRenderer::onSoundBlock(const QString& message)
         return;
     }
     const QString frame = message.mid(kTag.size(), split - kTag.size());
-    const QByteArray pcm = QByteArray::fromBase64(message.mid(split + 1).toLatin1());
-    const auto frames = static_cast<std::size_t>(pcm.size()) / (2 * sizeof(qint16));
-    if (frames == 0) {
+    const std::vector<float> samples =
+        PageSoundServer::toFloat(QByteArray::fromBase64(message.mid(split + 1).toLatin1()));
+    if (samples.empty()) {
         return;
     }
-    std::vector<float> samples(frames * 2);
-    const auto* values = reinterpret_cast<const qint16*>(pcm.constData());
-    for (std::size_t i = 0; i < samples.size(); ++i) {
-        samples[i] = static_cast<float>(values[i]) / 32768.0F;
+    // Some console blocks come before the socket is open; later ones mean the site refused it.
+    if (!m_consoleSoundLogged && m_sinceLoad.isValid() && m_sinceLoad.elapsed() > 5000 &&
+        (!m_soundServer || m_soundServer->connectionCount() == 0)) {
+        m_consoleSoundLogged = true;
+        qCInfo(lcMedia).noquote() << "Browser input" << m_input.name
+                                  << ": the page sends its sound as console messages (the site does not "
+                                     "allow the local socket); it may break while the window is busy";
     }
-    const std::vector<float> mixed = m_soundMixer.add(frame, samples.data(), frames);
+    deliverSound(frame, samples.data(), samples.size() / 2);
+}
+
+void WebPageRenderer::deliverSound(const QString& stream, const float* samples, std::size_t frames)
+{
+    std::lock_guard lock(m_soundMutex);
+    const std::vector<float> mixed = m_soundMixer.add(stream, samples, frames);
     if (!mixed.empty()) {
         emit soundReady(QByteArray(reinterpret_cast<const char*>(mixed.data()),
                                    static_cast<qsizetype>(mixed.size() * sizeof(float))));
@@ -440,6 +537,7 @@ void WebPageRenderer::stop()
     }
     m_surface.reset(); // before its window
     m_window.reset();
+    m_soundServer.reset(); // after the page: no block is delivered after this
 }
 
 void WebPageRenderer::reload()
