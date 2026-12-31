@@ -1,6 +1,6 @@
 # Hearing your own microphone without delay
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 Speaking into a microphone and hearing yourself through Fusion takes about 45 to 55 ms:
 capturing the sound, mixing it and playing it back each need a little time (measured on
@@ -56,14 +56,49 @@ Windows path: with a Maono P2 the microphone in the headphones sounded "almost l
 monitoring" (by ear, 2026-12-31; the microphone itself came in through the usual Windows
 input).
 
-- Fusion uses the first two channels of an ASIO driver: "In 1/2" as an input, "Out 1/2" (on
-  a Maono P2 its headphone output, "HP Out 1/2") as an output.
+- Each pair of an ASIO driver's channels is its own input or output, named as the driver
+  names it (for example "Maono ASIO · HP Out 1/2", "Maono ASIO · OTG Input 1/2"). Without
+  the names, Fusion lists the driver's first two channels; *Add Input › Read ASIO channels*
+  reads them (the sound card stops for a moment).
 - One ASIO driver can be an input and an output at the same time, and the sound card's
   other Windows devices keep working meanwhile (checked with a Maono P2).
 - "Realtek ASIO" (the laptop's own sound chip) is not in the lists: it takes the laptop's
   speakers away from every other program while it is loaded.
 - Only one output on the headphones: if both the master output and the monitor play into
   them, you hear everything twice.
+
+## A caller on a phone (mix-minus)
+
+A phone connected to the sound card (on a Maono P2: its OTG port) brings a caller into the
+show: the call's sound comes into Fusion, and Fusion's sound goes to the phone as its
+microphone. The caller must hear everything **except their own voice**, or they hear
+themselves back, late (an echo). That is a *mix-minus*, made with bus A.
+
+1. **Input:** add the phone's input (on a Maono P2 over ASIO: "Maono ASIO · OTG Input 1/2";
+   read the ASIO channels first).
+2. **Mixer, the caller's channel:** routing **M** only; **A** off. The caller is in the
+   stream and the recording, but not in what goes back to the phone.
+3. **Mixer, every channel the caller should hear** (your microphones, clips, music):
+   routing **M** and **A**. Channels the caller does not need: **M** only.
+4. **Monitor:** source **Bus A**, device the output to the phone (on a Maono P2:
+   "Maono ASIO · OTG Out 1/2").
+5. **Master out:** your headphones (on a Maono P2: "Maono ASIO · HP Out 1/2"). You hear
+   everything, the caller included. Your microphone comes back through Fusion here, so turn
+   the sound card's direct monitoring off for it, or you hear yourself twice; over ASIO the
+   delay stays small.
+
+| Path | What it carries | Where it goes |
+|---|---|---|
+| Monitor, Bus A | everything except the caller | the phone (the caller hears it) |
+| Master | everything, the caller included | your headphones, the stream and the recording |
+
+Check: the caller hears you and the clips, without their own voice; the **MASTER** meter
+moves when the caller speaks, **BUS A** does not. If you hear the caller twice, the sound
+card also sends the phone straight to the headphones: switch that off in its app.
+
+Checked on Windows with a Maono P2 and a phone call (2027-01-01): the caller heard Fusion
+clean and without an echo, with the phone's input, the headphones and the phone's output
+all on the "Maono ASIO" driver at once.
 
 ## Watch out
 

@@ -17,7 +17,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   sound card's direct monitoring for the microphones, the monitor on bus A for everything
   else, the master for the stream and the recording. Without direct monitoring, the sound
   card's ASIO driver as the headphones' output (Windows); inputs that capture the computer's
-  own sound; room above the voice.
+  own sound; room above the voice. A caller on a phone connected to the sound card
+  (mix-minus): the monitor on bus A goes to the phone, the caller's own channel stays off
+  bus A, so they do not hear themselves back.
 
 ### Changed
 - Audio: the monitor and the master output play the mix sooner. A microphone heard on the
