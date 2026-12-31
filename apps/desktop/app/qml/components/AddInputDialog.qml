@@ -10,6 +10,7 @@ FlatDialog {
     id: root
 
     required property InputListModel inputModel
+    property var asioModel: null // the channels of the ASIO drivers (Windows)
     property url defaultFolder
 
     // A text input was added: its editor opens.
@@ -519,10 +520,25 @@ FlatDialog {
                                 text: qsTr("Microphones and audio interfaces")
                             }
                             FlatButton {
+                                visible: !!root.asioModel && root.asioModel.available
+                                enabled: visible && !root.asioModel.reading
+                                text: qsTr("Read ASIO channels")
+                                implicitHeight: 26
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: qsTr("Lists each pair of channels of the sound cards' ASIO drivers (\"OTG Input 1/2\", \"Stream Out 1/2\"). "
+                                                   + "The sound cards stop for a moment while their drivers are read.")
+                                onClicked: root.asioModel.readChannels()
+                            }
+                            FlatButton {
                                 text: qsTr("Refresh")
                                 implicitHeight: 26
                                 onClicked: root.inputModel.refreshDevices()
                             }
+                        }
+                        Hint {
+                            visible: !!root.asioModel && root.asioModel.message !== ""
+                            text: root.asioModel ? root.asioModel.message : ""
                         }
                         DeviceList {
                             model: root.inputModel.audioDevices

@@ -31,6 +31,7 @@ ApplicationWindow {
     required property SnapshotModel snapshotModel
     required property StorageModel storageModel
     required property MidiModel midiModel
+    required property AsioChannelsModel asioChannelsModel
 
     // Interface size of the main window (Application Settings): the header, the workspace,
     // the status bar and the overlay (popups, dialogs, menus, tooltips) are drawn larger
@@ -881,6 +882,7 @@ ApplicationWindow {
                     SplitView.minimumWidth: 240
                     inputModel: window.inputListModel
                     picture: window.pictureEditorModel
+                    asioModel: window.asioChannelsModel
                     defaultFolder: window.projectViewModel.defaultFolder
                     onPtzRequested: inputId => {
                         window.ptzViewModel.selectForInput(inputId)

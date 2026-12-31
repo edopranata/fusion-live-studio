@@ -56,6 +56,8 @@ qt_add_executable(fusion_live_studio
     viewmodels/storage_model.cpp
     viewmodels/midi_model.h
     viewmodels/midi_model.cpp
+    viewmodels/asio_channels_model.h
+    viewmodels/asio_channels_model.cpp
     viewmodels/ndi_output_model.h
     viewmodels/ndi_output_model.cpp
     viewmodels/virtual_camera_model.h

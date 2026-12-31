@@ -9,6 +9,7 @@ Panel {
     required property InputListModel inputModel
     required property PictureEditorModel picture
     property url defaultFolder
+    property var asioModel: null // the channels of the ASIO drivers (Windows)
 
     title: qsTr("Inputs")
 
@@ -483,6 +484,7 @@ Panel {
     AddInputDialog {
         id: addDialog
         inputModel: root.inputModel
+        asioModel: root.asioModel
         defaultFolder: root.defaultFolder
         parent: Overlay.overlay
         anchors.centerIn: parent
