@@ -41,7 +41,10 @@ The app talks to the desktop's guest server (`apps/desktop/src/guest/guest_serve
 
 The call is built as the guest page builds it (`guest_page.html`): one bundle
 (max-bundle), a sendrecv transceiver each for the camera and the microphone with VP8 and
-Opus first, and the offer sent once ICE gathering is complete (at most 3 s; the host takes
+Opus first (H.264 first, constrained baseline, where the phone encodes it in hardware:
+`org.webrtc.GuestVideoEncoderFactory` takes any hardware H.264 encoder, where WebRTC's own
+factory takes only the old OMX names of Qualcomm and Samsung; the host then answers H.264
+first and VP8 for Program), and the offer sent once ICE gathering is complete (at most 3 s; the host takes
 no trickled candidates). The host sends Program and the mix-minus back on the same
 transceivers. WebRTC comes from `stream-webrtc-android` (libwebrtc); hardware encoders are
 used where the phone has them.
@@ -80,5 +83,4 @@ days.
 ## Next parts
 
 - Camera controls: focus, exposure, white balance, lens (wide, tele), 1080p60.
-- H.264 where the phone encodes it in hardware.
 - A signed release build and the `android-v*` release workflow.
