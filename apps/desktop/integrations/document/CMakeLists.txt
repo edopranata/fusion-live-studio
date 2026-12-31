@@ -7,6 +7,8 @@ add_library(fusion_document STATIC
     document_thumbnails.cpp
     open_fonts.h
     open_fonts.cpp
+    pdf_file.h
+    pdf_file.cpp
     powerpoint.cpp
     presentation_converter.h
     presentation_converter.cpp)

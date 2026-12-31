@@ -110,8 +110,10 @@ GstPadProbeReturn onCardBlock(GstPad* pad, GstPadProbeInfo* info, gpointer)
             samples[i] = kClickLevel;
         }
         gst_buffer_unmap(buffer, &map);
-        // Captured when its timestamp says: as a sound card stamps its blocks.
-        c.capturedUs.push_back(nowUs - static_cast<gint64>((now - stamp) / GST_USECOND));
+        // Captured when its timestamp says: as a sound card stamps its blocks. Signed: a block can
+        // be stamped a little after the clock's time (CI 2026-12-31, Windows: unsigned, that
+        // made the capture 2^64 ns early and every delay 1.8e13 ms).
+        c.capturedUs.push_back(nowUs - GST_CLOCK_DIFF(stamp, now) / static_cast<gint64>(GST_USECOND));
     }
     return GST_PAD_PROBE_OK;
 }
@@ -367,9 +369,10 @@ TEST(MonitorLatency, SoundCardToMonitor)
     EXPECT_GE(monitor.size(), measuring ? c.capturedUs.size() - 2 : c.capturedUs.size() / 2)
         << "the clicks are heard on the monitor";
     // The monitor plays at the pipeline's latency: 80 ms until 2026-12-29 (40 ms of mixer
-    // latency, 20 ms of sink deadline, 10 ms blocks of the silence source), now 45 ms.
+    // latency, 20 ms of sink deadline, 10 ms blocks of the silence source), now 55 ms (30 ms
+    // of mixer latency, see kResyncThreshold).
     ASSERT_TRUE(GST_CLOCK_TIME_IS_VALID(latency));
-    EXPECT_LE(latency, 50 * GST_MSECOND);
+    EXPECT_LE(latency, 60 * GST_MSECOND);
     EXPECT_LT(median(master), median(monitor)) << "the mix is ready before the monitor plays it";
     // When the monitor plays depends on how busy the computer is (shared CI runners play it
     // 20-30 ms later than an idle laptop): measured on request only.

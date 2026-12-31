@@ -1032,11 +1032,18 @@ bool InputListModel::setCameraSound(const QString& inputId, const QString& devic
     return report(static_cast<bool>(result), result ? QString() : result.error().userMessage());
 }
 
-bool InputListModel::addAudioInput(const QString& deviceId, const QString& deviceName)
+bool InputListModel::addAudioInput(const QString& deviceId, const QString& deviceName,
+                                   const QString& sides)
 {
-    return addInput(static_cast<int>(InputType::AudioDevice), deviceName,
-                    QJsonObject{{QLatin1String(keys::kDeviceId), deviceId},
-                                {QLatin1String(keys::kDeviceName), deviceName}});
+    const auto chosen =
+        application::audioInputSidesFromName(sides).value_or(application::AudioInputSides::Stereo);
+    for (InputDefinition input : application::makeAudioInputs(deviceId, deviceName, chosen)) {
+        input.name = uniqueName(input.name);
+        if (auto added = m_projectManager.addInput(input); !added) {
+            return report(false, added.error().userMessage());
+        }
+    }
+    return report(true, {});
 }
 
 bool InputListModel::addVideoFile(const QUrl& fileUrl)

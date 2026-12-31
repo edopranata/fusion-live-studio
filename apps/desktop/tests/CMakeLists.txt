@@ -110,6 +110,7 @@ add_executable(fusion_integration_tests
     integration/test_camera_sound.cpp
     integration/test_local_sound_clock.cpp
     integration/test_monitor_latency.cpp
+    integration/test_process_speed.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_playlist.cpp
     integration/test_sound_picture.cpp
@@ -140,6 +141,7 @@ add_executable(fusion_integration_tests
 target_include_directories(fusion_integration_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/viewmodels ${PROJECT_SOURCE_DIR}/app)
 target_link_libraries(fusion_integration_tests PRIVATE
     fusion_gstreamer
+    fusion_power
     fusion_midi_system
     fusion_audio
     fusion_playback
@@ -172,6 +174,8 @@ if(WIN32)
     # The virtual camera's component, loaded from next to the tests.
     target_sources(fusion_integration_tests PRIVATE integration/test_virtual_camera.cpp)
     target_link_libraries(fusion_integration_tests PRIVATE fusion_vcam_shared mfplat mfuuid)
+    # test_main: is there a graphics card for the web page tests (DXGI)?
+    target_link_libraries(fusion_integration_tests PRIVATE dxgi)
     add_dependencies(fusion_integration_tests fusion_vcam)
 endif()
 if(FUSION_HAS_PDF)
