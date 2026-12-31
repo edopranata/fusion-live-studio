@@ -1143,6 +1143,7 @@ bool attachOutputBranch(GstBin* bin, const char* teeName, const char* prefix, Gs
     return linked;
 }
 
+#ifdef _WIN32
 // How long an ASIO sink plays silence before it stops (silenceAsioSink): the sound it holds
 // (about the mix's latency) and both halves of the driver's double buffer, for buffers up to
 // 2048 samples at 48 kHz, with a margin.
@@ -1189,18 +1190,21 @@ void waitForAsioSilence()
 {
     g_usleep(static_cast<gulong>(std::chrono::microseconds(kAsioSilenceTime).count()));
 }
+#endif
 
 // Takes an output device's branch (attachOutputBranch) out of the pipeline: the tee lets go
 // of it first, then it stops. Nothing when there is none. On the executor thread.
 void detachOutputBranch(GstElement* pipeline, const char* teeName, const char* prefix)
 {
     GstBin* bin = GST_BIN(pipeline);
+#ifdef _WIN32
     if (GstElement* sink = gst_bin_get_by_name(bin, partName(prefix, "sink").c_str())) {
         if (silenceAsioSink(sink)) {
             waitForAsioSilence();
         }
         gst_object_unref(sink);
     }
+#endif
     GstElement* queue = gst_bin_get_by_name(bin, partName(prefix, "queue").c_str());
     if (queue) {
         GstPad* queueSink = gst_element_get_static_pad(queue, "sink");
@@ -2201,6 +2205,7 @@ void GstAudioEngine::teardown(bool blocking)
     }
     GstElement* pipeline = std::exchange(m_pipeline, nullptr);
     m_executor.post([pipeline]() {
+#ifdef _WIN32
         // ASIO output devices play silence before they stop (silenceAsioSink).
         bool silenced = false;
         for (const char* prefix : {kMasterOutPrefix, kMonitorPrefix}) {
@@ -2212,6 +2217,7 @@ void GstAudioEngine::teardown(bool blocking)
         if (silenced) {
             waitForAsioSilence();
         }
+#endif
         gst_element_set_state(pipeline, GST_STATE_NULL);
         gst_object_unref(pipeline);
     });
