@@ -16,9 +16,11 @@ TEST(ProcessSpeed, PowerThrottlingIsOffAfterTheRequest)
 #ifdef _WIN32
     PROCESS_POWER_THROTTLING_STATE state{};
     state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    ASSERT_TRUE(GetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state,
-                                      sizeof(state)))
-        << GetLastError();
+    // Reading the state back needs Windows 11 (the CI's Windows Server 2022 refuses it).
+    if (!GetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state))) {
+        GTEST_SKIP() << "This Windows does not report power throttling (error " << GetLastError()
+                     << ")";
+    }
     EXPECT_TRUE(state.ControlMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
     EXPECT_FALSE(state.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
 #endif

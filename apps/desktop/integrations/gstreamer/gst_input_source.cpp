@@ -73,7 +73,7 @@ struct GstInputSource::Bridge {
     // Live sources (cameras, IP cameras, NDI, audio devices): how long after their capture
     // pictures and sound reach the application, in the log every 10 s.
     bool timed = false;
-    // The MMCSS class of the pipeline's streaming threads (inputs with sound; Windows).
+    // The priority of the pipeline's streaming threads (inputs with sound; Windows).
     InputThreadPriority threadPriority = InputThreadPriority::Normal;
     QString name; // for the log
     core::LagStats pictureLag;
