@@ -54,6 +54,7 @@
 #include "viewmodels/audio_mixer_model.h"
 #include "viewmodels/display_output_model.h"
 #include "power/display_sleep_inhibitor.h"
+#include "power/process_speed.h"
 #include "viewmodels/input_list_model.h"
 #include "viewmodels/app_settings_model.h"
 #include "viewmodels/clock_model.h"
@@ -410,6 +411,11 @@ int main(int argc, char* argv[])
         projectManager, inputManager, outputFactory, remuxer,
         QDir(replayRoot).filePath(QString::number(QCoreApplication::applicationPid())));
     ui::ReplayViewModel replayViewModel(projectManager, replayManager, liveSwitcher);
+    // Full speed with the window in the background: other applications in front must not
+    // make the mix late (Windows' power throttling).
+    if (auto fullSpeed = power::keepFullSpeedInBackground(); !fullSpeed) {
+        qCWarning(lcCore).noquote() << fullSpeed.error().toString();
+    }
     // No screensaver or display sleep while the application runs (a setting, on by default).
     power::DisplaySleepInhibitor sleepInhibitor(
         QStringLiteral("Fusion Live Studio is running a live production"));

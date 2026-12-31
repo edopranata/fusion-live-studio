@@ -1,4 +1,5 @@
 #include "audio/mix_state.h"
+#include "gstreamer/audio_thread_priority.h"
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_input_source_factory.h"
@@ -303,6 +304,70 @@ TEST_F(AudioEngineTest, RunsAndPublishesSilentMasterWithoutChannels)
     ASSERT_TRUE(QTest::qWaitFor([&]() { return m_masterBlocks.load() >= 20; }, kTimeoutMs));
     EXPECT_LT(loudest(m_engine->levels().master), kSilent);
     EXPECT_LT(m_firstLoudMs.load(), 0);
+}
+
+// The mixing threads run with a raised priority while the mix runs and give it back when
+// it stops (the task pool runs other pipelines on the same threads).
+TEST_F(AudioEngineTest, MixingThreadsHaveAudioPriorityWhileTheMixRuns)
+{
+    m_engine->start(kSampleRate);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
+                                kTimeoutMs))
+        << m_engine->statusMessage().toStdString();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_masterBlocks.load() >= 20; }, kTimeoutMs));
+#ifdef _WIN32
+    std::cout << "  audio threads with a raised priority: " << media::raisedAudioThreads() << "\n";
+    EXPECT_GT(media::raisedAudioThreads(), 0);
+#endif
+    m_engine->stopBlocking();
+    EXPECT_EQ(media::raisedAudioThreads(), 0);
+}
+
+// An input with sound and pictures (a test pattern with its tone) runs its threads with a
+// raised priority, and gives it back when it stops.
+TEST_F(AudioEngineTest, InputWithSoundHasMediaPriorityWhileItRuns)
+{
+    addTone();
+    ASSERT_TRUE(QTest::qWaitFor(
+        [&]() { return m_sources.back()->status() == inputs::InputStatus::Running; }, kTimeoutMs));
+#ifdef _WIN32
+    std::cout << "  input threads with a raised priority: " << media::raisedAudioThreads() << "\n";
+    EXPECT_GT(media::raisedAudioThreads(), 0);
+#endif
+    m_sources.back()->stopBlocking();
+    EXPECT_EQ(media::raisedAudioThreads(), 0);
+}
+
+// A raised thread can make threads: GLib gives a new thread its creator's priority and
+// aborts the application if Windows refuses it (it did with MMCSS, 2026-12-30: a clip's
+// decoder made a thread from an input's streaming thread).
+TEST(AudioThreadPriority, ARaisedThreadCanMakeThreads)
+{
+    ASSERT_TRUE(media::initializeGStreamer().hasValue());
+    GstElement* owner = gst_element_factory_make("fakesrc", nullptr);
+    ASSERT_NE(owner, nullptr);
+    bool made = false;
+    std::thread streaming([&]() {
+        GstMessage* enter = gst_message_new_stream_status(GST_OBJECT(owner),
+                                                          GST_STREAM_STATUS_TYPE_ENTER, owner);
+        media::applyAudioThreadPriority(enter);
+#ifdef _WIN32
+        EXPECT_EQ(media::raisedAudioThreads(), 1);
+#endif
+        GThread* child = g_thread_new("child", [](gpointer) -> gpointer { return nullptr; },
+                                      nullptr);
+        g_thread_join(child);
+        made = true;
+        GstMessage* leave = gst_message_new_stream_status(GST_OBJECT(owner),
+                                                          GST_STREAM_STATUS_TYPE_LEAVE, owner);
+        media::applyAudioThreadPriority(leave);
+        gst_message_unref(enter);
+        gst_message_unref(leave);
+    });
+    streaming.join();
+    EXPECT_TRUE(made);
+    EXPECT_EQ(media::raisedAudioThreads(), 0);
+    gst_object_unref(owner);
 }
 
 TEST_F(AudioEngineTest, ToneOnAirReachesMasterAndChannelMeter)

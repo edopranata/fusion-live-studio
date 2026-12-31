@@ -7,6 +7,7 @@
 #include "core/logging.h"
 #include "core/secret_store.h"
 #include "core/serial_executor.h"
+#include "gstreamer/audio_thread_priority.h"
 #include "gstreamer/bgra_to_nv12.h"
 #include "gstreamer/device_in_use.h"
 #include "gstreamer/gst_frame_converter.h"
@@ -72,6 +73,8 @@ struct GstInputSource::Bridge {
     // Live sources (cameras, IP cameras, NDI, audio devices): how long after their capture
     // pictures and sound reach the application, in the log every 10 s.
     bool timed = false;
+    // The MMCSS class of the pipeline's streaming threads (inputs with sound; Windows).
+    InputThreadPriority threadPriority = InputThreadPriority::Normal;
     QString name; // for the log
     core::LagStats pictureLag;
     core::LagStats soundLag;
@@ -1117,6 +1120,9 @@ GstBusSyncReply onBusMessage(GstBus*, GstMessage* message, gpointer data)
 {
     const BridgePtr bridge = *static_cast<BridgePtr*>(data);
     switch (GST_MESSAGE_TYPE(message)) {
+    case GST_MESSAGE_STREAM_STATUS:
+        applyInputThreadPriority(message, bridge->threadPriority); // on the thread it describes
+        return dropBusMessage(message);
     case GST_MESSAGE_ERROR:
     case GST_MESSAGE_EOS:
     case GST_MESSAGE_APPLICATION:
@@ -1753,6 +1759,11 @@ void GstInputSource::start()
             gst_object_unref(pad);
         }
     }
+    // Sound must not wait for other applications: sound alone as the mixer, sound with
+    // pictures one class lower.
+    m_bridge->threadPriority = !built.value().audioSink ? InputThreadPriority::Normal
+        : m_definition.type == InputType::AudioDevice    ? InputThreadPriority::Audio
+                                                         : InputThreadPriority::Media;
     GstBus* bus = gst_element_get_bus(m_pipeline);
     gst_bus_set_sync_handler(bus, &onBusMessage, new BridgePtr(m_bridge), &deleteBridge);
     gst_object_unref(bus);
