@@ -5,6 +5,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Windows, ASIO: every pair of an ASIO driver's channels can be an input or an output, named
+  as the driver names them ("Maono ASIO · OTG Input 1/2", "Maono ASIO · Stream Out 1/2");
+  before, only the first two channels were used. *Add Input › Read ASIO channels* loads each
+  driver once to read the names (the sound card stops for a moment; a driver in use by
+  Fusion is not read) and keeps them in the application settings. The first pair keeps its
+  id: inputs and outputs chosen before stay as they were. The log names the driver's
+  channels each ASIO input or output uses ("uses the driver's output channels 2,3").
 - Remote guest: the log says what the guest's picture is like: its size as decoded when it
   first comes and whenever it changes ("Remote guest … picture is now 1920x1080"), and 10 s
   after the first picture, then every 30 s, its pictures per second and the bit rate of its

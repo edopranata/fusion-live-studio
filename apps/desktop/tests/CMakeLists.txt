@@ -53,6 +53,7 @@ add_executable(fusion_unit_tests
     unit/audio/test_drift_compensator.cpp
     unit/audio/test_aac_rtp_timestamps.cpp
     unit/audio/test_loudness_meter.cpp
+    unit/audio/test_asio_channel_pairs.cpp
     unit/playback/test_playback_director.cpp
     unit/application/test_output_settings.cpp
     unit/output/fake_output_sink.h

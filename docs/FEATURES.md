@@ -39,6 +39,7 @@ Full requirement lists per module are in the master specification
 | Audio mixer: fader, trim, mute, solo, audio-follows-video, master fader and mute | M5 | Done | Settings saved in the project; solo is live and only affects the monitor |
 | Audio meters (channels post-fader, master) | M5 | Done | Peak, about 20 updates per second |
 | Audio monitoring (headphones/speakers, device choice) | M5 | Done (checked by ear with Bluetooth headphones) | On by default (system default output); a machine setting, not part of the project |
+| ASIO sound cards (Windows): every pair of a driver's channels as an input or output ("Maono ASIO · OTG Input 1/2", "· Stream Out 1/2"), names read from the driver on request (Add Input › Read ASIO channels) | M7c | Implemented (needs hardware validation) | Reading loads the driver: the sound card stops for a moment; a driver Fusion uses is not read. Names kept in the application settings |
 | Audio buses: Master, Bus A, Bus B (fader, mute, limiter, meters); per-channel routing | M7c | Done | Stream and recording each choose a bus; the monitor hears a chosen bus |
 | Channel processing: input channels (stereo, left or right only), noise gate, 3-band EQ, compressor, pan, delay 0–500 ms | M7c | Done (input channels: needs a check with a sound card) | FX dialog per channel; settings saved in the project |
 | Noise suppression, echo cancellation | Later | Planned | Needs a DSP library (decision D13) |
