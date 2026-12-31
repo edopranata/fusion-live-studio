@@ -15,7 +15,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   before the gate, EQ, compressor and pan; the FX button lights up while one side is chosen.
 - Documentation: `AUDIO_MONITORING.md`, hearing your own microphone without delay: the
   sound card's direct monitoring for the microphones, the monitor on bus A for everything
-  else, the master for the stream and the recording.
+  else, the master for the stream and the recording. Without direct monitoring, the sound
+  card's ASIO driver as the headphones' output (Windows); inputs that capture the computer's
+  own sound; room above the voice.
 
 ### Changed
 - Audio: the monitor and the master output play the mix sooner. A microphone heard on the
