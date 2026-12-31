@@ -37,6 +37,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   (mono) or Right only (mono). A microphone on the first jack of a stereo sound card (a
   Maono P2's "In 1/2") was heard on the left only; Left only plays it on both sides. Applied
   before the gate, EQ, compressor and pan; the FX button lights up while one side is chosen.
+- Documentation: `AUDIO_MONITORING.md`, hearing your own microphone without delay: the
+  sound card's direct monitoring for the microphones, the monitor on bus A for everything
+  else, the master for the stream and the recording. Without direct monitoring, the sound
+  card's ASIO driver as the headphones' output (Windows); inputs that capture the computer's
+  own sound; room above the voice. A caller on a phone connected to the sound card
+  (mix-minus): the monitor on bus A goes to the phone, the caller's own channel stays off
+  bus A, so they do not hear themselves back.
 - Add Input › Audio: a *Channels* choice. Stereo (one input), Input 1 only or Input 2 only
   (one jack, heard on both sides), or Inputs 1 and 2: two inputs at once, one per jack, for
   two microphones on one stereo input (a Maono P2's "In 1/2"). One-side inputs are named
