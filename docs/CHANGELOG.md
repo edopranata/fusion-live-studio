@@ -43,7 +43,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
     the half second after Ann leaves (the loudest block, at most 5 silent blocks), not the last
     block alone, which was once silent on a busy runner.
   - `AudioEngineTest.InputAudioReachesMasterWithLowLatency` is left out on the macOS runners
-    (166 and 170 ms there, under 120 elsewhere), as the other real-time audio tests are.
+    (166 and 170 ms there, under 120 elsewhere), as the other real-time audio tests are. So is
+    `LocalSoundClock.SlowSoundCardIsResampledToTheComputersClock`: the slow card's sound fell
+    10 to 13 ms behind in 10 s there (under 5 elsewhere; 20 without the resampling).
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
   plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
