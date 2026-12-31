@@ -1,5 +1,6 @@
 #include "document/document_renderer.h"
 
+#include "document/pdf_file.h"
 #include "document/presentation_converter.h"
 
 #include <QCache>
@@ -87,10 +88,12 @@ public:
     {
         m_retry.reset();
         m_repeat.reset();
+        m_document.reset(); // before its data
+        m_data = std::make_unique<QBuffer>();
         m_document = std::make_unique<QPdfDocument>();
         m_pages.clear();
         m_shown = 0;
-        const QPdfDocument::Error error = m_document->load(file);
+        const QPdfDocument::Error error = loadPdf(*m_document, *m_data, file);
         if (error != QPdfDocument::Error::None || m_document->pageCount() < 1) {
             m_document.reset();
             const QString message = errorText(error);
@@ -267,6 +270,7 @@ private:
     QString m_notice; // about the whole document
     QString m_path;
     QSize m_box;
+    std::unique_ptr<QBuffer> m_data; // the PDF in memory, before m_document (destroyed after it)
     std::unique_ptr<QPdfDocument> m_document;
     std::unique_ptr<QTimer> m_repeat;
     std::unique_ptr<QTimer> m_retry;

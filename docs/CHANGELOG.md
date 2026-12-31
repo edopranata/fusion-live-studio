@@ -59,6 +59,17 @@ All notable changes are recorded here. Format based on Keep a Changelog.
     (166 and 170 ms there, under 120 elsewhere), as the other real-time audio tests are. So is
     `LocalSoundClock.SlowSoundCardIsResampledToTheComputersClock`: the slow card's sound fell
     10 to 13 ms behind in 10 s there (under 5 elsewhere; 20 without the resampling).
+- Windows: a presentation shown on air can be converted again (Reload). The PDF on air was
+  kept open, and Windows does not replace an open file: "The converted presentation … cannot
+  be stored". Documents are now read into memory to be shown, so the file stays free (also a
+  PDF the user edits while Fusion shows it). `PresentationInputTest.ANoticeIsShownAndReloadConvertsAgain`
+  runs in Windows CI again.
+- Tests on Windows: the web page tests (browser, text, presentation) run on the graphics
+  card with Direct3D where the computer has one (minimal platform, no window); with the
+  offscreen platform Chromium got no graphics context and 13 tests failed on a laptop with a
+  graphics card. CI runners have none and keep the offscreen platform. Still failing on that
+  laptop: `BrowserInputTest.ClicksForwardedFromAnotherWindowReachThePage` (the click does not
+  reach the page, also on the native platform; to be looked at).
 - Audio mixer: a channel routed nowhere (M, A and B all off) no longer stops the project
   from being saved. Its routes were written as NULL, which the database refuses: the
   recovery copy failed every 30 s ("NOT NULL constraint failed: inputs.audio_routes") and
