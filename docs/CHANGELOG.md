@@ -44,6 +44,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Audio mixer: a channel routed nowhere (M, A and B all off) no longer stops the project
+  from being saved. Its routes were written as NULL, which the database refuses: the
+  recovery copy failed every 30 s ("NOT NULL constraint failed: inputs.audio_routes") and
+  saving the project failed the same way, until the channel was routed again.
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
   plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
