@@ -32,6 +32,18 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Tests that failed now and then on CI, then passed when run again:
+  - `MonitorLatency.SoundCardToMonitor` took a block stamped a little after the clock's
+    time as captured 2^64 ns early (unsigned difference), so every delay came out as 1.8e13 ms
+    (Windows). The difference is signed now.
+  - `RemoteGuestTest.GuestSeesProgramAndHearsItsMixMinus` allows 5 breaks in the guest's
+    return sound in 2 s (was 2; busy runners gave 3 of about 100 blocks on all three systems).
+    A return feed that breaks every block, the fault the test guards against, still fails it.
+  - `AudioEngineTest.GuestsJoinAndLeaveTheMixWithoutInterruptingIt` checks Ben's sound over
+    the half second after Ann leaves (the loudest block, at most 5 silent blocks), not the last
+    block alone, which was once silent on a busy runner.
+  - `AudioEngineTest.InputAudioReachesMasterWithLowLatency` is left out on the macOS runners
+    (166 and 170 ms there, under 120 elsewhere), as the other real-time audio tests are.
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
   plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own

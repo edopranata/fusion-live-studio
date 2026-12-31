@@ -1127,13 +1127,22 @@ TEST_F(AudioEngineTest, GuestsJoinAndLeaveTheMixWithoutInterruptingIt)
     std::atomic<int> benBlocks{0};
     std::atomic<float> annHears{0.0F};
     std::atomic<float> benHears{0.0F};
+    std::atomic<float> benLoudest{0.0F}; // the loudest of Ben's blocks since it was last reset
+    std::atomic<int> benSilent{0};       // Ben's blocks without sound since then
     const auto consumer = m_factory.audioHub().addConsumer([&](const QUuid& id, GstSample* sample) {
         if (id == application::mixMinusHubId(ann)) {
             annBlocks.fetch_add(1);
             annHears.store(samplePeak(sample));
         } else if (id == application::mixMinusHubId(ben)) {
             benBlocks.fetch_add(1);
-            benHears.store(samplePeak(sample));
+            const float peak = samplePeak(sample);
+            benHears.store(peak);
+            if (peak > benLoudest.load()) {
+                benLoudest.store(peak);
+            }
+            if (peak <= 0.05F) {
+                benSilent.fetch_add(1);
+            }
         }
     });
     m_engine->setMonitor({true, {}, 0.5});
@@ -1174,10 +1183,15 @@ TEST_F(AudioEngineTest, GuestsJoinAndLeaveTheMixWithoutInterruptingIt)
     QTest::qWait(300);
     const int annLast = annBlocks.load();
     const int benLast = benBlocks.load();
+    benLoudest.store(0.0F);
+    benSilent.store(0);
     QTest::qWait(500);
     EXPECT_EQ(annBlocks.load(), annLast);
     EXPECT_GT(benBlocks.load(), benLast + 30);
-    EXPECT_GT(benHears.load(), 0.05F);
+    // Over the half second, not the last block alone: a busy CI runner gave one silent block
+    // just then (macOS and Linux, 2026-12-30/31). More than 5 (50 ms) is a break Ben hears.
+    EXPECT_GT(benLoudest.load(), 0.05F) << "Ben hears the host";
+    EXPECT_LE(benSilent.load(), 5) << "Ben's blocks without sound after Ann left";
 
     std::cout << "[audio] longest pause of the master while guests came and went: " << m_masterMaxGapMs.load()
               << " ms\n";

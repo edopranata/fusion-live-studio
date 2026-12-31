@@ -110,8 +110,10 @@ GstPadProbeReturn onCardBlock(GstPad* pad, GstPadProbeInfo* info, gpointer)
             samples[i] = kClickLevel;
         }
         gst_buffer_unmap(buffer, &map);
-        // Captured when its timestamp says: as a sound card stamps its blocks.
-        c.capturedUs.push_back(nowUs - static_cast<gint64>((now - stamp) / GST_USECOND));
+        // Captured when its timestamp says: as a sound card stamps its blocks. Signed: a block can
+        // be stamped a little after the clock's time (CI 2026-12-31, Windows: unsigned, that
+        // made the capture 2^64 ns early and every delay 1.8e13 ms).
+        c.capturedUs.push_back(nowUs - GST_CLOCK_DIFF(stamp, now) / static_cast<gint64>(GST_USECOND));
     }
     return GST_PAD_PROBE_OK;
 }
