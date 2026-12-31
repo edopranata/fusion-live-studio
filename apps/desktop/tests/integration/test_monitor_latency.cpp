@@ -369,9 +369,10 @@ TEST(MonitorLatency, SoundCardToMonitor)
     EXPECT_GE(monitor.size(), measuring ? c.capturedUs.size() - 2 : c.capturedUs.size() / 2)
         << "the clicks are heard on the monitor";
     // The monitor plays at the pipeline's latency: 80 ms until 2026-12-29 (40 ms of mixer
-    // latency, 20 ms of sink deadline, 10 ms blocks of the silence source), now 45 ms.
+    // latency, 20 ms of sink deadline, 10 ms blocks of the silence source), now 55 ms (30 ms
+    // of mixer latency, see kResyncThreshold).
     ASSERT_TRUE(GST_CLOCK_TIME_IS_VALID(latency));
-    EXPECT_LE(latency, 50 * GST_MSECOND);
+    EXPECT_LE(latency, 60 * GST_MSECOND);
     EXPECT_LT(median(master), median(monitor)) << "the mix is ready before the monitor plays it";
     // When the monitor plays depends on how busy the computer is (shared CI runners play it
     // 20-30 ms later than an idle laptop): measured on request only.

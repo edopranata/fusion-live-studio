@@ -9,19 +9,31 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   first comes and whenever it changes ("Remote guest … picture is now 1920x1080"), and 10 s
   after the first picture, then every 30 s, its pictures per second and the bit rate of its
   packets. The quality chosen in the Remote Guest dialog can be checked in the log.
+- Remote guest: a guest that offers its picture in H.264 before VP8 (Fusion Live Camera on
+  a phone with a hardware H.264 encoder) sends H.264, decoded on this computer (VideoToolbox
+  on macOS); Program still goes back to it as VP8. The answer now names that H.264 payload
+  first: webrtcbin answered only VP8, the codec of the return feed, so such a phone had to
+  encode VP8 in software and lowered its picture to keep up. Browsers name VP8 first: their
+  calls stay as before. Without an H.264 decoder the host answers VP8, with a warning in
+  the log.
 - Audio mixer: each channel's FX dialog chooses the input channels: Stereo, Left only
   (mono) or Right only (mono). A microphone on the first jack of a stereo sound card (a
   Maono P2's "In 1/2") was heard on the left only; Left only plays it on both sides. Applied
   before the gate, EQ, compressor and pan; the FX button lights up while one side is chosen.
+- Add Input › Audio: a *Channels* choice. Stereo (one input), Input 1 only or Input 2 only
+  (one jack, heard on both sides), or Inputs 1 and 2: two inputs at once, one per jack, for
+  two microphones on one stereo input (a Maono P2's "In 1/2"). One-side inputs are named
+  "Input 1 · <device>" and "Input 2 · <device>"; each is its own channel in the mixer.
 
 ### Changed
 - Audio: the monitor and the master output play the mix sooner. A microphone heard on the
   monitor came about 110 ms after it was captured on Windows (with a USB sound card); Fusion
   itself took 82 ms of it, of which the mix needed 12 and the rest was reserve.
-  The mixers now wait 20 ms for late input blocks (was 40), output devices get 10 ms to
-  process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): 47 ms
-  from capture to the monitor's sink. An input block more than 15 ms (was 30) off the end of
-  the previous one starts again at its arrival; an input is still taken as stopped (silence in
+  The mixers now wait 30 ms for late input blocks (was 40), output devices get 10 ms to
+  process a block (was 20) and the mixers' silence sources make 5 ms blocks (was 10): about
+  57 ms from capture to the monitor's sink. An input block more than 25 ms (was 30) off the
+  end of the previous one starts again at its arrival (at 15 ms, a remote guest's sound over
+  Wi-Fi, in 20 ms blocks, clicked); an input is still taken as stopped (silence in
   its place) only after 30 ms without sound, as busy computers deliver blocks that much apart
   now and then. Sound devices (WASAPI on Windows) open in
   their shortest period ("low latency" in the log), the default output too; the default output
@@ -47,6 +59,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
     (166 and 170 ms there, under 120 elsewhere), as the other real-time audio tests are. So is
     `LocalSoundClock.SlowSoundCardIsResampledToTheComputersClock`: the slow card's sound fell
     10 to 13 ms behind in 10 s there (under 5 elsewhere; 20 without the resampling).
+- Audio mixer: a channel routed nowhere (M, A and B all off) no longer stops the project
+  from being saved. Its routes were written as NULL, which the database refuses: the
+  recovery copy failed every 30 s ("NOT NULL constraint failed: inputs.audio_routes") and
+  saving the project failed the same way, until the channel was routed again.
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
   plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own
