@@ -12,6 +12,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   Fusion is not read) and keeps them in the application settings. The first pair keeps its
   id: inputs and outputs chosen before stay as they were. The log names the driver's
   channels each ASIO input or output uses ("uses the driver's output channels 2,3").
+  After a read, the input and output lists show the pairs at once (the input list had kept
+  the old entry until the next start).
+  Maono P2: over ASIO, only "HP Out 1/2" is heard as an output. Its "Stream Out", "Chat Out"
+  and "Custom Out" are the card's mixes, which applications record from; an ASIO output
+  there opens but is not heard. To put Fusion's sound in the Stream or Chat mix, use the
+  Windows outputs "Playback 1/2", "3/4" or "5/6" (each bound to an application in ProStudio).
 - Remote guest: the log says what the guest's picture is like: its size as decoded when it
   first comes and whenever it changes ("Remote guest … picture is now 1920x1080"), and 10 s
   after the first picture, then every 30 s, its pictures per second and the bit rate of its
