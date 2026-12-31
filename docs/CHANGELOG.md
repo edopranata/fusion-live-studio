@@ -26,6 +26,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   "Input 1 · <device>" and "Input 2 · <device>"; each is its own channel in the mixer.
 
 ### Changed
+- Audio (Windows): other applications no longer make the sound late as easily. The
+  streaming threads of the audio engine and of sound-only inputs run time critical, those of
+  inputs with sound and pictures (clips, cameras, NDI, guests) highest, while they run; the
+  previous priority comes back when they stop. Windows' power throttling (EcoQoS) is turned
+  off for the process, also for timer resolution, so a Fusion window in the background or
+  minimized keeps full speed. Sound had broken up while builds ran on the same computer. Not
+  MMCSS: GLib gives a new thread the priority of the thread that makes it and stops the
+  application when Windows refuses it, as it does for an MMCSS priority (a clip's decoder
+  made a thread from such a thread). The log says "Sound threads run with a raised
+  priority".
 - Audio: the monitor and the master output play the mix sooner. A microphone heard on the
   monitor came about 110 ms after it was captured on Windows (with a USB sound card); Fusion
   itself took 82 ms of it, of which the mix needed 12 and the rest was reserve.
