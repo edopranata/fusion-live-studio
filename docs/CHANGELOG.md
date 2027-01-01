@@ -103,6 +103,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   hosts, so a worklet from a blob address was refused there (AbortError). A Worker cannot
   come from another origin, so on such sites the worklet's blocks pass the main thread to the
   socket; a busy main thread then delays them but no longer loses them.
+  Windows: where a page's sound passes its main thread (YouTube allows no Worker) it is
+  played 250 ms later instead of 100 ms: that thread still held blocks past 100 ms now and
+  then (one 137 ms gap a minute in a release build, 2027-01-01). The page reports the way its
+  sound takes; its blocks carry the larger allowance to the mix (`media::withSoundJitter`).
+  On the Mac no such gaps were heard, and every page keeps 100 ms.
+- Log: a channel's delay changed by hand is logged ("Audio delay of <input> : 120 ms (was
+  0 ms)"), and the mix logs how much later an input's sound is really played, with its parts
+  ("is played 250 ms after it arrives (delay 0 ms, jitter allowance 250 ms)"), at its first
+  block and at every change. A change while the sound plays moves it once by the difference
+  (a gap or a cut); two such gaps in a recording were first taken for dropouts (2027-01-01).
 - Audio mixer: the meters no longer glide between readings. Their 60 ms animation after every
   50 ms reading never ended, so the main window was drawn at the screen's full rate (143 fps on
   a 144 Hz screen). They now read every 33 ms and step; the window is drawn when something in

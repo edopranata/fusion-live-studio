@@ -2,6 +2,8 @@
 
 #include <gst/gst.h>
 
+#include <algorithm>
+
 namespace fusion::media {
 
 SampleHub::~SampleHub()
@@ -73,6 +75,29 @@ void SampleHub::forget(const QUuid& inputId)
     if (removed) {
         gst_sample_unref(removed);
     }
+}
+
+namespace {
+constexpr const char* kSoundInfo = "fusion-sound";
+constexpr const char* kJitterField = "jitter-ms";
+} // namespace
+
+GstSample* withSoundJitter(GstSample* sample, int jitterMs)
+{
+    GstStructure* info = gst_structure_new(kSoundInfo, kJitterField, G_TYPE_INT, jitterMs, nullptr);
+    return gst_sample_new(gst_sample_get_buffer(sample), gst_sample_get_caps(sample),
+                          gst_sample_get_segment(sample), info); // takes info
+}
+
+int soundJitterOf(GstSample* sample)
+{
+    const GstStructure* info = sample ? gst_sample_get_info(sample) : nullptr;
+    gint jitterMs = 0;
+    if (!info || !gst_structure_has_name(info, kSoundInfo) ||
+        !gst_structure_get_int(info, kJitterField, &jitterMs)) {
+        return 0;
+    }
+    return std::max(jitterMs, 0);
 }
 
 } // namespace fusion::media

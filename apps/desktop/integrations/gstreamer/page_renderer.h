@@ -64,6 +64,9 @@ signals:
     // Browser inputs with the page's sound: interleaved stereo float samples at 48 kHz, on
     // the UI thread.
     void soundReady(const QByteArray& samples);
+    // Browser inputs: the arrival jitter the page's sound needs (ms), more than the mix
+    // state's. On the UI thread; not emitted where no more is needed.
+    void soundJitterChanged(int jitterMs);
 };
 
 // Creates a renderer for an input, at a page size (CSS pixels) and frame rate.

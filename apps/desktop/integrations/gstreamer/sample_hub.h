@@ -59,4 +59,12 @@ private:
     ConsumerId m_nextConsumerId = 1;
 };
 
+// Audio hub: a block may carry the arrival jitter its input's sound needs beyond the mix
+// state's (ms): a browser page whose sound passes the page's main thread (Windows). The
+// audio engine allows the larger of the two.
+// A new sample with the same buffer, caps and segment (caller unrefs).
+[[nodiscard]] GstSample* withSoundJitter(GstSample* sample, int jitterMs);
+// The jitter a block carries, 0 when none.
+[[nodiscard]] int soundJitterOf(GstSample* sample);
+
 } // namespace fusion::media

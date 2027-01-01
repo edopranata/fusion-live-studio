@@ -65,6 +65,9 @@ struct GstInputSource::Bridge {
     bool frameQueued = false;
     std::atomic<bool> muteAudio{false}; // replay in slow motion: audio is not published
     std::atomic<bool> frozen{false};    // InputSource::setFrozen: no sound is published
+    // Browser inputs: the arrival jitter the page's sound needs beyond the mix state's (ms,
+    // PageRenderer::soundJitterChanged); carried by every block to the audio hub.
+    std::atomic<int> soundJitterMs{0};
     std::atomic<quint64> videoSamples{0}; // frames from the pipeline (cameras: rate check)
     // Sound-only inputs: when their sound first came (monotonic µs, 0: not yet), and whether
     // the owner was told that it kept coming (handleSteadySound).
@@ -1098,7 +1101,13 @@ GstFlowReturn onNewAudioSample(GstAppSink* sink, gpointer data)
         active = bridge->owner != nullptr;
     }
     if (active && bridge->audioHub && !bridge->muteAudio.load() && !bridge->frozen.load()) {
-        bridge->audioHub->publish(bridge->inputId, sample);
+        if (const int jitterMs = bridge->soundJitterMs.load(); jitterMs > 0) {
+            GstSample* tagged = withSoundJitter(sample, jitterMs);
+            bridge->audioHub->publish(bridge->inputId, tagged);
+            gst_sample_unref(tagged);
+        } else {
+            bridge->audioHub->publish(bridge->inputId, sample);
+        }
     }
     if (!bridge->sharedCamera.isEmpty() && bridge->audioHub) {
         for (const auto& follower : followersOf(*bridge)) {
@@ -1722,6 +1731,7 @@ void GstInputSource::start()
     m_bridge->pipeline = m_pipeline;
     m_bridge->sampleHub = m_sampleHub;
     m_bridge->audioHub = m_audioHub;
+    m_bridge->soundJitterMs.store(m_soundJitterMs);
     m_bridge->inputId = inputId();
     m_bridge->name = m_definition.name;
     m_bridge->timed = m_definition.type == InputType::Camera || m_definition.type == InputType::IpCamera ||
@@ -1874,6 +1884,12 @@ void GstInputSource::startPageRenderer()
             gst_app_src_push_buffer(GST_APP_SRC(src), gst_buffer_new_memdup(samples.constData(),
                                                                             static_cast<gsize>(samples.size())));
         }, Qt::DirectConnection);
+        connect(m_pageRenderer.get(), &PageRenderer::soundJitterChanged, this, [this](int jitterMs) {
+            m_soundJitterMs = jitterMs;
+            if (m_bridge) {
+                m_bridge->soundJitterMs.store(jitterMs);
+            }
+        });
     }
     connect(m_pageRenderer.get(), &PageRenderer::failed, this, [this](const QString& message) {
         setStatus(inputs::InputStatus::Disconnected, message);
@@ -2593,6 +2609,7 @@ bool GstInputSource::followSharedCamera()
     m_bridge->owner = this;
     m_bridge->sampleHub = m_sampleHub;
     m_bridge->audioHub = m_audioHub;
+    m_bridge->soundJitterMs.store(m_soundJitterMs);
     m_bridge->inputId = inputId();
     m_bridge->frozen = frozen();
     const bool withSound = !sound.isEmpty() && sound == leaderSound;

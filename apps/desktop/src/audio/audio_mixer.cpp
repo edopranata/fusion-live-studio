@@ -162,6 +162,23 @@ void AudioMixer::publish()
     if (next == m_state) {
         return;
     }
+    // Delays set by hand (and by the picture's delay) in the log: the sound's real timing is
+    // then known (the engine logs the total with the jitter allowance).
+    if (project) {
+        for (const ChannelMix& channel : next.channels) {
+            const auto before = std::find_if(m_state.channels.begin(), m_state.channels.end(),
+                                             [&](const ChannelMix& old) { return old.id == channel.id; });
+            const int was = before == m_state.channels.end() ? 0 : before->delayMs;
+            if (channel.delayMs != was) {
+                const auto input = std::find_if(project->inputs.begin(), project->inputs.end(),
+                                                [&](const auto& candidate) { return candidate.id == channel.id; });
+                qCInfo(lcAudio).noquote() << "Audio delay of"
+                                          << (input == project->inputs.end() ? channel.id.toString(QUuid::WithoutBraces)
+                                                                              : input->name)
+                                          << ":" << channel.delayMs << "ms (was" << was << "ms)";
+            }
+        }
+    }
     m_state = std::move(next);
     if (!m_shutDown) {
         m_engine.setState(m_state); // stored while stopped: a reopened project starts clean
