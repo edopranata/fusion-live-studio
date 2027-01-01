@@ -1,16 +1,19 @@
 #pragma once
 
 #include "audio/stream_mixer.h"
+#include "browser/page_sound_server.h"
 #include "gstreamer/page_renderer.h"
 
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPointer>
 #include <QPointingDevice>
+#include <QSet>
 #include <QSize>
 #include <QTimer>
 
 #include <memory>
+#include <mutex>
 
 class QQmlEngine;
 class QQuickItem;
@@ -40,7 +43,9 @@ void initializeBeforeApplication();
 //   background is cleared with CSS (like other live production tools); frames keep alpha.
 // - Custom CSS is added after every load. The page is muted. With the page's sound
 //   (browser inputs, setting page_audio), page_sound.js captures it inside the page and
-//   sends it as console messages; it leaves as soundReady.
+//   sends it to a PageSoundServer of the renderer (a WebSocket on its own thread), or as
+//   console messages where the site does not allow that; it leaves as soundReady, on the
+//   server's thread or the UI thread.
 // - The operator can use the page (interact): events go straight to the hidden window, so
 //   neither the cursor nor the size of the control window reaches the frames. Links that
 //   ask for a new window open in the page itself; there is no context menu.
@@ -82,6 +87,8 @@ private:
     void applyText();
     void onFirstPicture();
     void sendToPage(QEvent&& event);
+    // A block of the page's sound from either way; any thread.
+    void deliverSound(const QString& stream, const float* samples, std::size_t frames);
 
     QQmlEngine& m_engine;
     application::InputDefinition m_input;
@@ -104,7 +111,11 @@ private:
     QElapsedTimer m_sinceChange;
     QElapsedTimer m_sinceGrab;
     qreal m_dpr = 1.0; // page pixels per window unit
-    audio::StreamMixer m_soundMixer; // the page's frames each send their own sound
+    std::mutex m_soundMutex;
+    audio::StreamMixer m_soundMixer; // the page's frames each send their own sound; m_soundMutex
+    std::unique_ptr<PageSoundServer> m_soundServer; // with the page's sound
+    bool m_consoleSoundLogged = false;
+    QSet<QString> m_soundWays; // ways of sending the page's sound already logged
     // Credits: rolling, and a seek asked before the page was loaded (-1: none).
     bool m_rolling = false;
     qint64 m_rollSeekMs = -1;

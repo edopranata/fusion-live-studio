@@ -425,6 +425,21 @@ TEST(SoundLate, LiveSourcesWithSoundOnlyAndWithinItsLimit)
     EXPECT_EQ(application::pictureHoldMs(input(InputType::Camera, 170)), 170);
 }
 
+// A browser input's page sound arrives unevenly: the mix plays it later and continues it
+// across late blocks. Every other input keeps the mix's short latency.
+TEST(SoundJitter, PageSoundOnly)
+{
+    const auto input = [](InputType type, bool pageAudio) {
+        return application::makeInputDefinition(type, QStringLiteral("Input"),
+                                                QJsonObject{{QLatin1String(keys::kPageAudio), pageAudio}});
+    };
+    EXPECT_EQ(application::soundJitterMs(input(InputType::Browser, true)), application::kPageSoundJitterMs);
+    EXPECT_EQ(application::soundJitterMs(input(InputType::Browser, false)), 0) << "no sound";
+    EXPECT_EQ(application::soundJitterMs(input(InputType::Camera, true)), 0);
+    EXPECT_EQ(application::soundJitterMs(input(InputType::RemoteGuest, true)), 0);
+    EXPECT_EQ(application::soundJitterMs(input(InputType::VideoFile, true)), 0);
+}
+
 TEST(PictureDelay, InputsOfOneCameraAreKnownByItsDeviceOrName)
 {
     const auto camera = [](const char* id, const char* name) {

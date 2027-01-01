@@ -164,6 +164,7 @@ target_link_libraries(fusion_integration_tests PRIVATE fusion_slideshow)
 if(FUSION_HAS_WEBENGINE)
     target_sources(fusion_integration_tests PRIVATE
         integration/test_browser_input.cpp
+        integration/test_page_sound_server.cpp
         integration/test_text_input.cpp)
     target_link_libraries(fusion_integration_tests PRIVATE fusion_browser)
     target_compile_definitions(fusion_integration_tests PRIVATE FUSION_HAS_WEBENGINE=1)

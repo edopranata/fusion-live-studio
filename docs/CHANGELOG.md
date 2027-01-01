@@ -78,6 +78,35 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Browser input: the page's sound (a YouTube video) no longer crackles and breaks up. It
+  comes in blocks through the page's console messages, handled on the UI thread between its
+  frames: often a block or two late, then several at once. The mix took every block more than
+  25 ms off the end of the previous one as a new start (a click): 11 to 28 times in 10 s on
+  Windows (2027-01-01). A browser input's sound is now played 100 ms later and continued
+  across blocks up to that late (`application::soundJitterMs`); its sound counts as stopped
+  only after 100 ms. Other inputs keep the mix's short latency.
+  The page's sound no longer passes the UI thread: blocks waited there whenever the window was
+  busy (brought to the front, minimized, maximized, or drawing at a 144 Hz screen's rate), and
+  waits over 100 ms were still heard as breaks. `page_sound.js` now sends them as binary
+  WebSocket messages to a small server of the input on the loopback address
+  (`PageSoundServer`, its own thread, a random token in the address). Where a site's Content
+  Security Policy refuses that connection, the page falls back to console messages as before
+  (logged once).
+  The blocks are also no longer made on the page's main thread, which a video site keeps busy
+  with its own scripts (with a ScriptProcessor there the sound still broke every few seconds):
+  an AudioWorklet makes them on the browser's audio thread and hands them through a
+  MessagePort to a Worker that owns the socket. Where a site allows no Worker the blocks pass
+  the main thread; where it allows no worklet, a ScriptProcessor makes them as before. The log
+  says once which way a page's sound takes ("sends its sound by worklet and worker").
+  Fusion serves the worklet itself at `fusion-sound://page/tap.js`, a scheme registered as
+  exempt from Content Security Policies: YouTube's policies allow scripts only from its own
+  hosts, so a worklet from a blob address was refused there (AbortError). A Worker cannot
+  come from another origin, so on such sites the worklet's blocks pass the main thread to the
+  socket; a busy main thread then delays them but no longer loses them.
+- Audio mixer: the meters no longer glide between readings. Their 60 ms animation after every
+  50 ms reading never ended, so the main window was drawn at the screen's full rate (143 fps on
+  a 144 Hz screen). They now read every 33 ms and step; the window is drawn when something in
+  it changes.
 - Windows, ASIO: an output switched off no longer leaves a buzz in the headphones. While
   another part of Fusion used the same sound card's ASIO driver (an ASIO input), the driver
   kept running after the master output or the monitor on it was switched off, and played the
