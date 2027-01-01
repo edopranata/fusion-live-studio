@@ -273,6 +273,7 @@ private:
     core::SecretStore* m_secrets = nullptr;
     WindowCaptureSystem* m_windowSystem = nullptr;
     std::unique_ptr<WindowCapturer> m_windowCapturer; // window input, while running
+    int m_soundJitterMs = 0; // PageRenderer::soundJitterChanged; kept for a new bridge
     GstElement* m_soundSrc = nullptr;                 // window input: owned reference
     quint64 m_busSoundConsumer = 0;                    // visualizer: audio hub consumer; 0: none
     quint64 m_returnVideoConsumer = 0; // remote guest: video hub consumer (Program); 0: none

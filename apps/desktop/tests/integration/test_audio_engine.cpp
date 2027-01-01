@@ -5,6 +5,7 @@
 #include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_input_source_factory.h"
 #include "gstreamer/gst_runtime.h"
+#include "gstreamer/sample_hub.h"
 #include "inputs/input_source.h"
 
 #include <QElapsedTimer>
@@ -212,6 +213,102 @@ protected:
             state.onAir.push_back(id);
         }
         return state;
+    }
+
+    // Feeds `steady` and `breaking` the same uneven pattern until `breaking` reports a break:
+    // every burstMs, burstMs / 10 blocks of 10 ms at once (the last of them burstMs - 10 ms
+    // early). Blocks of `steady` carry tagMs (withSoundJitter) where it is above 0.
+    struct UnevenFeed {
+        bool broke = false;      // `breaking` reported a break (every 10 s per input)
+        QStringList steadyLines; // the log lines about breaks or stalls of `steady`
+        QStringList steadyTiming; // the log lines about how much later `steady` is played
+        qint64 longestGapMs = 0; // the longest time between two bursts, as the feeder kept it
+    };
+    UnevenFeed feedUnevenly(const MixState& state, const QUuid& steady, int tagMs, const QUuid& breaking,
+                            int burstMs)
+    {
+        static std::mutex mutex;
+        static QStringList messages;
+        {
+            std::lock_guard lock(mutex);
+            messages.clear();
+        }
+        const QtMessageHandler previous =
+            qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+                std::lock_guard lock(mutex);
+                messages.append(text);
+            });
+        const auto lines = [](const QUuid& id) {
+            std::lock_guard lock(mutex);
+            QStringList found;
+            for (const QString& text : messages) {
+                if (text.contains(id.toString(QUuid::WithoutBraces))) {
+                    found.append(text);
+                }
+            }
+            return found;
+        };
+
+        UnevenFeed feed;
+        m_engine->start(kSampleRate);
+        m_engine->setState(state);
+        if (!QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; }, kTimeoutMs)) {
+            qInstallMessageHandler(previous);
+            return feed;
+        }
+        std::atomic<bool> running{true};
+        // A busy machine (the macOS runners) oversleeps; then the sound really stops for
+        // longer than the pattern says.
+        std::atomic<qint64> longestGapMs{0};
+        std::thread feeder([&]() {
+            auto next = std::chrono::steady_clock::now();
+            auto lastBurst = next;
+            while (running.load()) {
+                next += std::chrono::milliseconds(burstMs);
+                std::this_thread::sleep_until(next);
+                const auto now = std::chrono::steady_clock::now();
+                const qint64 gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastBurst).count();
+                lastBurst = now;
+                if (gap > longestGapMs.load()) {
+                    longestGapMs.store(gap);
+                }
+                for (int i = 0; i < burstMs / 10; ++i) {
+                    for (const QUuid& id : {steady, breaking}) {
+                        GstSample* block = makeBlock(0.25F);
+                        if (id == steady && tagMs > 0) {
+                            GstSample* tagged = media::withSoundJitter(block, tagMs);
+                            gst_sample_unref(block);
+                            block = tagged;
+                        }
+                        m_factory.audioHub().publish(id, block);
+                        gst_sample_unref(block);
+                    }
+                }
+            }
+        });
+        feed.broke = QTest::qWaitFor(
+            [&]() {
+                for (const QString& line : lines(breaking)) {
+                    if (line.contains(QLatin1String(" broke "))) {
+                        return true;
+                    }
+                }
+                return false;
+            },
+            20'000);
+        QTest::qWait(1000);
+        running.store(false);
+        feeder.join();
+        qInstallMessageHandler(previous);
+        for (const QString& line : lines(steady)) {
+            if (line.contains(QLatin1String(" broke ")) || line.contains(QLatin1String("stopped coming"))) {
+                feed.steadyLines.append(line);
+            } else if (line.contains(QLatin1String(" is played "))) {
+                feed.steadyTiming.append(line);
+            }
+        }
+        feed.longestGapMs = longestGapMs.load();
+        return feed;
     }
 
     bool waitForMaster(double minimumDb)
@@ -996,80 +1093,45 @@ TEST_F(AudioEngineTest, UnevenSoundWithJitterAllowanceContinuesWithoutBreaks)
     state.channels.push_back(plainChannel);
     state.onAir.push_back(plain);
 
-    static std::mutex mutex;
-    static QStringList messages;
-    {
-        std::lock_guard lock(mutex);
-        messages.clear();
-    }
-    const QtMessageHandler previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
-        std::lock_guard lock(mutex);
-        messages.append(text);
-    });
-    const auto lines = [](const QUuid& id) {
-        std::lock_guard lock(mutex);
-        QStringList found;
-        for (const QString& text : messages) {
-            if (text.contains(id.toString(QUuid::WithoutBraces))) {
-                found.append(text);
-            }
-        }
-        return found;
-    };
-
-    m_engine->start(kSampleRate);
-    m_engine->setState(state);
-    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; },
-                                kTimeoutMs));
-    std::atomic<bool> running{true};
-    // The longest time between two bursts, as the feeder kept it: a busy machine (the macOS
-    // runners) oversleeps, then the sound really stops for longer than the allowance.
-    std::atomic<qint64> longestGapMs{0};
-    std::thread feeder([&]() {
-        // Six 10 ms blocks at once every 60 ms: the first of them 50 ms late.
-        auto next = std::chrono::steady_clock::now();
-        auto lastBurst = next;
-        while (running.load()) {
-            next += std::chrono::milliseconds(60);
-            std::this_thread::sleep_until(next);
-            const auto now = std::chrono::steady_clock::now();
-            const qint64 gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastBurst).count();
-            lastBurst = now;
-            if (gap > longestGapMs.load()) {
-                longestGapMs.store(gap);
-            }
-            for (int i = 0; i < 6; ++i) {
-                for (const QUuid& id : {page, plain}) {
-                    GstSample* block = makeBlock(0.25F);
-                    m_factory.audioHub().publish(id, block);
-                    gst_sample_unref(block);
-                }
-            }
-        }
-    });
-    // Breaks are reported every 10 s per input.
-    const bool reported = QTest::qWaitFor(
-        [&]() {
-            for (const QString& line : lines(plain)) {
-                if (line.contains(QLatin1String(" broke "))) {
-                    return true;
-                }
-            }
-            return false;
-        },
-        20'000);
-    QTest::qWait(1000);
-    running.store(false);
-    feeder.join();
-    qInstallMessageHandler(previous);
-    ASSERT_TRUE(reported) << "the feeding pattern is uneven enough to break an input without allowance";
+    // Six 10 ms blocks at once every 60 ms.
+    const UnevenFeed feed = feedUnevenly(state, page, 0, plain, 60);
+    ASSERT_TRUE(feed.broke) << "the feeding pattern is uneven enough to break an input without allowance";
     // The pattern needs bursts at most 60 ms apart; 30 ms more is still well inside the
     // 100 ms allowance. A machine that cannot keep it tests its scheduler, not the mix.
-    if (longestGapMs.load() > 90) {
+    if (feed.longestGapMs > 90) {
         GTEST_SKIP() << "the feeder could not keep its 60 ms pattern on this machine (a gap of "
-                     << longestGapMs.load() << " ms)";
+                     << feed.longestGapMs << " ms)";
     }
-    EXPECT_TRUE(lines(page).isEmpty()) << lines(page).join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(feed.steadyLines.isEmpty()) << feed.steadyLines.join(QLatin1Char('\n')).toStdString();
+}
+
+// A page whose sound passes the page's main thread (Windows, PageRenderer::soundJitterChanged)
+// has its blocks carry a larger allowance (withSoundJitter, 250 ms); the mix allows it beyond
+// the mix state's 100 ms. The same pattern breaks a page's sound without it.
+TEST_F(AudioEngineTest, SoundCarryingALargerJitterAllowanceGetsIt)
+{
+    const QUuid tagged = QUuid::createUuid();
+    const QUuid untagged = QUuid::createUuid();
+    ChannelMix page;
+    page.jitterMs = application::kPageSoundJitterMs;
+    MixState state = stateFor(tagged, page);
+    page.id = untagged;
+    state.channels.push_back(page);
+    state.onAir.push_back(untagged);
+
+    // Sixteen 10 ms blocks at once every 160 ms: more uneven than 100 ms allows, not 250 ms.
+    const UnevenFeed feed = feedUnevenly(state, tagged, 250, untagged, 160);
+    ASSERT_TRUE(feed.broke) << "the feeding pattern is uneven enough to break a page's sound at 100 ms";
+    // The real timing is in the log, once: the tag's allowance, no delay set by hand.
+    ASSERT_EQ(feed.steadyTiming.size(), 1) << feed.steadyTiming.join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(feed.steadyTiming.front().endsWith(
+        QLatin1String("is played 250 ms after it arrives (delay 0 ms, jitter allowance 250 ms)")))
+        << feed.steadyTiming.front().toStdString();
+    if (feed.longestGapMs > 220) {
+        GTEST_SKIP() << "the feeder could not keep its 160 ms pattern on this machine (a gap of "
+                     << feed.longestGapMs << " ms)";
+    }
+    EXPECT_TRUE(feed.steadyLines.isEmpty()) << feed.steadyLines.join(QLatin1Char('\n')).toStdString();
 }
 
 // Adding or removing an input with sound while the program runs: its channel joins or

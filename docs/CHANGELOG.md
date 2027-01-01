@@ -44,6 +44,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   own sound; room above the voice. A caller on a phone connected to the sound card
   (mix-minus): the monitor on bus A goes to the phone, the caller's own channel stays off
   bus A, so they do not hear themselves back.
+- Documentation: `AUDIO_MONITORING.md`, the ASIO buffer size: set in the sound card's own
+  app; 256 or 128 samples bring the microphone back about 11 or 16 ms sooner than 512
+  (checked on Windows with a USB sound card, no breaks); a larger size when it crackles.
 - Add Input › Audio: a *Channels* choice. Stereo (one input), Input 1 only or Input 2 only
   (one jack, heard on both sides), or Inputs 1 and 2: two inputs at once, one per jack, for
   two microphones on one stereo input (a Maono P2's "In 1/2"). One-side inputs are named
@@ -85,6 +88,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   any more, and closing the app hung for 8 s until the watchdog ended it ("Shutdown hung in
   step audio mixer"). An output's elements now stop from the sink back to the queue; before,
   the queue waited for its thread, which the stuck sink held.
+- An output device switched on while another one already plays (the monitor beside the
+  master output, or the other way round) is no longer about 200 ms late. It was given the
+  latency of the whole audio pipeline, which includes the buffer of every device that
+  already plays (200 ms for a macOS output), and kept it for as long as it ran, also after
+  the first output was switched off. With a Maono P2 this made the monitor sound clearly
+  behind the master. The cause of "the P2 is later than the MacBook speakers" (2026-12-30)
+  was most likely the same. The log now names the latency each output joins with.
 - macOS CI: the Metal tests of browser and text inputs run as two tests
   (`browser_metal_tests`, `text_metal_tests`), each within 120 s. Together they took
   114–120 s on the macOS runner and passed the limit after the page sound tests were added,
@@ -119,6 +129,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   hosts, so a worklet from a blob address was refused there (AbortError). A Worker cannot
   come from another origin, so on such sites the worklet's blocks pass the main thread to the
   socket; a busy main thread then delays them but no longer loses them.
+  Windows: where a page's sound passes its main thread (YouTube allows no Worker) it is
+  played 250 ms later instead of 100 ms: that thread still held blocks past 100 ms now and
+  then (one 137 ms gap a minute in a release build, 2027-01-01). The page reports the way its
+  sound takes; its blocks carry the larger allowance to the mix (`media::withSoundJitter`).
+  On the Mac no such gaps were heard, and every page keeps 100 ms.
+- Log: a channel's delay changed by hand is logged ("Audio delay of <input> : 120 ms (was
+  0 ms)"), and the mix logs how much later an input's sound is really played, with its parts
+  ("is played 250 ms after it arrives (delay 0 ms, jitter allowance 250 ms)"), at its first
+  block and at every change. A change while the sound plays moves it once by the difference
+  (a gap or a cut); two such gaps in a recording were first taken for dropouts (2027-01-01).
 - Audio mixer: the meters no longer glide between readings. Their 60 ms animation after every
   50 ms reading never ended, so the main window was drawn at the screen's full rate (143 fps on
   a 144 Hz screen). They now read every 33 ms and step; the window is drawn when something in

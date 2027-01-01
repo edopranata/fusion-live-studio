@@ -67,6 +67,23 @@ input).
 - Only one output on the headphones: if both the master output and the monitor play into
   them, you hear everything twice.
 
+### The ASIO buffer size
+
+The buffer size of an ASIO driver is set in the sound card's own app (for example Maono's
+ProStudio), not in Fusion; Fusion uses what the driver gives it. The driver waits for one
+buffer on the way in and one on the way out, so a smaller buffer brings the microphone back
+sooner: from 512 to 128 samples (at 48 kHz) is about 16 ms less, 8 ms each way.
+
+- 128 or 256 samples: checked on Windows with a USB sound card (2027-01-01), a microphone
+  and the headphones both on the card's ASIO driver, a clip playing on Program: no breaks
+  in the sound, and the audio mix's timing stayed steady.
+- If you hear crackles or small breaks, the computer cannot fill such small buffers in
+  time: take the next larger size (256, then 512).
+- Change the buffer size while Fusion is closed, or at least with no input or output on
+  that driver: the driver restarts when its buffer changes.
+- The rest of the delay is Fusion's own mixing and cannot be set. For your own voice,
+  direct monitoring stays the way without any delay.
+
 ## A caller on a phone (mix-minus)
 
 A phone connected to the sound card (on a Maono P2: its OTG port) brings a caller into the
