@@ -163,6 +163,20 @@ void AppSettingsModel::setLoudnessTarget(int lufs)
     save();
 }
 
+QString AppSettingsModel::audioLatency() const
+{
+    return m_settings.data().audioLatency;
+}
+
+void AppSettingsModel::setAudioLatency(const QString& latency)
+{
+    if (latency == audioLatency()) {
+        return;
+    }
+    m_settings.setAudioLatency(latency);
+    save();
+}
+
 QString AppSettingsModel::slideConverter() const
 {
     return m_settings.data().slideConverter;

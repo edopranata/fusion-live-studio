@@ -37,6 +37,8 @@ class AppSettingsModel : public QObject {
     Q_PROPERTY(bool preflightOnStream READ preflightOnStream WRITE setPreflightOnStream NOTIFY changed)
     // Loudness target of the master in LUFS: −14, −16 or −23.
     Q_PROPERTY(int loudnessTarget READ loudnessTarget WRITE setLoudnessTarget NOTIFY changed)
+    // Audio latency: "normal" or "low".
+    Q_PROPERTY(QString audioLatency READ audioLatency WRITE setAudioLatency NOTIFY changed)
     // What converts PowerPoint files: "builtin" or "powerpoint".
     Q_PROPERTY(QString slideConverter READ slideConverter WRITE setSlideConverter NOTIFY changed)
     // Download free fonts that presentations need.
@@ -58,6 +60,7 @@ public:
     [[nodiscard]] int tileFps() const;
     [[nodiscard]] bool preflightOnStream() const;
     [[nodiscard]] int loudnessTarget() const;
+    [[nodiscard]] QString audioLatency() const;
     [[nodiscard]] QString slideConverter() const;
     [[nodiscard]] bool downloadFonts() const;
     [[nodiscard]] QString ptzPadStyle() const;
@@ -73,6 +76,7 @@ public:
     void setTileFps(int fps);
     void setPreflightOnStream(bool enabled);
     void setLoudnessTarget(int lufs);
+    void setAudioLatency(const QString& latency);
     void setSlideConverter(const QString& converter);
     void setDownloadFonts(bool download);
     void setPtzPadStyle(const QString& style);

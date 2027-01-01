@@ -4,6 +4,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Settings › Application › Sound › *Audio latency*: **Normal** (the outputs play the mix
+  about 55 ms after its sound, as before) or **Low** (about 35 ms: the mixers wait 20 ms,
+  not 30, for late blocks, mix in 5 ms blocks, and the output devices get 5 ms, not 10, to
+  play them). For hearing a microphone through Fusion on a sound card's ASIO driver: with a
+  Focusrite Scarlett 2i2 the microphone came about 60–65 ms late on Normal. Sound from the
+  network (NDI, IP cameras, remote guests) keeps the normal allowance for late blocks on Low
+  (it is played 25 ms later than local sound). A change builds the audio engine again (a
+  short break in the sound); the log names the timing ("Audio latency low: mixer 20 ms, …").
+
 ## [0.5.0] - 2027-01-01
 
 Fifth pre-release: every channel pair of an ASIO driver as an input or output (Windows),

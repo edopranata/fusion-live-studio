@@ -65,6 +65,8 @@ public:
     void setState(const audio::MixState& state) override;
     void setMonitor(const audio::MonitorSettings& monitor) override;
     void setMasterOutput(const audio::OutputSettings& output) override;
+    void setLowLatency(bool low) override;
+    [[nodiscard]] bool lowLatency() const { return m_lowLatency; }
     [[nodiscard]] audio::AudioLevels levels() const override;
     [[nodiscard]] audio::Loudness masterLoudness() const override;
     void resetLoudness() override;
@@ -123,6 +125,7 @@ private:
     QTimer m_monitorRetry;
     audio::OutputSettings m_masterOut;
     bool m_masterOutFailed = false; // its device failed: run without it until tried again
+    bool m_lowLatency = false;      // audio::AudioEngine::setLowLatency
     int m_masterOutRetries = 0;
     QTimer m_masterOutRetry;
     // A chosen output device that was not listed when the outputs were opened (the list

@@ -28,6 +28,7 @@ SettingsPage {
         tileBox.currentIndex = tileBox.indexOfValue(root.settings.tileFps)
         preflightCheck.checked = root.settings.preflightOnStream
         loudnessBox.currentIndex = loudnessBox.indexOfValue(root.settings.loudnessTarget)
+        latencyBox.currentIndex = latencyBox.indexOfValue(root.settings.audioLatency)
         converterBox.currentIndex = converterBox.indexOfValue(root.settings.slideConverter)
         fontsCheck.checked = root.settings.downloadFonts
         awakeCheck.checked = root.display.keepDisplayAwake
@@ -47,6 +48,7 @@ SettingsPage {
         root.settings.tileFps = tileBox.currentValue
         root.settings.preflightOnStream = preflightCheck.checked
         root.settings.loudnessTarget = loudnessBox.currentValue
+        root.settings.audioLatency = latencyBox.currentValue
         root.settings.slideConverter = converterBox.currentValue
         root.settings.downloadFonts = fontsCheck.checked
         root.display.setKeepDisplayAwake(awakeCheck.checked)
@@ -213,6 +215,33 @@ SettingsPage {
             text: qsTr("The LUFS meter under the master shows how loud the stream sounds; platforms "
                        + "turn louder streams down and quieter ones sound weak. Aim for the target "
                        + "over the show (I), ±2 LU.")
+        }
+    }
+
+    SettingsGroup {
+        title: qsTr("Sound")
+        keywords: qsTr("audio latency delay microphone monitor asio")
+        filter: root.filter
+        SettingRow {
+            label: qsTr("Audio latency")
+            FlatCombo {
+                id: latencyBox
+                Layout.preferredWidth: 340
+                textRole: "label"
+                valueRole: "value"
+                model: [
+                    { value: "normal", label: qsTr("Normal (about 55 ms)") },
+                    { value: "low", label: qsTr("Low (about 35 ms)") }
+                ]
+            }
+        }
+        SettingNote {
+            text: qsTr("How long the mix waits before the monitor and the master output play it. Low "
+                       + "brings a microphone heard through Fusion back sooner: use it with a sound "
+                       + "card's ASIO driver. A busy computer may crackle with it; then choose Normal. "
+                       + "Sound from the network (NDI, IP cameras, remote guests) keeps its allowance. "
+                       + "A change stops the sound for a moment. Without any delay: the sound card's "
+                       + "direct monitoring.")
         }
     }
 

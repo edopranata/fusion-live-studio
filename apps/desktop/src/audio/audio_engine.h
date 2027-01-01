@@ -83,6 +83,10 @@ public:
     virtual void setState(const MixState& state) = 0;
     virtual void setMonitor(const MonitorSettings& monitor) = 0;
     virtual void setMasterOutput(const OutputSettings& output) { Q_UNUSED(output) }
+    // Low latency (core::AppSettingsData::audioLatency "low"): the outputs play the mix
+    // sooner; sound from the network keeps the normal allowance. A running engine is built
+    // again (a short break in the sound).
+    virtual void setLowLatency(bool low) { Q_UNUSED(low) }
     // Newest measured levels. Safe to call often (meters poll it).
     [[nodiscard]] virtual AudioLevels levels() const = 0;
     // Loudness of the master (EBU R128), measured on what the encoders get. Engines that

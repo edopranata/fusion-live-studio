@@ -251,6 +251,8 @@ int main(int argc, char* argv[])
     media::GstSceneSourceFactory sceneFactory(sourceFactory.sampleHub());
     media::GstProgramOutput programOutput(sourceFactory.sampleHub());
     media::GstAudioEngine audioEngine(sourceFactory.audioHub(), &audioOutputMonitor);
+    // The engine's latency (Settings › Application › Sound), before it starts; a change builds it again.
+    audioEngine.setLowLatency(settings.data().audioLatency == QLatin1String("low"));
 
     application::ProjectManager projectManager;
 #if defined(FUSION_HAS_PDF)
@@ -326,6 +328,9 @@ int main(int argc, char* argv[])
     media::VirtualCamera virtualCamera(sourceFactory.sampleHub());
     ui::VirtualCameraModel virtualCameraModel(virtualCamera);
     ui::AppSettingsModel appSettingsModel(settings);
+    QObject::connect(&appSettingsModel, &ui::AppSettingsModel::changed, &audioEngine, [&audioEngine, &settings]() {
+        audioEngine.setLowLatency(settings.data().audioLatency == QLatin1String("low"));
+    });
     ui::ClockModel clockModel(settings);
     // MIDI controller of this machine: its buttons and faders work the switcher and the mixer.
     midi::MidiController midiController(midi::makeSystemMidiInput());

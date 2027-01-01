@@ -83,6 +83,26 @@ constexpr GstClockTime kOutputDeadline = 10 * GST_MSECOND;
 // IAudioClient3 and took the 200 ms: the monitor came that much later on the default output
 // than on the same card chosen by name (user's check 2026-12-30). 20 ms gives it 22 ms too.
 constexpr gint64 kLowLatencyBufferUs = 20000;
+// The engine's timing. Normal: the constants above (the outputs join the mix 55 ms after its
+// sound: silence block 5 + mixer 30 + output block 10 + deadline 10). Low
+// (core::AppSettingsData::audioLatency, user request 2027-01-01: a microphone heard through
+// Fusion on a sound card's ASIO driver came 60–65 ms late): 35 ms. Sound from the network
+// (ChannelMix::networkSound) keeps the normal allowance for its late blocks there: it is
+// played networkJitter later, and continues across blocks that late.
+struct EngineTiming {
+    GstClockTime mixerLatency;
+    GstClockTime resyncThreshold;
+    GstClockTime stallThreshold;
+    GstClockTime outputBlock;
+    GstClockTime outputDeadline;
+    GstClockTime networkJitter;
+    const char* name;
+};
+constexpr EngineTiming kNormalTiming{kMixerLatency, kResyncThreshold, kStallThreshold, kOutputBlock, kOutputDeadline,
+                                     0, "normal"};
+constexpr EngineTiming kLowTiming{20 * GST_MSECOND, 15 * GST_MSECOND, 20 * GST_MSECOND, 5 * GST_MSECOND,
+                                  5 * GST_MSECOND, kResyncThreshold, "low"};
+static_assert(kLowTiming.resyncThreshold < kLowTiming.mixerLatency, "a restamped block must never be late");
 constexpr GstClockTime kLevelInterval = 50 * GST_MSECOND;
 // Meters fall back to silence when their level element has not reported for this long.
 constexpr auto kLevelStale = std::chrono::milliseconds(300);
@@ -157,6 +177,7 @@ struct GstAudioEngine::Shared {
     SampleHub* audioHub = nullptr;   // outlives the pipeline
     QHash<QUuid, Channel> channels;
     int sampleRate = 0;
+    const EngineTiming* timing = &kNormalTiming; // static storage
     std::array<GstElement*, kBusCount> mixers{}; // identity only (the pipeline holds them)
     GstElement* monitorMixer = nullptr;          // identity only, or null
     QHash<QUuid, GstElement*> minusMixers;       // identity only: mix-minus per remote guest
@@ -244,8 +265,9 @@ ChannelTiming channelTiming(const GstAudioEngine::Shared& shared, const QUuid& i
 {
     for (const audio::ChannelMix& mix : shared.state.channels) {
         if (mix.id == inputId) {
+            const GstClockTime jitter = static_cast<GstClockTime>(std::max(mix.jitterMs, 0)) * GST_MSECOND;
             return {static_cast<GstClockTime>(std::max(mix.delayMs, 0)) * GST_MSECOND,
-                    static_cast<GstClockTime>(std::max(mix.jitterMs, 0)) * GST_MSECOND};
+                    mix.networkSound ? std::max(jitter, shared.timing->networkJitter) : jitter};
         }
     }
     return {};
@@ -297,7 +319,7 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
             const GstClockTime diff = channel.next > now ? channel.next - now : now - channel.next;
             // A jittery input's blocks are played timing.jitter later, so a block that late
             // still reaches the mixers in time and continues the previous one.
-            if (diff <= std::max(kResyncThreshold, timing.jitter)) {
+            if (diff <= std::max(shared->timing->resyncThreshold, timing.jitter)) {
                 pts = channel.next; // continuous: no clicks from arrival jitter
             } else {
                 ++channel.breaks;
@@ -384,7 +406,7 @@ GstPadProbeReturn onMixTick(GstPad*, GstPadProbeInfo*, gpointer data)
             ChannelTiming timing = channelTiming(*shared, it.key());
             timing.jitter = std::max(timing.jitter, channel.sampleJitter);
             if (!GST_CLOCK_TIME_IS_VALID(channel.next) || !channel.caps || channel.next >= now ||
-                (!channel.stalled && now - channel.next <= std::max(kStallThreshold, timing.jitter))) {
+                (!channel.stalled && now - channel.next <= std::max(shared->timing->stallThreshold, timing.jitter))) {
                 continue;
             }
             GstAudioInfo info;
@@ -778,16 +800,16 @@ GstElement* branchFromTee(GstBin* bin, GstElement* tee, std::vector<GstElement*>
     return gst_element_link(tee, queue) ? queue : nullptr;
 }
 
-GstElement* makeMixer(const char* name)
+GstElement* makeMixer(const char* name, const EngineTiming& timing)
 {
     GstElement* mixer = makeLiveAggregator("audiomixer");
     if (!mixer) {
         return nullptr;
     }
     gst_object_set_name(GST_OBJECT(mixer), name);
-    g_object_set(mixer, "latency", static_cast<guint64>(kMixerLatency), nullptr);
+    g_object_set(mixer, "latency", static_cast<guint64>(timing.mixerLatency), nullptr);
     if (hasProperty(mixer, "output-buffer-duration")) {
-        g_object_set(mixer, "output-buffer-duration", static_cast<guint64>(kOutputBlock), nullptr);
+        g_object_set(mixer, "output-buffer-duration", static_cast<guint64>(timing.outputBlock), nullptr);
     }
     if (hasProperty(mixer, "ignore-inactive-pads")) {
         g_object_set(mixer, "ignore-inactive-pads", TRUE, nullptr);
@@ -1075,7 +1097,7 @@ GstClockTime timeProperty(GstElement* element, const char* name, GstClockTime fa
 // reports), and a second output then played that much later than the first, for as long as
 // it ran (user's check 2027-01-01: master out and monitor on a Maono P2, the monitor's sound
 // about 200 ms behind, given 255 ms). Each device's own buffer is its sink's matter.
-GstClockTime latencyForNewBranch(GstElement* pipeline, GstElement* tee, GstElement* sink)
+GstClockTime latencyForNewBranch(GstElement* pipeline, GstElement* tee, GstElement* sink, GstClockTime deadline)
 {
     GstPad* teeSink = gst_element_get_static_pad(tee, "sink");
     const GstClockTime upstream = teeSink ? liveLatency(tee, teeSink) : GST_CLOCK_TIME_NONE;
@@ -1087,7 +1109,7 @@ GstClockTime latencyForNewBranch(GstElement* pipeline, GstElement* tee, GstEleme
     }
     // The deadline the sink was given (a bin such as autoaudiosink passes it to its child),
     // no render delay by default.
-    return upstream + timeProperty(sink, "processing-deadline", kOutputDeadline) +
+    return upstream + timeProperty(sink, "processing-deadline", deadline) +
            timeProperty(sink, "render-delay", 0);
 }
 
@@ -1109,7 +1131,7 @@ std::string partName(const char* prefix, const char* part)
 // before the tee feeds it, so the mix never meets a stopped branch, and a device that does
 // not open is reported (false) without holding up the mix. On the executor thread.
 bool attachOutputBranch(GstBin* bin, const char* teeName, const char* prefix, GstElement* sink, double volume,
-                        bool running)
+                        bool running, GstClockTime deadline = kOutputDeadline)
 {
     GstElement* tee = gst_bin_get_by_name(bin, teeName);
     if (!tee) {
@@ -1124,7 +1146,7 @@ bool attachOutputBranch(GstBin* bin, const char* teeName, const char* prefix, Gs
         return false;
     }
     // Asked before the branch is in the bin: its sink is not linked yet and would not answer.
-    const GstClockTime latency = running ? latencyForNewBranch(GST_ELEMENT(bin), tee, sink) : GST_CLOCK_TIME_NONE;
+    const GstClockTime latency = running ? latencyForNewBranch(GST_ELEMENT(bin), tee, sink, deadline) : GST_CLOCK_TIME_NONE;
     if (running) {
         const GstClockTime pipelineLatency = liveLatency(GST_ELEMENT(bin));
         const auto ms = [](GstClockTime t) {
@@ -1299,7 +1321,7 @@ GstElement* addMixMinus(GstAudioEngine::Shared& shared, GstBin* bin, const QUuid
 {
     const std::string name = "minus-" + guest.toString(QUuid::WithoutBraces).toStdString();
     std::vector<GstElement*>& elements = shared.minusElements[guest];
-    GstElement* mixer = makeMixer((name + "-mixer").c_str());
+    GstElement* mixer = makeMixer((name + "-mixer").c_str(), *shared.timing);
     if (!mixer) {
         return nullptr;
     }
@@ -1361,7 +1383,7 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
     std::array<GstElement*, kBusCount> mixers{};
     for (application::AudioBus bus : application::kAudioBuses) {
         const auto index = static_cast<std::size_t>(application::busIndex(bus));
-        GstElement* mixer = makeMixer(busElementName(bus, "mixer"));
+        GstElement* mixer = makeMixer(busElementName(bus, "mixer"), *shared.timing);
         if (!mixer) {
             return fail(missingElement("audiomixer", kModule));
         }
@@ -1425,7 +1447,7 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
     g_object_set(built.masterMixer, "emit-signals", TRUE, nullptr);
 
     // The monitor's mix: mixer ─ volume ─ tee; its device branch joins the tee when it is on.
-    GstElement* monitorMixer = makeMixer("monitor-mixer");
+    GstElement* monitorMixer = makeMixer("monitor-mixer", *shared.timing);
     GstElement* monitorVolume = gst_element_factory_make("volume", "monitor-volume");
     GstElement* monitorTee = gst_element_factory_make("tee", kMonitorTee);
     if (!monitorMixer || !monitorVolume || !monitorTee) {
@@ -1920,6 +1942,23 @@ void GstAudioEngine::setMasterOutput(const audio::OutputSettings& output)
     }
 }
 
+void GstAudioEngine::setLowLatency(bool low)
+{
+    if (low == m_lowLatency) {
+        return;
+    }
+    m_lowLatency = low;
+    const EngineTiming& timing = low ? kLowTiming : kNormalTiming;
+    const auto ms = [](GstClockTime t) { return static_cast<qint64>(t / GST_MSECOND); };
+    qCInfo(lcAudio).nospace() << "Audio latency " << timing.name << ": mixer " << ms(timing.mixerLatency)
+                              << " ms, blocks of " << ms(timing.outputBlock) << " ms, output deadline "
+                              << ms(timing.outputDeadline) << " ms; sound from the network allowed "
+                              << ms(std::max(timing.resyncThreshold, timing.networkJitter)) << " ms";
+    if (m_pipeline) {
+        rebuild(); // every mixer and output takes the new timing
+    }
+}
+
 bool GstAudioEngine::masterOutputActive() const
 {
     GstElement* volume = m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), "master-out-volume") : nullptr;
@@ -1998,13 +2037,13 @@ GstElement* GstAudioEngine::makeMonitorSink() const
 
 namespace {
 
-// Gives an output sink kOutputDeadline, and its device's shortest period where the sink has
-// one ("low-latency": WASAPI; a device's sink got it from DeviceMonitor already). A bin
+// Gives an output sink the timing's deadline, and its device's shortest period where the sink
+// has one ("low-latency": WASAPI; a device's sink got it from DeviceMonitor already). A bin
 // (autoaudiosink, the default output) gives them to the sink it makes.
-void setOutputLatency(GstElement* sink)
+void setOutputLatency(GstElement* sink, const EngineTiming* timing)
 {
     if (hasProperty(sink, "processing-deadline")) {
-        g_object_set(sink, "processing-deadline", static_cast<guint64>(kOutputDeadline), nullptr);
+        g_object_set(sink, "processing-deadline", static_cast<guint64>(timing->outputDeadline), nullptr);
         if (hasProperty(sink, "low-latency")) {
             g_object_set(sink, "low-latency", TRUE, nullptr);
             if (hasProperty(sink, "buffer-time")) {
@@ -2013,12 +2052,12 @@ void setOutputLatency(GstElement* sink)
         }
     } else if (GST_IS_BIN(sink)) {
         g_signal_connect(sink, "deep-element-added",
-                         G_CALLBACK(+[](GstBin*, GstBin*, GstElement* child, gpointer) {
+                         G_CALLBACK(+[](GstBin*, GstBin*, GstElement* child, gpointer data) {
                              if (GST_IS_BASE_SINK(child)) {
-                                 setOutputLatency(child);
+                                 setOutputLatency(child, static_cast<const EngineTiming*>(data));
                              }
                          }),
-                         nullptr);
+                         const_cast<EngineTiming*>(timing));
     }
 }
 
@@ -2044,7 +2083,7 @@ GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* 
         if (hasProperty(sink, "sync")) {
             g_object_set(sink, "sync", TRUE, nullptr);
         }
-        setOutputLatency(sink);
+        setOutputLatency(sink, m_lowLatency ? &kLowTiming : &kNormalTiming);
     }
     return sink;
 }
@@ -2130,10 +2169,11 @@ void GstAudioEngine::refreshOutput(Output output)
     const char* tee = monitor ? kMonitorTee : kMasterTee;
     const char* prefix = monitor ? kMonitorPrefix : kMasterOutPrefix;
     const double volume = monitor ? -1.0 : m_masterOut.volume;
-    m_executor.post([pipeline, tee, prefix, sink, volume, monitor]() {
+    const GstClockTime deadline = (m_lowLatency ? kLowTiming : kNormalTiming).outputDeadline;
+    m_executor.post([pipeline, tee, prefix, sink, volume, monitor, deadline]() {
         detachOutputBranch(pipeline, tee, prefix);
         if (sink) {
-            const bool opened = attachOutputBranch(GST_BIN(pipeline), tee, prefix, sink, volume, true);
+            const bool opened = attachOutputBranch(GST_BIN(pipeline), tee, prefix, sink, volume, true, deadline);
             if (!opened) {
                 detachOutputBranch(pipeline, tee, prefix);
             }
@@ -2196,6 +2236,7 @@ void GstAudioEngine::rebuild()
         }
     }
     auto shared = std::make_shared<Shared>();
+    shared->timing = m_lowLatency ? &kLowTiming : &kNormalTiming;
     shared->audioHub = &m_audioHub;
     shared->state = m_state;
     auto built = buildPipeline(m_sampleRate, channelIds(m_state), m_state.mixMinus, monitorSink, m_monitor.volume, masterOutSink,

@@ -441,6 +441,19 @@ TEST(SoundJitter, PageSoundOnly)
     EXPECT_EQ(application::soundJitterMs(input(InputType::VideoFile, true)), 0);
 }
 
+// Sound from the network keeps the normal allowance with the engine's low latency.
+TEST(SoundJitter, NetworkSoundIsKnown)
+{
+    const auto input = [](InputType type) { return application::makeInputDefinition(type, QStringLiteral("Input")); };
+    EXPECT_TRUE(application::soundComesOverNetwork(input(InputType::Ndi)));
+    EXPECT_TRUE(application::soundComesOverNetwork(input(InputType::IpCamera)));
+    EXPECT_TRUE(application::soundComesOverNetwork(input(InputType::RemoteGuest)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::AudioDevice)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::Camera)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::VideoFile)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::TestPattern))) << "no sound";
+}
+
 TEST(PictureDelay, InputsOfOneCameraAreKnownByItsDeviceOrName)
 {
     const auto camera = [](const char* id, const char* name) {

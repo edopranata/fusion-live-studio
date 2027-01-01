@@ -590,6 +590,12 @@ int soundJitterMs(const InputDefinition& input)
     return input.type == InputType::Browser && hasAudio(input) ? kPageSoundJitterMs : 0;
 }
 
+bool soundComesOverNetwork(const InputDefinition& input)
+{
+    return hasAudio(input) && (input.type == InputType::Ndi || input.type == InputType::IpCamera ||
+                               input.type == InputType::RemoteGuest);
+}
+
 bool sameCamera(const InputDefinition& a, const InputDefinition& b)
 {
     if (a.type != InputType::Camera || b.type != InputType::Camera) {

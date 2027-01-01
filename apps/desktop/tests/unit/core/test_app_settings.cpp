@@ -75,6 +75,8 @@ TEST_F(AppSettingsTest, PersistsAcrossInstances)
         settings.setPreflightOnStream(false);
         EXPECT_EQ(settings.data().loudnessTarget, -14);
         settings.setLoudnessTarget(-23);
+        EXPECT_EQ(settings.data().audioLatency, QStringLiteral("normal"));
+        settings.setAudioLatency(QStringLiteral("low"));
         EXPECT_EQ(settings.data().slideConverter, QStringLiteral("builtin"));
         settings.setSlideConverter(QStringLiteral("powerpoint"));
         EXPECT_TRUE(settings.data().downloadFonts);
@@ -127,6 +129,9 @@ TEST_F(AppSettingsTest, PersistsAcrossInstances)
     EXPECT_EQ(reloaded.data().loudnessTarget, -14);
     reloaded.setLoudnessTarget(-16);
     EXPECT_EQ(reloaded.data().loudnessTarget, -16);
+    EXPECT_EQ(reloaded.data().audioLatency, QStringLiteral("low"));
+    reloaded.setAudioLatency(QStringLiteral("lowest"));
+    EXPECT_EQ(reloaded.data().audioLatency, QStringLiteral("normal"));
     reloaded.setTileFps(8);
     EXPECT_EQ(reloaded.data().tileFps, 15);
     EXPECT_EQ(reloaded.data().slideConverter, QStringLiteral("powerpoint"));
