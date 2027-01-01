@@ -110,10 +110,12 @@ Result<void> AppSettings::load()
     m_data.monitorVolume =
         std::clamp(monitor.value(QStringLiteral("volume")).toDouble(1.0), 0.0, 1.0);
     setMonitorSource(monitor.value(QStringLiteral("source")).toString());
+    m_data.monitorExclusive = monitor.value(QStringLiteral("exclusive")).toBool(false);
     const QJsonObject masterOut = root.value(QStringLiteral("master_output")).toObject();
     setMasterOutput(masterOut.value(QStringLiteral("enabled")).toBool(false),
                     masterOut.value(QStringLiteral("device_id")).toString(),
                     masterOut.value(QStringLiteral("volume")).toDouble(1.0));
+    m_data.masterOutExclusive = masterOut.value(QStringLiteral("exclusive")).toBool(false);
 
     const QJsonObject display = root.value(QStringLiteral("display_output")).toObject();
     setDisplayOutput(display.value(QStringLiteral("screen")).toString(),
@@ -167,6 +169,7 @@ Result<void> AppSettings::save() const
     monitor.insert(QStringLiteral("device_id"), m_data.monitorDeviceId);
     monitor.insert(QStringLiteral("volume"), m_data.monitorVolume);
     monitor.insert(QStringLiteral("source"), m_data.monitorSource);
+    monitor.insert(QStringLiteral("exclusive"), m_data.monitorExclusive);
 
     QJsonObject root;
     root.insert(QStringLiteral("version"), kFormatVersion);
@@ -177,7 +180,8 @@ Result<void> AppSettings::save() const
     root.insert(QStringLiteral("master_output"),
                 QJsonObject{{QStringLiteral("enabled"), m_data.masterOutEnabled},
                             {QStringLiteral("device_id"), m_data.masterOutDeviceId},
-                            {QStringLiteral("volume"), m_data.masterOutVolume}});
+                            {QStringLiteral("volume"), m_data.masterOutVolume},
+                            {QStringLiteral("exclusive"), m_data.masterOutExclusive}});
     root.insert(QStringLiteral("display_output"),
                 QJsonObject{{QStringLiteral("screen"), m_data.displayScreen},
                             {QStringLiteral("content"), m_data.displayContent},

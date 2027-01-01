@@ -64,6 +64,8 @@ struct MonitorSettings {
     double volume = 1.0;
     // Bus heard on the monitor (Milestone 7c).
     application::AudioBus source = application::AudioBus::Master;
+    // OutputSettings::exclusive.
+    bool exclusive = false;
 
     bool operator==(const MonitorSettings&) const = default;
 };
@@ -75,6 +77,11 @@ struct OutputSettings {
     bool enabled = false;
     QString deviceId; // empty: the system's default output
     double volume = 1.0;
+    // Windows: the device is opened in WASAPI exclusive mode, past Windows' own mixer (a
+    // shorter buffer: 5 ms instead of 22 ms on a laptop's speakers), and no other program is
+    // heard on it meanwhile. Only for a device chosen by name that Windows lists (not the
+    // default output, not ASIO); a device that refuses it plays shared instead.
+    bool exclusive = false;
 
     bool operator==(const OutputSettings&) const = default;
 };

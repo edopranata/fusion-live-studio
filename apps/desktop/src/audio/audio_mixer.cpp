@@ -48,9 +48,10 @@ void AudioMixer::setMonitor(const MonitorSettings& monitor)
     // Logged when it is switched, moved to another device or bus, not for each step of its volume
     // slider (dozens a second while it is dragged).
     if (monitor.enabled != m_monitor.enabled || monitor.deviceId != m_monitor.deviceId
-        || monitor.source != m_monitor.source) {
-        qCInfo(lcAudio) << "Monitor" << (monitor.enabled ? "on" : "off")
-                        << (monitor.deviceId.isEmpty() ? QStringLiteral("(default output)") : monitor.deviceId);
+        || monitor.source != m_monitor.source || monitor.exclusive != m_monitor.exclusive) {
+        qCInfo(lcAudio).noquote() << "Monitor" << (monitor.enabled ? "on" : "off")
+                                  << (monitor.deviceId.isEmpty() ? QStringLiteral("(default output)") : monitor.deviceId)
+                                  << (monitor.exclusive ? "exclusive" : "shared");
     }
     m_monitor = monitor;
     if (!m_shutDown) {
@@ -67,9 +68,11 @@ void AudioMixer::setMasterOutput(const OutputSettings& output)
     }
     // Logged when it is switched or moved to another device, not for each step of its volume
     // slider (dozens a second while it is dragged).
-    if (output.enabled != m_masterOutput.enabled || output.deviceId != m_masterOutput.deviceId) {
-        qCInfo(lcAudio) << "Master output" << (output.enabled ? "on" : "off")
-                        << (output.deviceId.isEmpty() ? QStringLiteral("(default output)") : output.deviceId);
+    if (output.enabled != m_masterOutput.enabled || output.deviceId != m_masterOutput.deviceId ||
+        output.exclusive != m_masterOutput.exclusive) {
+        qCInfo(lcAudio).noquote() << "Master output" << (output.enabled ? "on" : "off")
+                                  << (output.deviceId.isEmpty() ? QStringLiteral("(default output)") : output.deviceId)
+                                  << (output.exclusive ? "exclusive" : "shared");
     }
     m_masterOutput = output;
     if (!m_shutDown) {

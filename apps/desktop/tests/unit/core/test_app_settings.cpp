@@ -203,6 +203,22 @@ TEST_F(AppSettingsTest, MasterOutputIsOffByDefaultAndKept)
     EXPECT_DOUBLE_EQ(reloaded.data().masterOutVolume, 0.6);
 }
 
+// Windows' exclusive mode of the outputs' devices: off until chosen, kept per output.
+TEST_F(AppSettingsTest, ExclusiveOutputsAreOffByDefaultAndKept)
+{
+    {
+        AppSettings settings(settingsPath());
+        EXPECT_FALSE(settings.data().masterOutExclusive);
+        EXPECT_FALSE(settings.data().monitorExclusive);
+        settings.setMasterOutExclusive(true);
+        ASSERT_TRUE(settings.save());
+    }
+    AppSettings reloaded(settingsPath());
+    ASSERT_TRUE(reloaded.load());
+    EXPECT_TRUE(reloaded.data().masterOutExclusive);
+    EXPECT_FALSE(reloaded.data().monitorExclusive);
+}
+
 TEST_F(AppSettingsTest, MidiPortAndMappingsAreKept)
 {
     const QJsonArray mappings{QJsonObject{{QStringLiteral("action"), QStringLiteral("cut")},

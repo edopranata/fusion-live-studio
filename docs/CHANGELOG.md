@@ -17,6 +17,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   is for a sound card's ASIO driver; an input whose blocks are longer than 5 ms (clips,
   devices on Windows' shared sound) is played its block's length later there, so it does not
   click.
+- Windows: an **Exclusive** box next to the Master out's and the Monitor's device (a device
+  chosen by name from Windows' list, not ASIO): the device is opened in WASAPI exclusive
+  mode, past Windows' mixer (a laptop's speakers: a 5 ms buffer, not 22 ms); no other
+  program is heard on it meanwhile. A device that refuses it is opened shared half a second
+  later, and the log says so. Kept per output in the application settings. A device whose
+  clock does not keep its rate there (more than 0.5 % off over 4 s; a laptop's Realtek chip
+  sounded rough) is opened shared too.
 
 ## [0.5.0] - 2027-01-01
 

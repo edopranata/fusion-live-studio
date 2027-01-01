@@ -621,6 +621,24 @@ GstClockTime sinkLatency(GstElement* sink)
 // allowance for late blocks (played 25 ms later); local sound is played at once, except on
 // Lowest where blocks longer than 5 ms (these are 10 ms, as from Windows' shared sound) are
 // played their length later. Each change builds the engine again.
+// An output opened exclusively is opened shared when its device's clock does not keep the
+// rate (a laptop's Realtek chip: 2 % slow, later about half): a sound card's few ppm pass.
+TEST(ExclusiveOutput, DeviceClockThatDoesNotKeepItsRateIsRefused)
+{
+    using media::GstAudioEngine;
+    constexpr qint64 window = qint64{GstAudioEngine::kRateWindowMs} * 1000000;
+    EXPECT_DOUBLE_EQ(GstAudioEngine::rateDrift(window, window), 0.0);
+    EXPECT_DOUBLE_EQ(GstAudioEngine::rateDrift(5, 0), 0.0) << "no time elapsed";
+    const double soundCard = GstAudioEngine::rateDrift(window + window / 10000, window); // 100 ppm
+    EXPECT_LE(std::abs(soundCard), GstAudioEngine::kMaxExclusiveDrift);
+    // A period of 5 ms more or less in the window (when the device's position is read) passes.
+    EXPECT_LE(std::abs(GstAudioEngine::rateDrift(window - 5000000, window)), GstAudioEngine::kMaxExclusiveDrift);
+    const double realtek = GstAudioEngine::rateDrift(window - window / 50, window); // 2 % slow
+    EXPECT_NEAR(realtek, -0.02, 1e-9);
+    EXPECT_GT(std::abs(realtek), GstAudioEngine::kMaxExclusiveDrift);
+    EXPECT_GT(std::abs(GstAudioEngine::rateDrift(window / 2, window)), GstAudioEngine::kMaxExclusiveDrift);
+}
+
 TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
 {
     LogCapture log;

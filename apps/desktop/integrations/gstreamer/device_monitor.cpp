@@ -75,6 +75,13 @@ MediaDevice describe(GstDevice* device)
     gchar* name = gst_device_get_display_name(device);
     MediaDevice info{deviceId(device), QString::fromUtf8(name)};
     g_free(name);
+    if (GstStructure* properties = gst_device_get_properties(device)) {
+        gchar* deviceClass = gst_device_get_device_class(device);
+        info.exclusiveCapable = g_strcmp0(gst_structure_get_string(properties, "device.api"), "wasapi2") == 0 &&
+                                deviceClass && g_str_has_prefix(deviceClass, "Audio/Sink");
+        g_free(deviceClass);
+        gst_structure_free(properties);
+    }
     return info;
 }
 

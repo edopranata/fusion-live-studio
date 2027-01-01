@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QString>
 
+#include <array>
 #include <memory>
 #include <mutex>
 
@@ -59,6 +60,17 @@ public:
     // Id under which the master mix is published to the audio hub.
     [[nodiscard]] static QUuid masterBusId();
 
+    // An output opened exclusively whose device's clock runs this much faster or slower than
+    // the system clock is opened shared (through Windows' mixer) instead: a laptop's Realtek
+    // chip ran 2 % slow, later about half its rate, and the sink's clock corrections (up to
+    // 25 a second) made its sound rough, while a USB sound card kept within 0.01 %
+    // (2027-01-01). Measured over kRateWindowMs.
+    static constexpr double kMaxExclusiveDrift = 0.005;
+    static constexpr int kRateWindowMs = 4000;
+    // How much faster (positive) or slower the device's clock ran: deviceElapsed and
+    // clockElapsed in ns over the same time. 0 without time elapsed.
+    [[nodiscard]] static double rateDrift(qint64 deviceElapsed, qint64 clockElapsed);
+
     void start(int sampleRate) override;
     void stop() override;
     void stopBlocking() override;
@@ -106,8 +118,19 @@ private:
     // The outputs' warning is taken away once both work (or are off).
     void clearOutputMessage();
     [[nodiscard]] GstElement* makeMonitorSink() const;
-    // An output element for a device (empty: the default output), named name.
-    [[nodiscard]] GstElement* makeOutputSink(const QString& deviceId, const char* name, const char* what) const;
+    // An output element for a device (empty: the default output), named name; exclusive:
+    // audio::OutputSettings::exclusive (ignored where the sink has no such mode).
+    [[nodiscard]] GstElement* makeOutputSink(const QString& deviceId, bool exclusive, const char* name,
+                                             const char* what) const;
+    [[nodiscard]] GstElement* makeMasterOutSink() const;
+    // Whether the output is opened exclusively now (asked for, a device chosen by name, not
+    // refused before).
+    [[nodiscard]] bool opensExclusively(Output output) const;
+    // An output opened exclusively failed: the next try opens it shared. False if it was not
+    // opened exclusively.
+    bool fallBackToShared(Output output);
+    // Compares the exclusive outputs' device clocks with the system clock (kMaxExclusiveDrift).
+    void watchExclusiveRates();
     void masterOutputFailed(const QString& message, bool rebuildPipeline = false);
     void retryMasterOutput();
     [[nodiscard]] bool deviceMissing(const QString& deviceId) const;
@@ -125,6 +148,19 @@ private:
     QTimer m_monitorRetry;
     audio::OutputSettings m_masterOut;
     bool m_masterOutFailed = false; // its device failed: run without it until tried again
+    // The device refused exclusive mode (fallBackToShared): it is opened shared until the
+    // output's settings change.
+    bool m_monitorShared = false;
+    bool m_masterOutShared = false;
+    // watchExclusiveRates: the window being measured per output (Output as index).
+    struct RateWindow {
+        quintptr sink = 0; // the sink measured (a new one starts a new window)
+        qint64 deviceStart = -1;
+        qint64 clockStart = -1;
+        bool reported = false; // its first good window was logged
+    };
+    std::array<RateWindow, 2> m_rateWindows;
+    QTimer m_rateWatch;
     audio::Latency m_latency = audio::Latency::Normal; // audio::AudioEngine::setLatency
     int m_masterOutRetries = 0;
     QTimer m_masterOutRetry;

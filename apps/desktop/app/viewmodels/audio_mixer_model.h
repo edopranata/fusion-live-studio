@@ -77,6 +77,12 @@ class AudioMixerModel : public QAbstractListModel {
     Q_PROPERTY(int masterOutDeviceIndex READ masterOutDeviceIndex NOTIFY masterOutputChanged)
     // Master output and monitor on the same device: both are heard there.
     Q_PROPERTY(bool outputsShareDevice READ outputsShareDevice NOTIFY masterOutputChanged)
+    // Windows: the output's device opened exclusively (audio::OutputSettings::exclusive);
+    // ...Available: the chosen device can be (a device Windows lists by name, not ASIO).
+    Q_PROPERTY(bool monitorExclusive READ monitorExclusive NOTIFY monitorChanged)
+    Q_PROPERTY(bool monitorExclusiveAvailable READ monitorExclusiveAvailable NOTIFY monitorChanged)
+    Q_PROPERTY(bool masterOutExclusive READ masterOutExclusive NOTIFY masterOutputChanged)
+    Q_PROPERTY(bool masterOutExclusiveAvailable READ masterOutExclusiveAvailable NOTIFY masterOutputChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(bool hasError READ hasError NOTIFY statusChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
@@ -138,6 +144,10 @@ public:
     [[nodiscard]] bool masterOutEnabled() const;
     [[nodiscard]] double masterOutVolume() const;
     [[nodiscard]] int masterOutDeviceIndex() const;
+    [[nodiscard]] bool monitorExclusive() const;
+    [[nodiscard]] bool monitorExclusiveAvailable() const;
+    [[nodiscard]] bool masterOutExclusive() const;
+    [[nodiscard]] bool masterOutExclusiveAvailable() const;
     [[nodiscard]] bool outputsShareDevice() const;
     [[nodiscard]] QString statusText() const;
     [[nodiscard]] bool hasError() const;
@@ -172,6 +182,8 @@ public:
     Q_INVOKABLE void setMasterOutEnabled(bool enabled);
     Q_INVOKABLE void setMasterOutDeviceIndex(int index);
     Q_INVOKABLE void setMasterOutVolume(double volume);
+    Q_INVOKABLE void setMonitorExclusive(bool exclusive);
+    Q_INVOKABLE void setMasterOutExclusive(bool exclusive);
     Q_INVOKABLE void clearError();
     // Starts the integrated loudness again.
     Q_INVOKABLE void resetLoudness();
@@ -200,6 +212,8 @@ private:
     void applyMasterOutput(bool enabled, const QString& deviceId, double volume);
     [[nodiscard]] int deviceIndex(const QString& id) const;
     [[nodiscard]] QString deviceIdAt(int index) const;
+    // A listed device that can be opened exclusively (media::MediaDevice::exclusiveCapable).
+    [[nodiscard]] bool exclusiveCapable(const QString& id) const;
     bool updateChannel(const QString& inputId,
                        const std::function<void(application::ChannelAudio&)>& edit);
     bool updateBus(const QString& busName, const std::function<void(application::BusAudio&)>& edit);

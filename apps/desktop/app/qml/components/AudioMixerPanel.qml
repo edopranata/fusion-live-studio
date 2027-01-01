@@ -262,6 +262,17 @@ Panel {
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Sound card, mixing desk or speakers. The default output follows the system's choice.")
             }
+            SmallCheck {
+                visible: root.mixer.masterOutExclusiveAvailable
+                enabled: root.mixer.masterOutEnabled
+                text: qsTr("Exclusive")
+                checked: root.mixer.masterOutExclusive
+                onToggled: root.mixer.setMasterOutExclusive(checked)
+                font.pixelSize: Theme.fontSmall
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("Use this device alone, past Windows' mixer: the sound comes sooner, and no other program is heard on it meanwhile. A device that refuses it plays shared.")
+            }
             MiniSlider {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 50
@@ -331,6 +342,17 @@ Panel {
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Headphones or speakers")
+            }
+            SmallCheck {
+                visible: root.mixer.monitorExclusiveAvailable
+                enabled: root.mixer.monitorEnabled
+                text: qsTr("Exclusive")
+                checked: root.mixer.monitorExclusive
+                onToggled: root.mixer.setMonitorExclusive(checked)
+                font.pixelSize: Theme.fontSmall
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("Use this device alone, past Windows' mixer: the sound comes sooner, and no other program is heard on it meanwhile. A device that refuses it plays shared.")
             }
             MiniSlider {
                 Layout.fillWidth: true

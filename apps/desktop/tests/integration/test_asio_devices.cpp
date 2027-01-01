@@ -126,3 +126,34 @@ TEST(AsioDevices, KnownChannelsReachBothDeviceLists)
     EXPECT_TRUE(named(inputs, driver.name));
     EXPECT_TRUE(named(outputs, driver.name));
 }
+
+// Exclusive mode (audio::OutputSettings::exclusive) is offered for Windows' own outputs only:
+// not for ASIO drivers' outputs, not for inputs, never on other systems.
+TEST(AsioDevices, OnlyWindowsOwnOutputsCanBeExclusive)
+{
+    ASSERT_TRUE(media::initializeGStreamer());
+    media::DeviceMonitor inputs(media::DeviceMonitor::Kind::AudioInput);
+    media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput);
+    ASSERT_TRUE(inputs.start());
+    ASSERT_TRUE(outputs.start());
+    QTest::qWait(1500); // the first lists
+
+    for (const media::MediaDevice& device : inputs.devices()) {
+        EXPECT_FALSE(device.exclusiveCapable) << device.displayName.toStdString();
+    }
+#ifdef _WIN32
+    const std::vector<media::AsioDriverEntry> drivers = media::listedAsioDrivers();
+#endif
+    for (const media::MediaDevice& device : outputs.devices()) {
+#ifdef _WIN32
+        const bool asio = std::any_of(drivers.begin(), drivers.end(), [&](const media::AsioDriverEntry& driver) {
+            return device.displayName.startsWith(driver.name);
+        });
+        if (asio) {
+            EXPECT_FALSE(device.exclusiveCapable) << device.displayName.toStdString();
+        }
+#else
+        EXPECT_FALSE(device.exclusiveCapable) << device.displayName.toStdString();
+#endif
+    }
+}
