@@ -1247,7 +1247,7 @@ void waitForAsioSilence()
 #endif
 
 // Takes an output device's branch (attachOutputBranch) out of the pipeline: the tee lets go
-// of it first, then it stops. Nothing when there is none. On the executor thread.
+// of it first, then it stops, sink first. Nothing when there is none. On the executor thread.
 void detachOutputBranch(GstElement* pipeline, const char* teeName, const char* prefix)
 {
     GstBin* bin = GST_BIN(pipeline);
@@ -1276,7 +1276,10 @@ void detachOutputBranch(GstElement* pipeline, const char* teeName, const char* p
         }
         gst_object_unref(queue);
     }
-    for (const char* part : {"queue", "volume", "convert", "resample", "sink"}) {
+    // From the sink back to the queue: stopping the sink lets go of the branch's streaming
+    // thread where the device held it (a sound card that stopped taking sound: its sink waits
+    // for room that never comes). Stopping the queue first waited for that thread forever.
+    for (const char* part : {"sink", "resample", "convert", "volume", "queue"}) {
         GstElement* element = gst_bin_get_by_name(bin, partName(prefix, part).c_str());
         if (!element) {
             continue;

@@ -81,6 +81,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Audio: switching an output away no longer hangs the audio engine when its sound device
+  has stopped taking sound. Seen on Windows with a Maono P2: the ASIO input was removed
+  while the master played on the same ASIO driver (the driver stops with its last input),
+  then the master was moved to another device. The engine stopped there, no output joined
+  any more, and closing the app hung for 8 s until the watchdog ended it ("Shutdown hung in
+  step audio mixer"). An output's elements now stop from the sink back to the queue; before,
+  the queue waited for its thread, which the stuck sink held.
 - An output device switched on while another one already plays (the monitor beside the
   master output, or the other way round) is no longer about 200 ms late. It was given the
   latency of the whole audio pipeline, which includes the buffer of every device that

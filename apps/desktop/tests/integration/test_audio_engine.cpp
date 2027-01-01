@@ -564,6 +564,57 @@ TEST_F(AudioEngineTest, MonitorBranchRunsWithFakeSinkAndKeepsMaster)
     EXPECT_TRUE(waitForMaster(kAudible));
 }
 
+// A sound device that stops taking sound (an ASIO driver whose input was removed, 2027-01-01)
+// holds the output's streaming thread in its sink. Taking that output away must not wait for
+// the thread: stopping the queue first waited for it forever, and the engine and the app's
+// shutdown hung ("Shutdown hung in step audio mixer").
+TEST_F(AudioEngineTest, OutputWhoseDeviceStoppedTakingSoundIsTakenAway)
+{
+    const QUuid tone = addTone();
+    m_engine->start(kSampleRate);
+    m_engine->setState(stateFor(tone));
+    m_engine->setMonitor({true, {}, 0.5});
+    ASSERT_TRUE(waitForMaster(kAudible));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
+
+    GstElement* sink = m_engine->monitorSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    // The device takes no more sound: the sink waits an hour before its next block, in the
+    // branch's streaming thread, as a sound card's sink waits for room that never comes.
+    g_object_set(sink, "sync", TRUE, "ts-offset", static_cast<gint64>(3600 * GST_SECOND), nullptr);
+    QTest::qWait(300);
+
+    m_engine->setMonitor({false, {}, 0.5});
+    const bool removed = QTest::qWaitFor(
+        [&]() {
+            GstElement* still = m_engine->monitorSinkForTests();
+            if (still) {
+                gst_object_unref(still);
+            }
+            return still == nullptr;
+        },
+        3000);
+    EXPECT_TRUE(removed) << "the monitor's branch was taken away";
+    if (!removed) {
+        // Lets the hung branch go, so that the test ends.
+        gst_element_set_state(sink, GST_STATE_NULL);
+    }
+    gst_object_unref(sink);
+    EXPECT_TRUE(waitForMaster(kAudible)) << "the mix keeps going";
+
+    // The engine still answers: a new monitor opens.
+    m_engine->setMonitor({true, {}, 0.5});
+    EXPECT_TRUE(QTest::qWaitFor(
+        [&]() {
+            GstElement* again = m_engine->monitorSinkForTests();
+            if (again) {
+                gst_object_unref(again);
+            }
+            return again != nullptr;
+        },
+        kTimeoutMs));
+}
+
 // Windows ends the monitor's sink when the default output changes (a USB device plugged in
 // or out: AUDCLNT_E_DEVICE_INVALIDATED); the monitor stayed off until a restart (user's log,
 // 2026-12-16). It is tried again, and the mix goes on meanwhile.
