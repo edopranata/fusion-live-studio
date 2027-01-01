@@ -294,24 +294,65 @@ AudioTail addAudioTail(GstBin* bin, bool sync)
 // An audio device can be listed in several channel counts: macOS offers a mono microphone
 // (the MacBook's, a USB camera's) as stereo too, and then fills one side only. Asked for the
 // count it lists first, its own, the sound is mono and the tail spreads it over both sides.
-// Returns the capsfilter to link the source to (added to bin), or null when the device
-// lists no fixed count first (then the tail takes what comes).
-GstElement* addOwnChannels(GstBin* bin, GstCaps* deviceCaps)
-{
+// The capsfilter to link the source to (added to bin) is null when the device lists no fixed
+// count first (then the tail takes what comes).
+struct OwnChannels {
+    GstElement* filter = nullptr;
     int channels = 0;
-    if (!deviceCaps || gst_caps_get_size(deviceCaps) == 0 ||
-        !gst_structure_get_int(gst_caps_get_structure(deviceCaps, 0), "channels", &channels) || channels <= 0) {
-        return nullptr;
+    // More than two channels with no speaker positions (channel-mask 0 or none): a USB sound
+    // card's inputs, as macOS lists a Maono P2 (four). audioconvert cannot mix such channels
+    // down to stereo by itself: without a matrix the pipeline fails (not-negotiated).
+    bool unpositioned = false;
+};
+
+OwnChannels addOwnChannels(GstBin* bin, GstCaps* deviceCaps)
+{
+    OwnChannels own;
+    if (!deviceCaps || gst_caps_get_size(deviceCaps) == 0) {
+        return own;
     }
-    GstElement* filter = gst_element_factory_make("capsfilter", nullptr);
-    if (!filter) {
-        return nullptr;
+    const GstStructure* first = gst_caps_get_structure(deviceCaps, 0);
+    if (!gst_structure_get_int(first, "channels", &own.channels) || own.channels <= 0) {
+        own.channels = 0;
+        return own;
     }
-    GstCaps* caps = gst_caps_new_simple("audio/x-raw", "channels", G_TYPE_INT, channels, nullptr);
-    g_object_set(filter, "caps", caps, nullptr);
+    guint64 mask = 0;
+    const bool hasMask = gst_structure_get(first, "channel-mask", GST_TYPE_BITMASK, &mask, nullptr);
+    own.unpositioned = own.channels > 2 && (!hasMask || mask == 0);
+    own.filter = gst_element_factory_make("capsfilter", nullptr);
+    if (!own.filter) {
+        return {};
+    }
+    GstCaps* caps = gst_caps_new_simple("audio/x-raw", "channels", G_TYPE_INT, own.channels, nullptr);
+    if (own.unpositioned && hasMask) {
+        gst_caps_set_simple(caps, "channel-mask", GST_TYPE_BITMASK, mask, nullptr);
+    }
+    g_object_set(own.filter, "caps", caps, nullptr);
     gst_caps_unref(caps);
-    gst_bin_add(bin, filter);
-    return filter;
+    gst_bin_add(bin, own.filter);
+    return own;
+}
+
+// A sound card's unpositioned channels: its first two become left and right, the others are
+// left out, as a sound card's software shows inputs 1 and 2 first. converter is the tail's
+// audioconvert, which then mixes by this matrix (channels in, two out).
+void takeFirstTwoChannels(GstElement* converter, int channels)
+{
+    GValue matrix = G_VALUE_INIT;
+    gst_value_array_init(&matrix, 2);
+    for (int out = 0; out < 2; ++out) {
+        GValue row = G_VALUE_INIT;
+        gst_value_array_init(&row, static_cast<guint>(channels));
+        for (int in = 0; in < channels; ++in) {
+            GValue gain = G_VALUE_INIT;
+            g_value_init(&gain, G_TYPE_FLOAT);
+            g_value_set_float(&gain, in == out ? 1.0F : 0.0F);
+            gst_value_array_append_and_take_value(&row, &gain);
+        }
+        gst_value_array_append_and_take_value(&matrix, &row);
+    }
+    g_object_set_property(G_OBJECT(converter), "mix-matrix", &matrix);
+    g_value_unset(&matrix);
 }
 
 // Element name and object data of a camera source that opens its camera by place in a list
@@ -3242,13 +3283,16 @@ GstElement* GstInputSource::addCameraSound(GstBin* bin)
     }
     gst_bin_add(bin, source);
     GstCaps* deviceCaps = m_audioMonitor->capabilities(*device);
-    GstElement* own = addOwnChannels(bin, deviceCaps);
+    const OwnChannels own = addOwnChannels(bin, deviceCaps);
     if (deviceCaps) {
         gst_caps_unref(deviceCaps);
     }
     const AudioTail tail = addAudioTail(bin, false);
-    const bool linked = tail.sink && (own ? gst_element_link_many(source, own, tail.first, nullptr)
-                                          : gst_element_link(source, tail.first));
+    if (tail.first && own.unpositioned) {
+        takeFirstTwoChannels(tail.first, own.channels);
+    }
+    const bool linked = tail.sink && (own.filter ? gst_element_link_many(source, own.filter, tail.first, nullptr)
+                                                 : gst_element_link(source, tail.first));
     if (!linked) {
         gst_bin_remove(bin, source);
         qCWarning(lcMedia) << "Camera" << m_definition.name << "has no sound: the audio input"
@@ -3760,13 +3804,17 @@ Result<GstInputSource::Pipeline> GstInputSource::buildAudioDevice()
     GstElement* pipeline = gst_pipeline_new(nullptr);
     gst_bin_add(GST_BIN(pipeline), source);
     GstCaps* deviceCaps = m_deviceMonitor->capabilities(*device);
-    GstElement* own = addOwnChannels(GST_BIN(pipeline), deviceCaps);
+    const OwnChannels own = addOwnChannels(GST_BIN(pipeline), deviceCaps);
     if (deviceCaps) {
         gst_caps_unref(deviceCaps);
     }
     const AudioTail tail = addAudioTail(GST_BIN(pipeline), false);
-    const bool linked = tail.sink && (own ? gst_element_link_many(source, own, tail.first, nullptr)
-                                          : gst_element_link(source, tail.first));
+    if (tail.first && own.unpositioned) {
+        takeFirstTwoChannels(tail.first, own.channels);
+        qCInfo(lcMedia) << "Audio input" << m_definition.name << "takes channels 1 and 2 of" << own.channels;
+    }
+    const bool linked = tail.sink && (own.filter ? gst_element_link_many(source, own.filter, tail.first, nullptr)
+                                                 : gst_element_link(source, tail.first));
     if (!linked) {
         gst_object_unref(gst_object_ref_sink(pipeline));
         return linkFailure(m_definition.name);
