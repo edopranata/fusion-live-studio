@@ -59,4 +59,12 @@ void setKnownAsioChannels(const QJsonObject& channels);
 // (not a sound card's driver) that holds the speakers exclusively while it is loaded.
 [[nodiscard]] bool isHiddenAsioDriver(const QString& driverName);
 
+// Whether the driver with this CLSID is installed: its COM class is registered
+// (HKEY_CLASSES_ROOT\CLSID\<clsid>\InprocServer32). GStreamer's ASIO elements open only
+// such drivers ("Failed to find matching device"). A driver update can leave a name in
+// HKLM\SOFTWARE\ASIO without its class (user's laptop, 2027-01-01: "Realtek ASIO" after
+// Windows installed a new Realtek driver): it is left out of the lists. Always false on
+// other systems.
+[[nodiscard]] bool asioDriverInstalled(const QString& clsid);
+
 } // namespace fusion::media
