@@ -6,7 +6,7 @@ Built with C++20, Qt 6 / QML, GStreamer and FFmpeg.
 
 ![Main window: Preview and Program, transitions, inputs and audio mixer](website/src/assets/screenshot.webp)
 
-> **Status:** early release (0.4). Used for real shows on macOS (Apple Silicon). Windows and
+> **Status:** early release (0.5). Used for real shows on macOS (Apple Silicon). Windows and
 > Linux build and pass the tests in CI; Windows has an installer and is being tried at shows
 > (see [docs/WINDOWS_PORT.md](docs/WINDOWS_PORT.md)). Per-feature status:
 > [docs/FEATURES.md](docs/FEATURES.md).
