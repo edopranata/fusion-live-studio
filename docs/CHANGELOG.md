@@ -4,6 +4,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- ASIO (Windows): a driver that is no longer installed (only its name left in the registry,
+  as after a driver update) is not listed any more. Chosen as an output, it failed to open
+  again and again ("Master output unavailable", retried every 30 s); the log now names it
+  ("not installed (only its name is registered): …").
+
 ## [0.5.0] - 2027-01-01
 
 Fifth pre-release: every channel pair of an ASIO driver as an input or output (Windows),

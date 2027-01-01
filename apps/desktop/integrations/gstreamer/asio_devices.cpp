@@ -175,7 +175,7 @@ QString registryString(HKEY key, const wchar_t* value)
 }
 
 // The ASIO drivers registered on this computer (HKLM\SOFTWARE\ASIO\<name>: CLSID), as the
-// ASIO SDK's host code finds them. Nothing is loaded.
+// ASIO SDK's host code finds them, installed or not (asioDriverInstalled). Nothing is loaded.
 std::vector<AsioDriver> registeredDrivers()
 {
     std::vector<AsioDriver> drivers;
@@ -284,9 +284,14 @@ GList* probeAsioDrivers(GstDeviceProvider*)
     GList* devices = nullptr;
     QStringList listed;
     QStringList hidden;
+    QStringList missing;
     for (const AsioDriver& driver : registeredDrivers()) {
         if (isHiddenAsioDriver(driver.name)) {
             hidden.append(driver.name);
+            continue;
+        }
+        if (!asioDriverInstalled(driver.clsid)) {
+            missing.append(driver.name);
             continue;
         }
         listed.append(driver.name);
@@ -310,11 +315,14 @@ GList* probeAsioDrivers(GstDeviceProvider*)
             }
         }
     }
-    if (!listed.isEmpty() || !hidden.isEmpty()) {
+    if (!listed.isEmpty() || !hidden.isEmpty() || !missing.isEmpty()) {
         qCInfo(lcMedia).noquote() << "ASIO drivers listed (loaded only when used):"
                                   << (listed.isEmpty() ? QStringLiteral("none") : listed.join(QStringLiteral(", ")))
                                   << (hidden.isEmpty() ? QString()
-                                                       : QStringLiteral("; left out: ") + hidden.join(QStringLiteral(", ")));
+                                                       : QStringLiteral("; left out: ") + hidden.join(QStringLiteral(", ")))
+                                  << (missing.isEmpty() ? QString()
+                                                        : QStringLiteral("; not installed (only its name is registered): ") +
+                                                              missing.join(QStringLiteral(", ")));
     }
     return devices;
 }
@@ -348,11 +356,27 @@ std::vector<AsioDriverEntry> listedAsioDrivers()
 {
     std::vector<AsioDriverEntry> drivers;
     for (const AsioDriver& driver : registeredDrivers()) {
-        if (!isHiddenAsioDriver(driver.name)) {
+        if (!isHiddenAsioDriver(driver.name) && asioDriverInstalled(driver.clsid)) {
             drivers.push_back(driver);
         }
     }
     return drivers;
+}
+
+bool asioDriverInstalled(const QString& clsid)
+{
+    CLSID id{};
+    const std::wstring text = clsid.trimmed().toStdWString();
+    if (text.empty() || FAILED(CLSIDFromString(text.c_str(), &id))) {
+        return false;
+    }
+    const std::wstring path = L"CLSID\\" + text + L"\\InprocServer32";
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, path.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) {
+        return false;
+    }
+    RegCloseKey(key);
+    return true;
 }
 
 void setKnownAsioChannels(const QJsonObject& channels)
@@ -453,6 +477,12 @@ void setKnownAsioChannels(const QJsonObject& channels)
 }
 
 bool asioDriverInUse(const QString& clsid)
+{
+    Q_UNUSED(clsid);
+    return false;
+}
+
+bool asioDriverInstalled(const QString& clsid)
 {
     Q_UNUSED(clsid);
     return false;
