@@ -27,6 +27,14 @@ All notable changes are recorded here. Format based on Keep a Changelog. Release
   header extension, which the host does not apply). The call's buttons go on two lines when
   upright.
 
+- The picture in H.264 where the phone encodes it in hardware (for example MediaTek's
+  `c2.mtk.avc.encoder`): WebRTC's own hardware factory takes H.264 only from Qualcomm and
+  Samsung encoders with the old OMX names, so such a phone encoded VP8 in software and made
+  its picture small to keep up (270x480 within 10 s at 1080p). The offer then names H.264
+  (constrained baseline) first and VP8 after it; Program comes back as VP8. Needs Fusion
+  Live Studio after 0.4.0 (an older host answers VP8 only). Phones without a hardware H.264
+  encoder send VP8 as before. The log says which encoder was found (`GuestVideoEncoders`).
+
 ### Fixed
 - The picture no longer starts small: the call's bandwidth estimate starts at 60 % of the
   host's maximum bit rate (`VideoQuality`), instead of WebRTC's low start. In a check at

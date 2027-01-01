@@ -10,6 +10,7 @@ FlatDialog {
     id: root
 
     required property InputListModel inputModel
+    property var asioModel: null // the channels of the ASIO drivers (Windows)
     property url defaultFolder
 
     // A text input was added: its editor opens.
@@ -38,6 +39,7 @@ FlatDialog {
     property var busy: [] // cameras another application has open
     property string audioId
     property string audioName
+    property string audioSides: "stereo" // stereo | left | right | both (two inputs)
     property string ndiName
 
     readonly property bool editing: editId.length > 0
@@ -84,6 +86,7 @@ FlatDialog {
         cameraNameField.text = ""
         audioId = ""
         audioName = ""
+        audioSides = "stereo"
         ndiName = ""
         windowsLoaded = false
         errorText.text = ""
@@ -174,7 +177,7 @@ FlatDialog {
                     || failed()
         }
         case "audio":
-            return inputModel.addAudioInput(audioId, audioName) || failed()
+            return inputModel.addAudioInput(audioId, audioName, audioSides) || failed()
         case "web":
             return webPage === "window" ? windowForm.submit() : browserForm.submit()
         case "network":
@@ -517,10 +520,25 @@ FlatDialog {
                                 text: qsTr("Microphones and audio interfaces")
                             }
                             FlatButton {
+                                visible: !!root.asioModel && root.asioModel.available
+                                enabled: visible && !root.asioModel.reading
+                                text: qsTr("Read ASIO channels")
+                                implicitHeight: 26
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: qsTr("Lists each pair of channels of the sound cards' ASIO drivers (\"OTG Input 1/2\", \"Stream Out 1/2\"). "
+                                                   + "The sound cards stop for a moment while their drivers are read.")
+                                onClicked: root.asioModel.readChannels()
+                            }
+                            FlatButton {
                                 text: qsTr("Refresh")
                                 implicitHeight: 26
                                 onClicked: root.inputModel.refreshDevices()
                             }
+                        }
+                        Hint {
+                            visible: !!root.asioModel && root.asioModel.message !== ""
+                            text: root.asioModel ? root.asioModel.message : ""
                         }
                         DeviceList {
                             model: root.inputModel.audioDevices
@@ -535,6 +553,35 @@ FlatDialog {
                                 root.audioName = d.name
                                 root.tryAccept()
                             }
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: 12
+                            FieldLabel { text: qsTr("Channels") }
+                            FlatCombo {
+                                id: sidesCombo
+                                Layout.fillWidth: true
+                                textRole: "text"
+                                model: [
+                                    { key: "stereo", text: qsTr("Stereo: one input") },
+                                    { key: "left", text: qsTr("Input 1 only (left, mono)") },
+                                    { key: "right", text: qsTr("Input 2 only (right, mono)") },
+                                    { key: "both", text: qsTr("Inputs 1 and 2: two inputs (two microphones)") }
+                                ]
+                                function bound() {
+                                    return Qt.binding(() => Math.max(0, model.findIndex(m => m.key === root.audioSides)))
+                                }
+                                Component.onCompleted: currentIndex = bound()
+                                onActivated: index => {
+                                    root.audioSides = model[index].key
+                                    currentIndex = bound()
+                                }
+                            }
+                        }
+                        Hint {
+                            text: qsTr("A sound card's stereo input (such as \"In 1/2\") carries two jacks: the first on the left, the second on the right. "
+                                       + "For one microphone on a jack, choose that input; for two microphones, choose both: each gets its own channel.")
                         }
                         Hint {
                             text: qsTr("Each audio input is a channel in the mixer. For the sound of a camera, choose it on the camera's page or in the camera's menu (Camera Sound).")

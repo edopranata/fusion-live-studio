@@ -1,6 +1,12 @@
 #pragma once
 
+#include "core/result.h"
+
+#include <QJsonObject>
 #include <QString>
+#include <QStringList>
+
+#include <vector>
 
 namespace fusion::media {
 
@@ -17,6 +23,37 @@ namespace fusion::media {
 //
 // Call once after gst_init (initializeGStreamer does). Nothing on other systems.
 void replaceAsioDeviceProvider();
+
+// The channel names of an ASIO driver (readAsioChannels).
+struct AsioChannelNames {
+    QStringList inputs;
+    QStringList outputs;
+};
+
+// An ASIO driver Fusion lists (registered, not hidden).
+struct AsioDriverEntry {
+    QString name;
+    QString clsid;
+};
+
+// The ASIO drivers Fusion lists; none on other systems.
+[[nodiscard]] std::vector<AsioDriverEntry> listedAsioDrivers();
+
+// The channel names known of the drivers (core::AppSettingsData::asioChannels): a driver
+// with names is listed once per pair of its channels ("Maono ASIO · Playback 1/2"), one
+// without as before (its first two channels). Its first pair keeps the driver's name as its
+// id, so inputs and outputs chosen before stay as they were. Set before the device monitors
+// start, or rescan them after. Any thread.
+void setKnownAsioChannels(const QJsonObject& channels);
+
+// Whether an input or output of Fusion uses the driver now.
+[[nodiscard]] bool asioDriverInUse(const QString& clsid);
+
+// Loads the driver on a thread of its own, reads the names of its channels and lets it go.
+// Loading a driver takes the sound card from the programs that use it for a moment (its
+// Windows inputs and outputs break off), and a driver in use must not be loaded twice:
+// refused while asioDriverInUse. Blocks until done; not on the UI thread. Windows only.
+[[nodiscard]] core::Result<AsioChannelNames> readAsioChannels(const QString& clsid);
 
 // Drivers left out of the lists: "Realtek ASIO", a layer over the computer's own sound chip
 // (not a sound card's driver) that holds the speakers exclusively while it is loaded.

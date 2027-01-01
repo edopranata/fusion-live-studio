@@ -75,7 +75,11 @@ QString routesText(const ChannelAudio& audio)
             names.append(audioBusName(bus));
         }
     }
-    return names.join(QLatin1Char(','));
+    // An empty text, not a null one: a channel routed nowhere (M, A and B off) was saved as
+    // NULL, which the column refuses (user's log 2026-12-31: "Recovery copy not written: NOT
+    // NULL constraint failed: inputs.audio_routes" every 30 s, and saving would fail the same).
+    const QString text = names.join(QLatin1Char(','));
+    return text.isNull() ? QStringLiteral("") : text;
 }
 
 bool readRoutes(const QString& text, ChannelAudio& audio)

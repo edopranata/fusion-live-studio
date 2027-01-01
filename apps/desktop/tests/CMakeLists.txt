@@ -53,6 +53,7 @@ add_executable(fusion_unit_tests
     unit/audio/test_drift_compensator.cpp
     unit/audio/test_aac_rtp_timestamps.cpp
     unit/audio/test_loudness_meter.cpp
+    unit/audio/test_asio_channel_pairs.cpp
     unit/playback/test_playback_director.cpp
     unit/application/test_output_settings.cpp
     unit/output/fake_output_sink.h
@@ -109,6 +110,7 @@ add_executable(fusion_integration_tests
     integration/test_camera_sound.cpp
     integration/test_local_sound_clock.cpp
     integration/test_monitor_latency.cpp
+    integration/test_process_speed.cpp
     integration/test_gstreamer_inputs.cpp
     integration/test_playlist.cpp
     integration/test_sound_picture.cpp
@@ -139,6 +141,7 @@ add_executable(fusion_integration_tests
 target_include_directories(fusion_integration_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/viewmodels ${PROJECT_SOURCE_DIR}/app)
 target_link_libraries(fusion_integration_tests PRIVATE
     fusion_gstreamer
+    fusion_power
     fusion_midi_system
     fusion_audio
     fusion_playback

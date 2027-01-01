@@ -1,10 +1,16 @@
 #include "gstreamer/asio_devices.h"
+#include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_runtime.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QTest>
 
 #include <gst/gst.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string_view>
 
 using namespace fusion;
@@ -75,4 +81,48 @@ TEST(AsioDevices, DeviceListsDoNotLoadTheDrivers)
     g_list_free_full(devices, gst_object_unref);
     gst_device_monitor_stop(monitor);
     gst_object_unref(monitor);
+}
+
+// Read ASIO channels: both lists show the driver's pairs at once, the inputs too (user's
+// check 2026-12-31: only the outputs did, the inputs until the next start). The names are
+// given here; no driver is loaded.
+TEST(AsioDevices, KnownChannelsReachBothDeviceLists)
+{
+    ASSERT_TRUE(media::initializeGStreamer());
+    const std::vector<media::AsioDriverEntry> drivers = media::listedAsioDrivers();
+    if (drivers.empty()) {
+        GTEST_SKIP() << "no ASIO driver on this computer";
+    }
+    const media::AsioDriverEntry& driver = drivers.front();
+    media::DeviceMonitor inputs(media::DeviceMonitor::Kind::AudioInput);
+    media::DeviceMonitor outputs(media::DeviceMonitor::Kind::AudioOutput);
+    ASSERT_TRUE(inputs.start());
+    ASSERT_TRUE(outputs.start());
+    QTest::qWait(1500); // the first lists
+
+    const auto named = [](const media::DeviceMonitor& monitor, const QString& name) {
+        const QList<media::MediaDevice> devices = monitor.devices();
+        return std::any_of(devices.begin(), devices.end(),
+                           [&](const media::MediaDevice& device) { return device.displayName == name; });
+    };
+    QJsonObject known;
+    known.insert(driver.clsid,
+                 QJsonObject{{QStringLiteral("driver"), driver.name},
+                             {QStringLiteral("inputs"), QJsonArray{QStringLiteral("In 1"), QStringLiteral("In 2")}},
+                             {QStringLiteral("outputs"), QJsonArray{QStringLiteral("Out 1"), QStringLiteral("Out 2"),
+                                                                    QStringLiteral("Out 3"), QStringLiteral("Out 4")}}});
+    media::setKnownAsioChannels(known);
+    inputs.rescan();
+    outputs.rescan();
+    QTest::qWait(500);
+    EXPECT_TRUE(named(inputs, driver.name + QStringLiteral(" \u00B7 In 1/2")));
+    EXPECT_TRUE(named(outputs, driver.name + QStringLiteral(" \u00B7 Out 1/2")));
+    EXPECT_TRUE(named(outputs, driver.name + QStringLiteral(" \u00B7 Out 3/4")));
+
+    media::setKnownAsioChannels({}); // as before: the driver's first two channels
+    inputs.rescan();
+    outputs.rescan();
+    QTest::qWait(500);
+    EXPECT_TRUE(named(inputs, driver.name));
+    EXPECT_TRUE(named(outputs, driver.name));
 }
