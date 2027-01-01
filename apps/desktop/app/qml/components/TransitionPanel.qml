@@ -177,5 +177,28 @@ Panel {
                 onEdited: v => root.switcher.setTransitionDuration(v)
             }
         }
+        // Quick choices of the duration, under the stepper; the one in use is lit.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.switcher.transitionType !== "cut"
+            spacing: 2
+            Item { Layout.preferredWidth: 52 }
+            Repeater {
+                model: [500, 1000, 2000]
+                delegate: FlatButton {
+                    required property int modelData
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    implicitHeight: 22
+                    text: qsTr("%1 s").arg(Number(modelData / 1000).toLocaleString(Qt.locale(), "f", modelData % 1000 === 0 ? 0 : 1))
+                    checkedStyle: root.switcher.transitionDurationMs === modelData
+                    enabled: !root.switcher.inTransition
+                    onClicked: root.switcher.setTransitionDuration(modelData)
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Transition duration %1").arg(text)
+                }
+            }
+        }
     }
 }
