@@ -4,6 +4,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Fifth pre-release: every channel pair of an ASIO driver as an input or output (Windows),
+the input channels of a sound card chosen per input, a phone's picture in H.264 for remote
+guests, a browser input's page sound without breaks (YouTube), the monitor and the master
+output playing sooner and in step with each other, a sound card with unpositioned channels
+(a Maono P2 on macOS) as an input, guides for hearing your own microphone without delay,
+and fixes for sound cards that drop out or stop taking sound, USB sound falling behind, and
+the audio engine hanging when an output's device stopped.
+
 ### Added
 - Windows, ASIO: every pair of an ASIO driver's channels can be an input or an output, named
   as the driver names them ("Maono ASIO · OTG Input 1/2", "Maono ASIO · Stream Out 1/2");
