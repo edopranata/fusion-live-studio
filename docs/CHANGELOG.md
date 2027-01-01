@@ -33,6 +33,10 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   was found again by asking WASAPI for every endpoint on the UI thread (a USB sound card has
   many), and the Program view stood still meanwhile. A Windows sound device is opened by its
   endpoint id as listed (now 1–3 ms).
+- ASIO (Windows): a driver that is no longer installed (only its name left in the registry,
+  as after a driver update) is not listed any more. Chosen as an output, it failed to open
+  again and again ("Master output unavailable", retried every 30 s); the log now names it
+  ("not installed (only its name is registered): …").
 
 ## [0.5.0] - 2027-01-01
 
