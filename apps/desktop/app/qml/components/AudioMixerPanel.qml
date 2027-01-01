@@ -96,6 +96,9 @@ Panel {
         // Light fills (solo, routing) take dark text; the others white.
         readonly property bool lightFill: onColor.hslLightness > 0.6
         checkable: true
+        // The buttons of a row share the strip's width equally (flush left and right).
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
         implicitWidth: 26
         implicitHeight: root.toggleHeight
         padding: 0
@@ -161,14 +164,6 @@ Panel {
     // Pixels to scroll: exact from a trackpad, half a strip per notch of a mouse wheel.
     function wheelStep(pixels, angle) {
         return pixels !== 0 ? pixels : angle / 120 * stripWidth / 2
-    }
-
-    function dbText(db) {
-        return db <= root.mixer.minFaderDb ? "−∞" : (db > 0 ? "+" : "") + db.toFixed(1).replace("-", "−")
-    }
-    // The fader's value under a strip.
-    function faderText(db) {
-        return db <= root.mixer.minFaderDb ? "−∞ dB" : dbText(db) + " dB"
     }
 
     // Strip of Bus A, Bus B or the master. The limiter keeps the bus below −1 dBFS.
@@ -241,12 +236,12 @@ Panel {
                     onResetRequested: busStrip.volumeMoved(0)
                 }
             }
-            Text {
+            DbStepper {
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: root.faderText(busFader.value)
-                color: Theme.textSecondary
-                font.pixelSize: Theme.fontSmall
+                from: root.mixer.minFaderDb
+                to: root.mixer.maxFaderDb
+                value: busFader.value
+                onEdited: v => busStrip.volumeMoved(v)
             }
             // Three rows of buttons high, as on a channel.
             Item {
@@ -255,7 +250,8 @@ Panel {
 
                 RowLayout {
                     anchors.top: parent.top
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
                     spacing: 2
                     SmallToggle {
                         text: "M"
@@ -265,7 +261,6 @@ Panel {
                         ToolTip.text: qsTr("Mute %1").arg(busStrip.label)
                     }
                     SmallToggle {
-                        implicitWidth: 30
                         text: "LIM"
                         onColor: Theme.warning
                         checked: busStrip.limiter
@@ -747,16 +742,16 @@ Panel {
                             }
                         }
 
-                        Text {
+                        DbStepper {
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            text: root.faderText(fader.value)
-                            color: Theme.textSecondary
-                            font.pixelSize: Theme.fontSmall
+                            from: root.mixer.minFaderDb
+                            to: root.mixer.maxFaderDb
+                            value: fader.value
+                            onEdited: v => root.mixer.setVolumeDb(strip.model.inputId, v)
                         }
 
                         RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
                             spacing: 2
                             SmallToggle {
                                 text: "M"
@@ -774,10 +769,9 @@ Panel {
                             }
                         }
                         RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
                             spacing: 2
                             SmallToggle {
-                                implicitWidth: 32
                                 text: qsTr("AFV")
                                 onColor: Theme.previewTally
                                 checked: strip.model.followsVideo
@@ -785,7 +779,6 @@ Panel {
                                 ToolTip.text: qsTr("Audio follows video: heard only while the source is on Program")
                             }
                             SmallToggle {
-                                implicitWidth: 24
                                 text: qsTr("FX")
                                 onColor: Theme.accent
                                 checkable: false
@@ -796,10 +789,9 @@ Panel {
                         }
                         // Routing: the buses this channel feeds.
                         RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
                             spacing: 2
                             SmallToggle {
-                                implicitWidth: 24
                                 text: qsTr("MS")
                                 onColor: Theme.textPrimary
                                 checked: strip.model.routeMaster
@@ -807,7 +799,6 @@ Panel {
                                 ToolTip.text: qsTr("Send to the master bus")
                             }
                             SmallToggle {
-                                implicitWidth: 16
                                 text: "A"
                                 onColor: Theme.textPrimary
                                 checked: strip.model.routeA
@@ -815,7 +806,6 @@ Panel {
                                 ToolTip.text: qsTr("Send to Bus A")
                             }
                             SmallToggle {
-                                implicitWidth: 16
                                 text: "B"
                                 onColor: Theme.textPrimary
                                 checked: strip.model.routeB

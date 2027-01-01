@@ -38,7 +38,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   heights, so meters, faders, values and buttons line up across buses and channels; a dB
   scale (0, −6, −12, −24, −48) beside the meters; the fader's value in dB; a channel heard on
   air framed and tinted red, the master with a blue bar on top; solo in yellow, buttons lit
-  in their colour when on (mute red, AFV green, FX blue). Master Out and Monitor stand in a
+  in their colour when on (mute red, AFV green, FX blue), each row of buttons flush with the
+  strip's edges. The mouse wheel moves a fader 0.5 dB a notch; under each fader a dB field
+  with − (red) and + (green) buttons steps 0.5 dB, or takes a typed level (Enter; −inf: off). Master Out and Monitor stand in a
   grid (name with an icon, source, device, Exclusive, volume; the name switches the output
   too), with the loudness (S, I and a bar) in a card over both rows. Messages of the audio
   engine and the outputs ("plays shared", same device for both outputs, errors) have a line

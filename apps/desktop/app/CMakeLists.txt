@@ -139,6 +139,7 @@ set(FUSION_QML_FILES
     qml/components/SmallCheck.qml
     qml/components/ToggleSwitch.qml
     qml/components/Stepper.qml
+    qml/components/DbStepper.qml
     qml/components/FlatCombo.qml
     qml/components/FlatTextField.qml
     qml/components/IconButton.qml
