@@ -5,6 +5,7 @@
 #include "gstreamer/gst_runtime.h"
 #include "inputs/input_source.h"
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QTest>
 
@@ -24,6 +25,10 @@ namespace {
 // sound card does on Windows ("Failed to read from device") through the newest element.
 constexpr auto kSoundCardId = "fusion-fake-sound-card";
 constexpr auto kSoundCardName = "Fusion Fake Sound Card";
+// A USB sound card as macOS lists a Maono P2: four channels without speaker positions.
+constexpr auto kFourChannelCardId = "fusion-fake-four-channel-card";
+constexpr auto kFourChannelCardName = "Fusion Fake Four Channel Card";
+constexpr auto kFourChannelCaps = "audio/x-raw,rate=48000,channels=4,channel-mask=(bitmask)0x0";
 constexpr int kTimeoutMs = 10000;
 
 GWeakRef& newestSource()
@@ -41,11 +46,16 @@ GWeakRef& newestSource()
 // when it starts, as wasapi2src does ("Could not open resource for reading").
 std::atomic<bool> g_soundCardTaken{false};
 
-GstElement* createElement(GstDevice*, const gchar* name)
+GstElement* createElement(GstDevice* device, const gchar* name)
 {
+    gchar* displayName = gst_device_get_display_name(device);
+    const bool fourChannels = g_strcmp0(displayName, kFourChannelCardName) == 0;
+    g_free(displayName);
+    const QByteArray fourChannelSource = QByteArray("audiotestsrc is-live=true ! capsfilter caps=") + kFourChannelCaps;
     GError* error = nullptr;
     GstElement* bin = gst_parse_bin_from_description(
-        g_soundCardTaken.load()
+        fourChannels             ? fourChannelSource.constData()
+        : g_soundCardTaken.load()
             ? "filesrc location=fusion-sound-card-taken.raw ! rawaudioparse use-sink-caps=false format=pcm "
               "pcm-format=f32le sample-rate=48000 num-channels=2"
             : "audiotestsrc is-live=true ! capsfilter caps=audio/x-raw,rate=48000,channels=2",
@@ -71,16 +81,22 @@ GType fakeDeviceType()
     return type;
 }
 
-GList* probeSoundCard(GstDeviceProvider*)
+GstDevice* makeFakeDevice(const char* id, const char* name, const char* capsText)
 {
-    GstCaps* caps = gst_caps_from_string("audio/x-raw,rate=48000,channels=2");
-    GstStructure* properties =
-        gst_structure_new("fake-proplist", "device.path", G_TYPE_STRING, kSoundCardId, nullptr);
-    auto* device = GST_DEVICE(g_object_new(fakeDeviceType(), "display-name", kSoundCardName, "device-class",
-                                           "Audio/Source", "caps", caps, "properties", properties, nullptr));
+    GstCaps* caps = gst_caps_from_string(capsText);
+    GstStructure* properties = gst_structure_new("fake-proplist", "device.path", G_TYPE_STRING, id, nullptr);
+    auto* device = GST_DEVICE(g_object_new(fakeDeviceType(), "display-name", name, "device-class", "Audio/Source",
+                                           "caps", caps, "properties", properties, nullptr));
     gst_caps_unref(caps);
     gst_structure_free(properties);
-    return g_list_append(nullptr, device);
+    return device;
+}
+
+GList* probeSoundCard(GstDeviceProvider*)
+{
+    GList* devices = g_list_append(nullptr, makeFakeDevice(kSoundCardId, kSoundCardName,
+                                                           "audio/x-raw,rate=48000,channels=2"));
+    return g_list_append(devices, makeFakeDevice(kFourChannelCardId, kFourChannelCardName, kFourChannelCaps));
 }
 
 GType providerType()
@@ -210,4 +226,26 @@ TEST_F(AudioDeviceInputTest, SoundCardTakenByAnotherProgramComesBackOnceFree)
         << "back once free: " << m_source->statusMessage().toStdString();
     const quint64 before = soundBlocks();
     EXPECT_TRUE(QTest::qWaitFor([&]() { return soundBlocks() > before + 50; }, kTimeoutMs)) << "its sound comes";
+}
+
+// A sound card whose inputs have no speaker positions (macOS lists a Maono P2 as four
+// channels, channel-mask 0) gives its first two channels as left and right. Before, the
+// input could not start: audioconvert cannot mix such channels down to stereo by itself
+// ("streaming stopped, reason not-negotiated", user's log 2027-01-01).
+TEST_F(AudioDeviceInputTest, FourChannelSoundCardWithoutPositionsGivesItsSound)
+{
+    ASSERT_TRUE(QTest::qWaitFor(
+        [&]() { return m_microphones.find(QLatin1String(kFourChannelCardId), QString()).has_value(); }, kTimeoutMs));
+    m_input = application::makeInputDefinition(
+        InputType::AudioDevice, QLatin1String(kFourChannelCardName),
+        QJsonObject{{QLatin1String(keys::kDeviceId), QLatin1String(kFourChannelCardId)},
+                    {QLatin1String(keys::kDeviceName), QLatin1String(kFourChannelCardName)}});
+    m_source = m_factory.create(m_input, {640, 360, {30, 1}});
+    m_source->start();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_source->status() == inputs::InputStatus::Running; }, kTimeoutMs))
+        << m_source->statusMessage().toStdString();
+    const quint64 before = soundBlocks();
+    EXPECT_TRUE(QTest::qWaitFor([&]() { return soundBlocks() > before + 50; }, kTimeoutMs)) << "its sound comes";
+    QTest::qWait(500);
+    EXPECT_EQ(m_source->status(), inputs::InputStatus::Running) << m_source->statusMessage().toStdString();
 }

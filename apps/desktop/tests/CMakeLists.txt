@@ -205,14 +205,19 @@ gtest_discover_tests(fusion_integration_tests
     PROPERTIES LABELS integration TIMEOUT 60)
 
 # The offscreen platform renders web pages in software. The "minimal" platform shows no
-# window either but uses the real graphics path (Metal), where the bugs were.
+# window either but uses the real graphics path (Metal), where the bugs were. Browser and
+# text inputs run as two tests, each within its own time: together they took 114-120 s on
+# the macOS CI runner and passed the limit once #100 added page sound tests.
 if(FUSION_HAS_WEBENGINE AND APPLE)
-    add_test(NAME browser_metal_tests
-        COMMAND fusion_integration_tests --gtest_filter=BrowserInputTest.*:TextInputTest.*)
-    set_tests_properties(browser_metal_tests PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=minimal;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=metal"
-        FAIL_REGULAR_EXPRESSION "FAILED;null texture;SKIA: Failed;Leaking graphics"
-        LABELS integration TIMEOUT 120)
+    foreach(metal_test IN ITEMS "browser_metal_tests;BrowserInputTest.*" "text_metal_tests;TextInputTest.*")
+        list(GET metal_test 0 metal_name)
+        list(GET metal_test 1 metal_filter)
+        add_test(NAME ${metal_name} COMMAND fusion_integration_tests --gtest_filter=${metal_filter})
+        set_tests_properties(${metal_name} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=minimal;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=metal"
+            FAIL_REGULAR_EXPRESSION "FAILED;null texture;SKIA: Failed;Leaking graphics"
+            LABELS integration TIMEOUT 120)
+    endforeach()
 endif()
 
 # Smoke test: the application starts, the QML main window loads without errors and

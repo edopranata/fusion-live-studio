@@ -731,7 +731,7 @@ show them. `AudioMixer` and `PlaybackDirector` count layer inputs as on air.
   Drawing must stay on the UI thread: Qt WebEngine gives textures back only on the thread of
   the graphics device or through a window on screen, and leaks them otherwise.
 - Testing: with the platform named "offscreen", Qt WebEngine skips pictures of its Metal path.
-  The platform "minimal" shows no window either and does not (`browser_metal_tests`).
+  The platform "minimal" shows no window either and does not (`browser_metal_tests`, `text_metal_tests`).
 - Control: `BrowserControlWindow.qml` shows the input's frames; `PageControlItem` scales
   mouse, wheel and key events to page pixels and sends them through
   `InputSource::interact` to the hidden window, with a pointing device of their own (the

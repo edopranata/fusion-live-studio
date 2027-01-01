@@ -96,7 +96,7 @@ stream key, and macOS asks for keychain access on the user's screen.
 To leave the user's settings and logs alone, run with `CFFIXED_USER_HOME` and `HOME` set to a
 scratch folder (macOS) that has its own settings.json; the user's app may be running.
 Web pages: check the real graphics path with `QT_QPA_PLATFORM=minimal QT_QUICK_BACKEND=rhi
-QSG_RHI_BACKEND=metal` on the integration tests (ctest `browser_metal_tests`), not on the app.
+QSG_RHI_BACKEND=metal` on the integration tests (ctest `browser_metal_tests` and `text_metal_tests`), not on the app.
 Do not combine the offscreen platform with `QSG_RHI_BACKEND=metal` for the app: it crashes,
 and macOS shows the user a crash report.
 The offscreen platform renders video as black;

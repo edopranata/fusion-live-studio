@@ -78,6 +78,22 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- An output device switched on while another one already plays (the monitor beside the
+  master output, or the other way round) is no longer about 200 ms late. It was given the
+  latency of the whole audio pipeline, which includes the buffer of every device that
+  already plays (200 ms for a macOS output), and kept it for as long as it ran, also after
+  the first output was switched off. With a Maono P2 this made the monitor sound clearly
+  behind the master. The cause of "the P2 is later than the MacBook speakers" (2026-12-30)
+  was most likely the same. The log now names the latency each output joins with.
+- macOS CI: the Metal tests of browser and text inputs run as two tests
+  (`browser_metal_tests`, `text_metal_tests`), each within 120 s. Together they took
+  114–120 s on the macOS runner and passed the limit after the page sound tests were added,
+  so the macOS job failed on `main`. The same tests run; none is left out.
+- A sound card whose inputs have no speaker positions can be added as an audio input. macOS
+  lists a Maono P2's inputs as four such channels, and the input failed at once ("streaming
+  stopped, reason not-negotiated") and gave up after five tries. Such an input now takes
+  channels 1 and 2 as left and right; the log says "takes channels 1 and 2 of 4". The same
+  holds for a camera's sound taken from such a device.
 - Browser input: the page's sound (a YouTube video) no longer crackles and breaks up. It
   comes in blocks through the page's console messages, handled on the UI thread between its
   frames: often a block or two late, then several at once. The mix took every block more than
