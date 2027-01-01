@@ -69,10 +69,77 @@ Panel {
             radius: 1
             color: Theme.meterTrack
         }
+
+        // Peak hold: the highest peak for 1.5 s, then the level again.
+        property real holdDb: -100
+        readonly property real holdLevel: Math.max(0, Math.min(1, (holdDb - root.meterFloor) / -root.meterFloor))
+        onPeakDbChanged: {
+            if (peakDb >= holdDb) {
+                holdDb = peakDb
+                holdTimer.restart()
+            }
+        }
+        Timer {
+            id: holdTimer
+            interval: 1500
+            onTriggered: meter.holdDb = meter.peakDb
+        }
+        Rectangle {
+            visible: meter.holdLevel > 0
+            y: Math.min(parent.height - height, parent.height * (1 - meter.holdLevel))
+            width: parent.width
+            height: 2
+            color: meter.holdDb >= -3 ? Theme.meterHigh
+                 : meter.holdDb >= -12 ? Theme.meterMid : Theme.textPrimary
+        }
+    }
+
+    // Left and right meters of a strip with a peak hold and a clip lamp. The hold line stays
+    // at the highest peak for 1.5 s, then follows the level down. The lamp on top lights when
+    // a side reaches 0 dBFS and stays lit until clicked.
+    component MeterPair: Item {
+        id: pair
+        property real peakLeft: -100
+        property real peakRight: -100
+        property bool clipped: false
+        readonly property int lampHeight: 4
+
+        implicitWidth: 12
+
+        function check(db) {
+            if (db >= -0.1)
+                pair.clipped = true
+        }
+        onPeakLeftChanged: check(peakLeft)
+        onPeakRightChanged: check(peakRight)
+
+        // Clip lamp above the meters (the meters' scale starts below it, as the dB marks).
+        Rectangle {
+            width: parent.width
+            height: pair.lampHeight - 1
+            radius: 1
+            color: pair.clipped ? Theme.meterHigh : Theme.meterTrack
+        }
+        Row {
+            y: pair.lampHeight
+            width: parent.width
+            height: parent.height - pair.lampHeight
+            spacing: 2
+            Meter { width: 5; height: parent.height; peakDb: pair.peakLeft }
+            Meter { width: 5; height: parent.height; peakDb: pair.peakRight }
+        }
+
+        TapHandler { onTapped: pair.clipped = false }
+        HoverHandler { id: pairHover }
+        ToolTip.visible: pairHover.hovered && pair.clipped
+        ToolTip.delay: 300
+        ToolTip.text: qsTr("Reached 0 dBFS (clipping) — click to clear")
     }
 
     // dB marks left of the meters, on the meters' scale (0 dBFS at the top).
     component DbScale: Item {
+        // Top of the meters' scale, below the clip lamp of MeterPair.
+        property int topInset: 4
         implicitWidth: 15
         Repeater {
             model: [0, -6, -12, -24, -48]
@@ -81,8 +148,9 @@ Panel {
                 // −6 only where it does not touch 0.
                 visible: modelData !== -6 || parent.height >= 130
                 anchors.right: parent.right
+                readonly property real scaleHeight: parent.height - parent.topInset
                 y: Math.max(0, Math.min(parent.height - height,
-                                        parent.height * modelData / root.meterFloor - height / 2))
+                                        parent.topInset + scaleHeight * modelData / root.meterFloor - height / 2))
                 text: modelData === 0 ? "0" : "−" + (-modelData)
                 color: Theme.textDisabled
                 font.pixelSize: 8
@@ -223,8 +291,11 @@ Panel {
                 Layout.fillHeight: true
                 spacing: 2
                 DbScale { Layout.fillHeight: true }
-                Meter { Layout.fillHeight: true; peakDb: busStrip.peakLeft }
-                Meter { Layout.fillHeight: true; peakDb: busStrip.peakRight }
+                MeterPair {
+                    Layout.fillHeight: true
+                    peakLeft: busStrip.peakLeft
+                    peakRight: busStrip.peakRight
+                }
                 Fader {
                     id: busFader
                     Layout.fillWidth: true
@@ -728,8 +799,11 @@ Panel {
                             spacing: 2
 
                             DbScale { Layout.fillHeight: true }
-                            Meter { Layout.fillHeight: true; peakDb: strip.model.peakLeft }
-                            Meter { Layout.fillHeight: true; peakDb: strip.model.peakRight }
+                            MeterPair {
+                                Layout.fillHeight: true
+                                peakLeft: strip.model.peakLeft
+                                peakRight: strip.model.peakRight
+                            }
                             Fader {
                                 id: fader
                                 Layout.fillWidth: true

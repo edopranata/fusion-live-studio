@@ -40,7 +40,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   air framed and tinted red, the master with a blue bar on top; solo in yellow, buttons lit
   in their colour when on (mute red, AFV green, FX blue), each row of buttons flush with the
   strip's edges. The mouse wheel moves a fader 0.5 dB a notch; under each fader a dB field
-  with − (red) and + (green) buttons steps 0.5 dB, or takes a typed level (Enter; −inf: off). Master Out and Monitor stand in a
+  with − (red) and + (green) buttons steps 0.5 dB, or takes a typed level (Enter; −inf: off). The strip meters hold their highest peak for 1.5 s
+  (a line: white, yellow from −12 dB, red from −3 dB) and have a clip lamp that lights at
+  0 dBFS and stays lit until the meter is clicked. Numbers that change while shown no longer
+  jiggle: clock, timers, LUFS and the like use a monospaced font on every system (`Theme.monoFont`:
+  Consolas on Windows, where Menlo, used before, does not exist), the status bar and the dB
+  fields digits of one width. Master Out and Monitor stand in a
   grid (name with an icon, source, device, Exclusive, volume; the name switches the output
   too), with the loudness (S, I and a bar) in a card over both rows. Messages of the audio
   engine and the outputs ("plays shared", same device for both outputs, errors) have a line

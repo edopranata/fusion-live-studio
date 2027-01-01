@@ -138,7 +138,7 @@ ColumnLayout {
             TextArea {
                 id: cssArea
                 color: Theme.textPrimary
-                font.family: "Menlo"
+                font.family: Theme.monoFont
                 font.pixelSize: Theme.fontSmall
                 placeholderText: "body { font-size: 48px; }"
                 placeholderTextColor: Theme.textDisabled

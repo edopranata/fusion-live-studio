@@ -94,6 +94,7 @@ Rectangle {
         selectionColor: Theme.accent
         selectedTextColor: Theme.onColor
         font.pixelSize: 10
+        font.features: { "tnum": 1 }
         selectByMouse: true
         clip: true
         text: root.display(root.value)

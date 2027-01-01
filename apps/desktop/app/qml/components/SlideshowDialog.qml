@@ -293,7 +293,7 @@ FlatDialog {
                                 text: row.index + 1
                                 color: row.chosen ? "#ffffff" : Theme.textSecondary
                                 font.pixelSize: Theme.fontSmall
-                                font.family: "Menlo"
+                                font.family: Theme.monoFont
                                 Layout.preferredWidth: 24
                                 horizontalAlignment: Text.AlignRight
                             }

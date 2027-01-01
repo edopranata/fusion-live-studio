@@ -50,7 +50,7 @@ ColumnLayout {
             text: "S: " + root.lufsText(root.mixer.loudnessShortTerm)
             color: root.levelColor(root.mixer.loudnessShortTerm)
             font.pixelSize: Theme.fontSmall
-            font.family: "Menlo"
+            font.family: Theme.monoFont
         }
         AbstractButton {
             id: integrated
@@ -62,7 +62,7 @@ ColumnLayout {
                 id: integratedLabel
                 text: "I: " + root.lufsText(root.mixer.loudnessIntegrated)
                 font.pixelSize: Theme.fontSmall
-                font.family: "Menlo"
+                font.family: Theme.monoFont
                 font.underline: integrated.hovered
                 color: root.levelColor(root.mixer.loudnessIntegrated)
             }

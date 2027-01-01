@@ -43,6 +43,11 @@ QtObject {
     readonly property int fontLarge: 16
     readonly property int fontTitle: 22
 
+    // Monospaced font for times and levels that change while shown (clock, timers, LUFS):
+    // every digit has the same width, so the numbers do not jiggle. Menlo exists only on macOS.
+    readonly property string monoFont: Qt.platform.os === "windows" ? "Consolas"
+                                     : Qt.platform.os === "osx" ? "Menlo" : "DejaVu Sans Mono"
+
     // A colour over a surface at the given strength (0–1): tinted strips and panels.
     function tint(color, strength) {
         return Qt.rgba(color.r, color.g, color.b, strength)

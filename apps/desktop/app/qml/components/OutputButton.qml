@@ -75,7 +75,7 @@ AbstractButton {
                 text: control.time
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fontSmall
-                font.family: "Menlo"
+                font.family: Theme.monoFont
             }
         }
     }

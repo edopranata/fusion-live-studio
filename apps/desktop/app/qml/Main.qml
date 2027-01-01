@@ -962,6 +962,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     color: window.projectViewModel.lastError.length > 0 ? Theme.warning : Theme.textSecondary
                     text: window.projectViewModel.lastError.length > 0
                           ? window.projectViewModel.lastError.split("\n")[0]
@@ -980,6 +981,7 @@ ApplicationWindow {
                           : (vm.outputStatus === "error" ? qsTr("Output: error") : qsTr("Output: —"))
                     color: vm.outputStatus === "error" || !vm.outputHealthy ? Theme.warning : Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: outputHover.hovered && text.length > 0
                     ToolTip.text: vm.outputHealthy ? qsTr("Program output frame rate")
                                                    : qsTr("Program output is below the project frame rate")
@@ -995,6 +997,7 @@ ApplicationWindow {
                           : qsTr("Stream: reconnecting in %1 s").arg(vm.streamRetryInSec)
                     color: vm.streamState === "reconnecting" || vm.streamDroppedFrames > 0 ? Theme.warning : Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: streamHover.hovered
                     ToolTip.text: qsTr("Upload used by the stream, all destinations together:")
                                   + vm.destinations.filter(d => d.state === "live" || d.state === "reconnecting")
@@ -1008,6 +1011,7 @@ ApplicationWindow {
                     text: qsTr("Network ↑ %1 ↓ %2 Mbit/s").arg(vm.networkUploadMbps.toFixed(1)).arg(vm.networkDownloadMbps.toFixed(1))
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: networkHover.hovered
                     ToolTip.text: qsTr("Everything this computer sends (↑) and receives (↓) on the network, all "
                                        + "applications together, IP cameras and NDI included. Keep the upload "
@@ -1022,6 +1026,7 @@ ApplicationWindow {
                                               : qsTr("ISO: %n input(s)", "", vm.recordIsoCount)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                 }
                 // Resource use of the application.
                 Text {
@@ -1031,6 +1036,7 @@ ApplicationWindow {
                                                              .arg(vm.logicalCores).arg(vm.memoryText)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: resourceHover.hovered
                     ToolTip.text: qsTr("CPU use of Fusion Live Studio as a share of all %1 cores (100% = every core busy; %2% of one core, as Activity Monitor shows it) and its memory")
                                       .arg(vm.logicalCores).arg(Math.round(vm.cpuPercent))
@@ -1040,6 +1046,7 @@ ApplicationWindow {
                     text: "v" + Qt.application.version
                     color: Theme.textDisabled
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                 }
             }
         }
