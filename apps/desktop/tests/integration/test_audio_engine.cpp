@@ -977,13 +977,13 @@ TEST_F(AudioEngineTest, UnevenSoundWithJitterAllowanceContinuesWithoutBreaks)
     std::thread feeder([&]() {
         // Six 10 ms blocks at once every 60 ms: the first of them 50 ms late.
         auto next = std::chrono::steady_clock::now();
-        auto previous = next;
+        auto lastBurst = next;
         while (running.load()) {
             next += std::chrono::milliseconds(60);
             std::this_thread::sleep_until(next);
             const auto now = std::chrono::steady_clock::now();
-            const qint64 gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - previous).count();
-            previous = now;
+            const qint64 gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastBurst).count();
+            lastBurst = now;
             if (gap > longestGapMs.load()) {
                 longestGapMs.store(gap);
             }
