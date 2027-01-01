@@ -4,7 +4,28 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Settings › Application › Sound › *Audio latency*: **Normal** (the outputs play the mix
+  about 55 ms after its sound, as before) or **Low** (about 35 ms: the mixers wait 20 ms,
+  not 30, for late blocks, mix in 5 ms blocks, and the output devices get 5 ms, not 10, to
+  play them). For hearing a microphone through Fusion on a sound card's ASIO driver: with a
+  Focusrite Scarlett 2i2 the microphone came about 60–65 ms late on Normal. Sound from the
+  network (NDI, IP cameras, remote guests) keeps the normal allowance for late blocks on Low
+  (it is played 25 ms later than local sound). A change builds the audio engine again (a
+  short break in the sound); the log names the timing ("Audio latency low: mixer 20 ms, …").
+  **Lowest** (about 15 ms: silence blocks 2.5 ms, mixer 8 ms, 2.5 ms blocks, 2 ms deadline)
+  is for a sound card's ASIO driver; an input whose blocks are longer than 5 ms (clips,
+  devices on Windows' shared sound) is played its block's length later there, so it does not
+  click.
+
 ### Fixed
+- Audio (macOS): the outputs were about 200 ms late whenever the audio engine was built with
+  them in it, as after a change of the *Audio latency* setting (a Maono P2 and the MacBook's
+  speakers were given 235 ms on Low, not 35). GStreamer works out the pipeline's latency by
+  asking its sinks, and osxaudiosink adds its 200 ms ring buffer to its answer. On macOS the
+  engine now works it out itself, as for an output that joins the running mix: the sound that
+  comes to each output plus its deadline. The log names it ("The outputs play the mix 35.0 ms
+  after its sound").
 - ASIO (Windows): a driver that is no longer installed (only its name left in the registry,
   as after a driver update) is not listed any more. Chosen as an output, it failed to open
   again and again ("Master output unavailable", retried every 30 s); the log now names it

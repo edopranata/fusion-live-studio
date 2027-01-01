@@ -1,4 +1,5 @@
 #include "application/project_manager.h"
+#include "audio/audio_engine.h"
 #include "audio/audio_mixer.h"
 #include "audio/mix_state.h"
 #include "switcher/program_output.h"
@@ -439,6 +440,29 @@ TEST(SoundJitter, PageSoundOnly)
     EXPECT_EQ(application::soundJitterMs(input(InputType::Camera, true)), 0);
     EXPECT_EQ(application::soundJitterMs(input(InputType::RemoteGuest, true)), 0);
     EXPECT_EQ(application::soundJitterMs(input(InputType::VideoFile, true)), 0);
+}
+
+// Sound from the network keeps the normal allowance with the engine's low latency.
+TEST(SoundJitter, NetworkSoundIsKnown)
+{
+    const auto input = [](InputType type) { return application::makeInputDefinition(type, QStringLiteral("Input")); };
+    EXPECT_TRUE(application::soundComesOverNetwork(input(InputType::Ndi)));
+    EXPECT_TRUE(application::soundComesOverNetwork(input(InputType::IpCamera)));
+    EXPECT_TRUE(application::soundComesOverNetwork(input(InputType::RemoteGuest)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::AudioDevice)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::Camera)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::VideoFile)));
+    EXPECT_FALSE(application::soundComesOverNetwork(input(InputType::TestPattern))) << "no sound";
+}
+
+TEST(AudioLatency, SettingNamesTheEngineLatency)
+{
+    using fusion::audio::Latency;
+    using fusion::audio::latencyFromSetting;
+    EXPECT_EQ(latencyFromSetting(QStringLiteral("normal")), Latency::Normal);
+    EXPECT_EQ(latencyFromSetting(QStringLiteral("low")), Latency::Low);
+    EXPECT_EQ(latencyFromSetting(QStringLiteral("lowest")), Latency::Lowest);
+    EXPECT_EQ(latencyFromSetting(QString()), Latency::Normal);
 }
 
 TEST(PictureDelay, InputsOfOneCameraAreKnownByItsDeviceOrName)

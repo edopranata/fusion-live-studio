@@ -134,6 +134,7 @@ Result<void> AppSettings::load()
     setTileFps(root.value(QStringLiteral("tile_fps")).toInt(15));
     m_data.preflightOnStream = root.value(QStringLiteral("preflight_on_stream")).toBool(true);
     setLoudnessTarget(root.value(QStringLiteral("loudness_target")).toInt(-14));
+    setAudioLatency(root.value(QStringLiteral("audio_latency")).toString());
     m_data.outputOnTop = root.value(QStringLiteral("output_on_top")).toBool(true);
     setSlideConverter(root.value(QStringLiteral("slide_converter")).toString());
     m_data.downloadFonts = root.value(QStringLiteral("download_fonts")).toBool(true);
@@ -197,6 +198,7 @@ Result<void> AppSettings::save() const
     root.insert(QStringLiteral("tile_fps"), m_data.tileFps);
     root.insert(QStringLiteral("preflight_on_stream"), m_data.preflightOnStream);
     root.insert(QStringLiteral("loudness_target"), m_data.loudnessTarget);
+    root.insert(QStringLiteral("audio_latency"), m_data.audioLatency);
     root.insert(QStringLiteral("output_on_top"), m_data.outputOnTop);
     root.insert(QStringLiteral("slide_converter"), m_data.slideConverter);
     root.insert(QStringLiteral("download_fonts"), m_data.downloadFonts);
@@ -252,6 +254,13 @@ void AppSettings::setTileFps(int fps)
 void AppSettings::setLoudnessTarget(int lufs)
 {
     m_data.loudnessTarget = lufs == -16 || lufs == -23 ? lufs : -14;
+}
+
+void AppSettings::setAudioLatency(const QString& latency)
+{
+    m_data.audioLatency = latency == QLatin1String("low") || latency == QLatin1String("lowest")
+                              ? latency
+                              : QStringLiteral("normal");
 }
 
 void AppSettings::setPtzPadStyle(const QString& style)

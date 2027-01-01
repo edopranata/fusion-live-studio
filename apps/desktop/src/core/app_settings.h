@@ -70,6 +70,12 @@ struct AppSettingsData {
     // Loudness the master aims at, in LUFS (user request, 2026-12-14): −14 (YouTube,
     // Facebook and most streaming platforms), −16 (podcasts) or −23 (EBU R128 broadcast).
     int loudnessTarget = -14;
+    // How long the audio engine holds the sound before the outputs play it (user request,
+    // 2027-01-01): "normal" (about 55 ms; safe with network sources and a busy computer),
+    // "low" (about 35 ms; for hearing microphones through Fusion on a sound card's ASIO
+    // driver) or "lowest" (about 15 ms; for a sound card's ASIO driver). Sound
+    // from the network keeps its own allowance in all of them.
+    QString audioLatency = QStringLiteral("normal");
     // What converts PowerPoint files of document inputs (Milestone 7l): "builtin" or "powerpoint".
     QString slideConverter = QStringLiteral("builtin");
     // Free fonts that presentations need are downloaded from Google Fonts (user choice, 2026-12-12).
@@ -151,6 +157,8 @@ public:
     void setPreflightOnStream(bool enabled) { m_data.preflightOnStream = enabled; }
     // Other values fall back to −14.
     void setLoudnessTarget(int lufs);
+    // Unknown names fall back to "normal".
+    void setAudioLatency(const QString& latency);
     // Unknown names fall back to "builtin".
     void setSlideConverter(const QString& converter);
     void setDownloadFonts(bool download) { m_data.downloadFonts = download; }

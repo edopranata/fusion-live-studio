@@ -25,6 +25,8 @@ struct ChannelMix {
     int delayMs = 0;
     // Arrival jitter its sound is allowed (application::soundJitterMs): played that much later.
     int jitterMs = 0;
+    // Its sound comes over the network (application::soundComesOverNetwork).
+    bool networkSound = false;
     application::ChannelAudio processing{};
 
     [[nodiscard]] bool routedTo(application::AudioBus bus) const

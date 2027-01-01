@@ -14,6 +14,7 @@
 #include <QTest>
 
 #include <gst/audio/audio.h>
+#include <gst/base/gstbasesink.h>
 #include <gst/gst.h>
 
 #include <gtest/gtest.h>
@@ -32,6 +33,7 @@ using namespace fusion;
 using application::InputType;
 using audio::AudioStatus;
 using audio::ChannelMix;
+using audio::Latency;
 using audio::MixState;
 namespace keys = application::input_settings;
 
@@ -562,6 +564,132 @@ TEST_F(AudioEngineTest, MonitorBranchRunsWithFakeSinkAndKeepsMaster)
     m_engine->setMonitor({false, {}, 0.5});
     EXPECT_TRUE(QTest::qWaitFor([&]() { return !m_engine->monitorActive(); }, kTimeoutMs));
     EXPECT_TRUE(waitForMaster(kAudible));
+}
+
+namespace {
+
+// Log lines of the engine while a test runs (the "is played … after it arrives" lines).
+struct LogCapture {
+    static std::mutex& mutex()
+    {
+        static std::mutex m;
+        return m;
+    }
+    static QStringList& lines()
+    {
+        static QStringList l;
+        return l;
+    }
+    QtMessageHandler previous = nullptr;
+
+    LogCapture()
+    {
+        {
+            std::lock_guard lock(mutex());
+            lines().clear();
+        }
+        previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+            std::lock_guard lock(mutex());
+            lines().append(text);
+        });
+    }
+    ~LogCapture() { qInstallMessageHandler(previous); }
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
+
+    [[nodiscard]] static bool has(const QUuid& id, const QString& part)
+    {
+        std::lock_guard lock(mutex());
+        for (const QString& text : std::as_const(lines())) {
+            if (text.contains(id.toString(QUuid::WithoutBraces)) && text.contains(part)) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+GstClockTime sinkLatency(GstElement* sink)
+{
+    return sink && GST_IS_BASE_SINK(sink) ? gst_base_sink_get_latency(GST_BASE_SINK(sink)) : GST_CLOCK_TIME_NONE;
+}
+
+} // namespace
+
+// Audio latency (Settings › Application › Sound, 2027-01-01): the outputs are given 15 ms on
+// Lowest, 35 ms on Low, 55 ms on Normal, and sound from the network keeps the normal
+// allowance for late blocks (played 25 ms later); local sound is played at once, except on
+// Lowest where blocks longer than 5 ms (these are 10 ms, as from Windows' shared sound) are
+// played their length later. Each change builds the engine again.
+TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
+{
+    LogCapture log;
+    const QUuid local = QUuid::createUuid();
+    const QUuid network = QUuid::createUuid();
+    MixState state = stateFor(local);
+    ChannelMix remote;
+    remote.id = network;
+    remote.networkSound = true;
+    state.channels.push_back(remote);
+    state.onAir.push_back(network);
+
+    const auto feed = [&](int blocks) {
+        for (int i = 0; i < blocks; ++i) {
+            for (const QUuid& id : {local, network}) {
+                GstSample* block = makeBlock(0.25F);
+                m_factory.audioHub().publish(id, block);
+                gst_sample_unref(block);
+            }
+            QTest::qWait(10);
+        }
+    };
+    const auto monitorLatency = [&]() {
+        GstClockTime latency = GST_CLOCK_TIME_NONE;
+        const bool given = QTest::qWaitFor(
+            [&]() {
+                GstElement* sink = m_engine->monitorSinkForTests();
+                latency = sinkLatency(sink);
+                if (sink) {
+                    gst_object_unref(sink);
+                }
+                return GST_CLOCK_TIME_IS_VALID(latency) && latency > 0;
+            },
+            kTimeoutMs);
+        return given ? latency : GST_CLOCK_TIME_NONE;
+    };
+
+    m_engine->setLatency(Latency::Low);
+    m_engine->setMonitor({true, {}, 0.5});
+    m_engine->start(kSampleRate);
+    m_engine->setState(state);
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; }, kTimeoutMs));
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
+    feed(50);
+    const GstClockTime low = monitorLatency();
+    std::cout << "Monitor latency, low: " << static_cast<double>(low) / GST_MSECOND << " ms\n";
+    EXPECT_LE(low, 40 * GST_MSECOND);
+    EXPECT_TRUE(LogCapture::has(network, QStringLiteral("is played 25 ms after it arrives (delay 0 ms, jitter allowance 25 ms)")))
+        << "sound from the network keeps its allowance";
+    EXPECT_TRUE(LogCapture::has(local, QStringLiteral("is played 0 ms after it arrives")));
+
+    const auto rebuiltLatency = [&](Latency latency) {
+        m_engine->setLatency(latency);
+        EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; }, kTimeoutMs));
+        EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
+        feed(50);
+        return monitorLatency();
+    };
+    const GstClockTime lowest = rebuiltLatency(Latency::Lowest);
+    std::cout << "Monitor latency, lowest: " << static_cast<double>(lowest) / GST_MSECOND << " ms\n";
+    EXPECT_LE(lowest, 20 * GST_MSECOND);
+    EXPECT_LE(lowest + 15 * GST_MSECOND, low);
+    EXPECT_TRUE(LogCapture::has(local, QStringLiteral("is played 10 ms after it arrives (delay 0 ms, jitter allowance 10 ms)")))
+        << "an input in 10 ms blocks is played its blocks' length later on Lowest";
+
+    const GstClockTime normal = rebuiltLatency(Latency::Normal);
+    std::cout << "Monitor latency, normal: " << static_cast<double>(normal) / GST_MSECOND << " ms\n";
+    EXPECT_GE(normal, 50 * GST_MSECOND);
+    EXPECT_GE(normal, low + 15 * GST_MSECOND);
 }
 
 // A sound device that stops taking sound (an ASIO driver whose input was removed, 2027-01-01)

@@ -169,6 +169,10 @@ inline constexpr int kMaxSoundLateMs = 500;
 // 0 for the others: they arrive evenly and keep the mix's short latency.
 inline constexpr int kPageSoundJitterMs = 100;
 [[nodiscard]] int soundJitterMs(const InputDefinition& input);
+// Whether a source's sound comes over the network (NDI, an IP camera, a remote guest): its
+// blocks often come a block late. With the audio engine's low latency it keeps the
+// allowance of the normal one, while local sound is played sooner.
+[[nodiscard]] bool soundComesOverNetwork(const InputDefinition& input);
 // Whether two inputs are of the same camera (its device id, or its name where no id was
 // stored). They share the camera while running (one opens it, the others follow) and so
 // its timing: a delay set on one of them is set on all.

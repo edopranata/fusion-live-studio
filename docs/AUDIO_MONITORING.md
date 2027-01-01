@@ -85,8 +85,42 @@ sooner: from 512 to 128 samples (at 48 kHz) is about 16 ms less, 8 ms each way.
   time: take the next larger size (256, then 512).
 - Change the buffer size while Fusion is closed, or at least with no input or output on
   that driver: the driver restarts when its buffer changes.
-- The rest of the delay is Fusion's own mixing and cannot be set. For your own voice,
-  direct monitoring stays the way without any delay.
+- The rest of the delay is Fusion's own mixing: *Low audio latency* (below) shortens it. For
+  your own voice, direct monitoring stays the way without any delay.
+
+### Low audio latency
+
+*Settings › Application › Sound › Audio latency* sets how long the mix waits before the
+monitor and the master output play it:
+
+| Choice | The outputs play the mix | Use |
+|---|---|---|
+| Normal (default) | about 55 ms after its sound | every show; safe on a busy computer |
+| Low | about 35 ms after its sound | hearing a microphone through Fusion on an ASIO driver |
+| Lowest | about 15 ms after its sound | the same, with a sound card's ASIO driver |
+
+- Low brings your voice back about 20 ms sooner: with a sound card's ASIO driver for the
+  microphone and the headphones, about 40 ms from the microphone to the headphones, not 60.
+  It is still not "no delay": for that, use direct monitoring.
+- Lowest brings it about 20 ms sooner again: about 20 ms from the microphone to the
+  headphones over a sound card's ASIO driver (Maono P2: blocks of 2.7 ms; under a full build
+  on a laptop its microphone came at most 3 ms late, with 8 ms allowed). Sound that comes in
+  blocks longer than 5 ms (clips, devices on Windows' shared sound that give 10 ms) is played
+  its block's length later, so it does not click; the log says so ("is played 10 ms after
+  it arrives"). If you hear clicks, choose Low.
+- "Realtek ASIO" (the computer's own sound chip) stays out of the device lists: as an output
+  it first failed to open and droned (its last buffer played in a loop) until Fusion opened
+  it again, and the laptop's speakers over Windows' shared sound droned too after it had
+  been used. The same speakers over Windows' shared sound alone were clean on Lowest.
+- An output on Windows' shared sound (WASAPI, such as "Speakers (…)") stays later than the
+  same card over ASIO, whatever you choose: Windows' own mixer and the driver's buffer come on
+  top of Fusion's time.
+- Sound from the network (NDI, IP cameras, remote guests) keeps the normal allowance for
+  blocks that come late: it is played 25 ms later than local sound, and does not click.
+- A busy computer may crackle with Low or Lowest (a block that misses the shorter wait):
+  choose a longer one again.
+- Changing it stops the sound for a moment (the audio engine is built again): change it
+  before the show, not on air.
 
 ## A caller on a phone (mix-minus)
 
