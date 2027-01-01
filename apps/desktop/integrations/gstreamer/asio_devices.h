@@ -56,7 +56,12 @@ void setKnownAsioChannels(const QJsonObject& channels);
 [[nodiscard]] core::Result<AsioChannelNames> readAsioChannels(const QString& clsid);
 
 // Drivers left out of the lists: "Realtek ASIO", a layer over the computer's own sound chip
-// (not a sound card's driver) that holds the speakers exclusively while it is loaded.
+// (not a sound card's driver) that holds the speakers exclusively while it is loaded. Tried
+// again on an Asus laptop with Realtek's driver 6.0.9478.1 (2027-01-01, GStreamer's ASIO
+// log): each open offers a fixed buffer of 1024 frames that it then refuses ("Failed to
+// create buffers"), the next one a fixed 720; while it plays its clock does not keep 48 kHz,
+// so the sink corrected it by about 20 ms up to 21 times a second (heard as a droning loop),
+// and with the corrections off (slave-method none) the sound broke up and then stopped.
 [[nodiscard]] bool isHiddenAsioDriver(const QString& driverName);
 
 // Whether the driver with this CLSID is installed: its COM class is registered
