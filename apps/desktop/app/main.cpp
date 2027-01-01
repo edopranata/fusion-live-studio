@@ -136,6 +136,11 @@ int main(int argc, char* argv[])
         QStringLiteral("With --screenshot: open <dialog> first (settings[:page], add-input), to picture it."),
         QStringLiteral("dialog"));
     parser.addOption(screenshotOpenOption);
+    const QCommandLineOption screenshotSizeOption(
+        QStringLiteral("screenshot-size"),
+        QStringLiteral("With --screenshot: size of the window, <width>x<height> (e.g. 1366x768), to check small screens."),
+        QStringLiteral("size"));
+    parser.addOption(screenshotSizeOption);
     parser.addPositionalArgument(QStringLiteral("project"),
                                  QStringLiteral("Project file (*.flsproj) to open."),
                                  QStringLiteral("[project]"));
@@ -580,6 +585,20 @@ int main(int argc, char* argv[])
             return EXIT_FAILURE;
         }
         const QString path = parser.value(screenshotOption);
+        if (parser.isSet(screenshotSizeOption)) {
+            const QStringList parts = parser.value(screenshotSizeOption).split(QLatin1Char('x'));
+            bool widthOk = false;
+            bool heightOk = false;
+            const int width = parts.size() == 2 ? parts[0].toInt(&widthOk) : 0;
+            const int height = parts.size() == 2 ? parts[1].toInt(&heightOk) : 0;
+            if (widthOk && heightOk && width > 0 && height > 0) {
+                // The window's minimum size still applies, as on a real screen.
+                window->resize(width, height);
+            } else {
+                qCWarning(lcUi) << "Ignoring --screenshot-size" << parser.value(screenshotSizeOption)
+                                << "(expected <width>x<height>)";
+            }
+        }
         if (parser.isSet(screenshotOpenOption)) {
             QMetaObject::invokeMethod(window, "openForScreenshot",
                                       Q_ARG(QVariant, parser.value(screenshotOpenOption)));

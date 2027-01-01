@@ -687,13 +687,17 @@ ApplicationWindow {
                 // As high as the pictures need at this width, so no empty bands around them;
                 // the panels below get the rest. The dividers can still be dragged.
                 SplitView.preferredHeight: defaultHeight
-                SplitView.minimumHeight: 360 // transition controls and the main replay buttons
+                // The transition controls, with replay also its main buttons.
+                SplitView.minimumHeight: window.replayViewModel.available ? 360 : transitionPanel.implicitHeight
                 // Transition and replay; below it the scenes and the editor (narrow layout).
                 readonly property int centreWidth: 260
                 readonly property int dividerWidth: 6
                 readonly property real monitorWidth: Math.floor((width - centreWidth - 2 * dividerWidth) / 2)
+                // On a small screen (e.g. 1366×768) the pictures give way, so the mixer below
+                // keeps faders of a usable length.
                 readonly property real defaultHeight: Math.min(previewMonitor.heightForWidth(monitorWidth),
-                                                               workspace.height - 280)
+                                                               workspace.height - dividerWidth
+                                                               - Math.max(280, mixerPanel.comfortableHeight))
                 orientation: Qt.Horizontal
 
                 // Only one SplitView item may fill; Preview starts at half of the space left
@@ -774,6 +778,7 @@ ApplicationWindow {
                     spacing: 6
 
                     TransitionPanel {
+                        id: transitionPanel
                         Layout.fillWidth: true
                         Layout.fillHeight: !window.replayViewModel.available
                         Layout.preferredHeight: implicitHeight
@@ -932,6 +937,7 @@ ApplicationWindow {
                     }
                 }
                 AudioMixerPanel {
+                    id: mixerPanel
                     SplitView.fillWidth: true
                     SplitView.minimumWidth: 260
                     mixer: window.audioMixerModel

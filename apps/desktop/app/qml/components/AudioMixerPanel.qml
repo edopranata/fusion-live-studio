@@ -27,15 +27,23 @@ Panel {
     readonly property int toggleHeight: 20
     readonly property int buttonsHeight: 3 * toggleHeight + 2 * stripSpacing
     readonly property int barRoom: 10 // scroll bar
-    // Every channel side by side when they fit; otherwise rows of at least 240 px when
+    // Lowest strip: the fader keeps a track of about 90 px; a lower panel scrolls instead of
+    // squeezing the fader.
+    readonly property int minStripHeight: 250
+    // Height at which the whole mixer shows without scrolling: title, outputs, info line,
+    // one row of strips at their lowest. The window gives the panels below the monitors at
+    // least this much when it can.
+    readonly property real comfortableHeight: Theme.headerHeight + 2 + 4 * Theme.spacing
+        + outputsGrid.implicitHeight + 20 + minStripHeight + barRoom
+    // Every channel side by side when they fit; otherwise rows of at least minStripHeight when
     // they fit; a strip grows to 300 px and no further.
     readonly property bool channelsFitInOneRow:
         root.mixer.count * (stripWidth + stripGap) <= stripArea.width - (pinnedBuses.item ? pinnedBuses.item.width : 0)
     readonly property int rows: busesPinned && !channelsFitInOneRow
-        ? Math.max(1, Math.floor((stripArea.height + stripGap) / (240 + stripGap))) : 1
+        ? Math.max(1, Math.floor((stripArea.height + stripGap) / (minStripHeight + stripGap))) : 1
     readonly property real stripHeight: rows > 1
         ? Math.min(300, Math.floor((stripArea.height + stripGap) / rows) - stripGap)
-        : Math.max(206, Math.min(300, stripArea.height - barRoom))
+        : Math.max(minStripHeight, Math.min(300, stripArea.height - barRoom))
     // Too narrow to keep the buses in place: they scroll along, before the channels.
     readonly property bool busesPinned: width >= 400
 
@@ -198,7 +206,11 @@ Panel {
         property string toolTip
         signal toggled(bool on)
 
+        // In a narrow mixer the name gives way first (switch and icon stay).
+        Layout.fillWidth: true
         Layout.preferredWidth: 104
+        Layout.maximumWidth: 104
+        Layout.minimumWidth: 36
         spacing: 6
 
         SmallCheck {
@@ -423,7 +435,7 @@ Panel {
                 Layout.column: 1
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                Layout.minimumWidth: 120
+                Layout.minimumWidth: 90
                 Layout.maximumWidth: 360
                 enabled: root.mixer.masterOutEnabled
                 model: root.mixer.monitorDevices
@@ -452,7 +464,7 @@ Panel {
                 Layout.row: 0
                 Layout.column: 4
                 Layout.fillWidth: true
-                Layout.minimumWidth: 60
+                Layout.minimumWidth: 44
                 Layout.maximumWidth: 180
                 enabled: root.mixer.masterOutEnabled
                 opacity: enabled ? 1 : 0.4
@@ -520,7 +532,7 @@ Panel {
                 Layout.row: 1
                 Layout.column: 4
                 Layout.fillWidth: true
-                Layout.minimumWidth: 60
+                Layout.minimumWidth: 44
                 Layout.maximumWidth: 180
                 enabled: root.mixer.monitorEnabled
                 opacity: enabled ? 1 : 0.4

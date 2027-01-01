@@ -56,8 +56,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   window shows each group as a card, and its page list, like the categories and the chosen
   device of Add Input, marks the choice with a blue tint and bar. The transition panel has quick
   choices of the duration (0.5 s, 1 s, 2 s) under the Duration stepper; the one in use is lit.
+  On a small screen (1366×768) the monitors give way so the mixer shows whole, with faders
+  of a usable length; where there is still too little room, the mixer scrolls instead of
+  squeezing its faders, and the output names give way before the loudness card.
 - `--screenshot-open settings[:page]` or `--screenshot-open add-input`, with `--screenshot`:
-  opens the dialog first, to picture it (documentation).
+  opens the dialog first, to picture it (documentation); `--screenshot-size <w>x<h>` sets
+  the window's size, to check small screens.
 
 ### Fixed
 - Windows: switching on, changing or reopening a sound output (Master out, Monitor, a
