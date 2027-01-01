@@ -122,6 +122,12 @@ Result<void> AppSettings::load()
                      display.value(QStringLiteral("content")).toString(),
                      display.value(QStringLiteral("multiview_layout")).toString());
     m_data.keepDisplayAwake = root.value(QStringLiteral("keep_display_awake")).toBool(true);
+    m_data.exclusiveRefusedDevices.clear();
+    for (const QJsonValue& device : root.value(QStringLiteral("exclusive_refused_devices")).toArray()) {
+        if (device.isString() && !device.toString().isEmpty()) {
+            m_data.exclusiveRefusedDevices.append(device.toString());
+        }
+    }
     const QJsonObject start = root.value(QStringLiteral("start")).toObject();
     setWindowMode(start.value(QStringLiteral("window")).toString());
     m_data.openLastProject = start.value(QStringLiteral("open_last_project")).toBool(false);
@@ -187,6 +193,7 @@ Result<void> AppSettings::save() const
                             {QStringLiteral("content"), m_data.displayContent},
                             {QStringLiteral("multiview_layout"), m_data.multiviewLayout}});
     root.insert(QStringLiteral("keep_display_awake"), m_data.keepDisplayAwake);
+    root.insert(QStringLiteral("exclusive_refused_devices"), QJsonArray::fromStringList(m_data.exclusiveRefusedDevices));
     root.insert(QStringLiteral("start"),
                 QJsonObject{{QStringLiteral("window"), m_data.windowMode},
                             {QStringLiteral("open_last_project"), m_data.openLastProject}});

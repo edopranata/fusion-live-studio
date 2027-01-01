@@ -21,6 +21,12 @@ AudioMixer::AudioMixer(application::ProjectManager& projectManager, switcher::Sw
     connect(&m_switcher, &switcher::Switcher::transitionChanged, this, &AudioMixer::publish);
     connect(&m_switcher, &switcher::Switcher::manualPositionChanged, this, &AudioMixer::publish);
     connect(&m_switcher, &switcher::Switcher::layersChanged, this, &AudioMixer::publish);
+    connect(&m_engine, &AudioEngine::exclusiveRefused, this, [this](const QString& deviceId) {
+        if (!m_exclusiveRefused.contains(deviceId)) {
+            m_exclusiveRefused.append(deviceId);
+        }
+        emit exclusiveRefusedDevice(deviceId);
+    });
     onProjectChanged();
 }
 
@@ -79,6 +85,17 @@ void AudioMixer::setMasterOutput(const OutputSettings& output)
         m_engine.setMasterOutput(m_masterOutput);
     }
     emit masterOutputChanged();
+}
+
+void AudioMixer::setExclusiveRefused(const QStringList& deviceIds)
+{
+    if (deviceIds == m_exclusiveRefused) {
+        return;
+    }
+    m_exclusiveRefused = deviceIds;
+    if (!m_shutDown) {
+        m_engine.setExclusiveRefused(m_exclusiveRefused);
+    }
 }
 
 void AudioMixer::shutdown()

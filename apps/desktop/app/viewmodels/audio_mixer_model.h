@@ -83,6 +83,10 @@ class AudioMixerModel : public QAbstractListModel {
     Q_PROPERTY(bool monitorExclusiveAvailable READ monitorExclusiveAvailable NOTIFY monitorChanged)
     Q_PROPERTY(bool masterOutExclusive READ masterOutExclusive NOTIFY masterOutputChanged)
     Q_PROPERTY(bool masterOutExclusiveAvailable READ masterOutExclusiveAvailable NOTIFY masterOutputChanged)
+    // The chosen device did not keep its rate in exclusive mode: it plays shared (ticking the
+    // box again tries once more).
+    Q_PROPERTY(bool monitorExclusiveRefused READ monitorExclusiveRefused NOTIFY monitorChanged)
+    Q_PROPERTY(bool masterOutExclusiveRefused READ masterOutExclusiveRefused NOTIFY masterOutputChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(bool hasError READ hasError NOTIFY statusChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
@@ -148,6 +152,8 @@ public:
     [[nodiscard]] bool monitorExclusiveAvailable() const;
     [[nodiscard]] bool masterOutExclusive() const;
     [[nodiscard]] bool masterOutExclusiveAvailable() const;
+    [[nodiscard]] bool monitorExclusiveRefused() const;
+    [[nodiscard]] bool masterOutExclusiveRefused() const;
     [[nodiscard]] bool outputsShareDevice() const;
     [[nodiscard]] QString statusText() const;
     [[nodiscard]] bool hasError() const;
@@ -214,6 +220,12 @@ private:
     [[nodiscard]] QString deviceIdAt(int index) const;
     // A listed device that can be opened exclusively (media::MediaDevice::exclusiveCapable).
     [[nodiscard]] bool exclusiveCapable(const QString& id) const;
+    // Whether an output's Exclusive box stays ticked when it is switched or moved: not when it
+    // is switched off, nor on a device that cannot be exclusive.
+    [[nodiscard]] bool keepsExclusive(bool wasEnabled, const QString& previousId, bool enabled,
+                                      const QString& deviceId) const;
+    // Forgets a refused device (the Exclusive box ticked again): it is tried once more.
+    void retryExclusive(const QString& deviceId);
     bool updateChannel(const QString& inputId,
                        const std::function<void(application::ChannelAudio&)>& edit);
     bool updateBus(const QString& busName, const std::function<void(application::BusAudio&)>& edit);

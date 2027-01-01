@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUuid>
 
 #include <array>
@@ -107,6 +108,9 @@ public:
     // network keeps the normal allowance. A running engine is built again (a short break in
     // the sound).
     virtual void setLatency(Latency latency) { Q_UNUSED(latency) }
+    // Output devices that did not keep their rate in exclusive mode (exclusiveRefused): they
+    // are opened shared even where OutputSettings::exclusive asks otherwise.
+    virtual void setExclusiveRefused(const QStringList& deviceIds) { Q_UNUSED(deviceIds) }
     // Newest measured levels. Safe to call often (meters poll it).
     [[nodiscard]] virtual AudioLevels levels() const = 0;
     // Loudness of the master (EBU R128), measured on what the encoders get. Engines that
@@ -120,6 +124,9 @@ public:
 
 signals:
     void statusChanged();
+    // An output device opened exclusively did not keep its rate: it now plays shared, and is
+    // to be remembered (setExclusiveRefused).
+    void exclusiveRefused(const QString& deviceId);
 
 protected:
     void setStatus(AudioStatus status, const QString& message = {});

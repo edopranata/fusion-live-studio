@@ -23,7 +23,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   program is heard on it meanwhile. A device that refuses it is opened shared half a second
   later, and the log says so. Kept per output in the application settings. A device whose
   clock does not keep its rate there (more than 0.5 % off over 4 s; a laptop's Realtek chip
-  sounded rough) is opened shared too.
+  sounded rough) is opened shared too, and remembered: it plays shared from then on ("plays
+  shared" next to its box; tick the box again to try once more). The box is unticked when
+  the output is switched off or moved to an ASIO driver or the default output.
+
+### Fixed
+- Windows: switching on, changing or reopening a sound output (Master out, Monitor, a
+  new audio latency) no longer holds the application for about 0.8 s per device: the device
+  was found again by asking WASAPI for every endpoint on the UI thread (a USB sound card has
+  many), and the Program view stood still meanwhile. A Windows sound device is opened by its
+  endpoint id as listed (now 1–3 ms).
 
 ## [0.5.0] - 2027-01-01
 

@@ -2089,7 +2089,14 @@ bool GstAudioEngine::opensExclusively(Output output) const
     const bool monitor = output == Output::Monitor;
     const bool exclusive = monitor ? m_monitor.exclusive : m_masterOut.exclusive;
     const QString& deviceId = monitor ? m_monitor.deviceId : m_masterOut.deviceId;
-    return exclusive && !deviceId.isEmpty() && !(monitor ? m_monitorShared : m_masterOutShared);
+    if (!exclusive || deviceId.isEmpty() || (monitor ? m_monitorShared : m_masterOutShared) ||
+        m_exclusiveRefused.contains(deviceId) || !m_outputMonitor) {
+        return false;
+    }
+    // Only a device Windows can give Fusion alone: the box stays ticked when another device
+    // (an ASIO driver's outputs) is chosen, and that one is not exclusive.
+    const auto device = m_outputMonitor->find(deviceId, deviceId);
+    return device && device->exclusiveCapable;
 }
 
 double GstAudioEngine::rateDrift(qint64 deviceElapsed, qint64 clockElapsed)
@@ -2154,15 +2161,35 @@ void GstAudioEngine::watchExclusiveRates()
         }
         (monitor ? m_monitorShared : m_masterOutShared) = true;
         window = {};
+        const QString refused = deviceId; // reopenShared() builds the engine again
+        if (!m_exclusiveRefused.contains(refused)) {
+            m_exclusiveRefused.append(refused);
+        }
         qCWarning(lcAudio).noquote() << (monitor ? "Monitor" : "Master output") << "device" << deviceId
                                      << "does not keep its rate in exclusive mode (off by"
                                      << QString::number(drift * 100.0, 'f', 2)
                                      << "%); it is opened shared (through Windows' mixer)";
-        refreshOutput(output);
+        reopenShared(output);
+        emit exclusiveRefused(refused);
+        return; // the pipeline is new: the other output is measured from the next tick
     }
     if (!watching) {
         m_rateWatch.stop();
     }
+}
+
+void GstAudioEngine::reopenShared(Output output)
+{
+    // A device whose clock ran off in exclusive mode, opened shared again within the running
+    // pipeline, stayed rough and quieter, then silent (a laptop's Realtek speakers,
+    // 2027-01-01); in a new pipeline it played at once. So the engine is built again, which
+    // opens every output again (about 0.3 s without sound). A device that kept its rate and
+    // is unticked only has its own output opened again (setMonitor, setMasterOutput).
+    qCInfo(lcAudio) << (output == Output::Monitor ? "Monitor" : "Master output")
+                    << "device leaves exclusive mode: the audio engine is built again";
+    m_rateWindows = {};
+    rebuild();
+    clearOutputMessage();
 }
 
 bool GstAudioEngine::fallBackToShared(Output output)

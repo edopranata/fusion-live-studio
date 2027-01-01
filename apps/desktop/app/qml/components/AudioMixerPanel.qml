@@ -273,6 +273,15 @@ Panel {
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Use this device alone, past Windows' mixer: the sound comes sooner, and no other program is heard on it meanwhile. A device that refuses it plays shared.")
             }
+            Text {
+                visible: root.mixer.masterOutExclusiveRefused
+                text: qsTr("plays shared")
+                color: Theme.warning
+                font.pixelSize: Theme.fontSmall
+                ToolTip.visible: masterOutRefusedHover.hovered
+                ToolTip.text: qsTr("This device did not keep its sample rate in exclusive mode (its sound became rough), so it plays shared, through Windows' mixer. Untick and tick Exclusive to try again.")
+                HoverHandler { id: masterOutRefusedHover }
+            }
             MiniSlider {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 50
@@ -353,6 +362,15 @@ Panel {
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Use this device alone, past Windows' mixer: the sound comes sooner, and no other program is heard on it meanwhile. A device that refuses it plays shared.")
+            }
+            Text {
+                visible: root.mixer.monitorExclusiveRefused
+                text: qsTr("plays shared")
+                color: Theme.warning
+                font.pixelSize: Theme.fontSmall
+                ToolTip.visible: monitorRefusedHover.hovered
+                ToolTip.text: qsTr("This device did not keep its sample rate in exclusive mode (its sound became rough), so it plays shared, through Windows' mixer. Untick and tick Exclusive to try again.")
+                HoverHandler { id: monitorRefusedHover }
             }
             MiniSlider {
                 Layout.fillWidth: true

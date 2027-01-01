@@ -179,6 +179,19 @@ bool fromPolledProvider(GstDevice* device)
     return polled;
 }
 
+// A device whose element opens it by a stable id (device.api wasapi2: the endpoint id), not
+// by its place in the provider's list.
+bool addressedById(GstDevice* device)
+{
+    GstStructure* properties = gst_device_get_properties(device);
+    if (!properties) {
+        return false;
+    }
+    const bool byId = g_strcmp0(gst_structure_get_string(properties, "device.api"), "wasapi2") == 0;
+    gst_structure_free(properties);
+    return byId;
+}
+
 const char* deviceClassOf(DeviceMonitor::Kind kind)
 {
     switch (kind) {
@@ -495,7 +508,17 @@ GstDevice* DeviceMonitor::currentDevice(const MediaDevice& device) const
 
 GstElement* DeviceMonitor::createElement(const MediaDevice& device) const
 {
-    GstDevice* gstDevice = currentDevice(device);
+    // A Windows sound device (wasapi2) is opened by its endpoint id, which does not change
+    // while it is plugged in: the listed device makes its element. Asking WASAPI for the list
+    // again probes every endpoint (about 0.8 s with a USB sound card's many endpoints, on the
+    // UI thread: the Program view stood still each time an output was opened, 2027-01-01).
+    GstDevice* listed = findDevice(device);
+    GstDevice* gstDevice = nullptr;
+    if (listed && addressedById(listed)) {
+        gstDevice = GST_DEVICE(gst_object_ref(listed));
+    } else {
+        gstDevice = currentDevice(device);
+    }
     if (!gstDevice) {
         return nullptr;
     }

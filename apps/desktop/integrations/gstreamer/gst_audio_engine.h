@@ -78,6 +78,7 @@ public:
     void setMonitor(const audio::MonitorSettings& monitor) override;
     void setMasterOutput(const audio::OutputSettings& output) override;
     void setLatency(audio::Latency latency) override;
+    void setExclusiveRefused(const QStringList& deviceIds) override { m_exclusiveRefused = deviceIds; }
     [[nodiscard]] audio::Latency latency() const { return m_latency; }
     [[nodiscard]] audio::AudioLevels levels() const override;
     [[nodiscard]] audio::Loudness masterLoudness() const override;
@@ -123,12 +124,16 @@ private:
     [[nodiscard]] GstElement* makeOutputSink(const QString& deviceId, bool exclusive, const char* name,
                                              const char* what) const;
     [[nodiscard]] GstElement* makeMasterOutSink() const;
-    // Whether the output is opened exclusively now (asked for, a device chosen by name, not
-    // refused before).
+    // Whether the output is opened exclusively now (asked for, a device chosen by name that
+    // can be (MediaDevice::exclusiveCapable), not refused before in this session or
+    // remembered as refused: setExclusiveRefused).
     [[nodiscard]] bool opensExclusively(Output output) const;
     // An output opened exclusively failed: the next try opens it shared. False if it was not
     // opened exclusively.
     bool fallBackToShared(Output output);
+    // The output's device did not keep its rate exclusively and is opened shared: builds the
+    // engine again.
+    void reopenShared(Output output);
     // Compares the exclusive outputs' device clocks with the system clock (kMaxExclusiveDrift).
     void watchExclusiveRates();
     void masterOutputFailed(const QString& message, bool rebuildPipeline = false);
@@ -152,6 +157,7 @@ private:
     // output's settings change.
     bool m_monitorShared = false;
     bool m_masterOutShared = false;
+    QStringList m_exclusiveRefused; // setExclusiveRefused
     // watchExclusiveRates: the window being measured per output (Output as index).
     struct RateWindow {
         quintptr sink = 0; // the sink measured (a new one starts a new window)

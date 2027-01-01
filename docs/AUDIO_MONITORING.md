@@ -130,7 +130,21 @@ chip ran 2 % slow, later about half its rate, and sounded rough, like a speaker 
 hard (a USB sound card, the Maono P2, was clean). Fusion compares an exclusive device's clock
 with the computer's every 4 s; a device off by more than 0.5 % is opened shared at once, and
 the log says so ("does not keep its rate in exclusive mode (off by … %)"). A device that
-keeps its rate is logged once ("keeps its rate in exclusive mode").
+keeps its rate is logged once ("keeps its rate in exclusive mode"). The same chip was steady
+for 3 minutes once, then 3 % off; another time 14 % off after 6 s. So Fusion remembers such
+a device (in the application settings): it always plays shared from then on, also after a
+restart, and the mixer shows "plays shared" next to its Exclusive box. Untick and tick the
+box to try it once more.
+
+The box is unticked by itself when the output is switched off, or moved to a device that
+cannot be exclusive (an ASIO driver's outputs, the default output): the output comes back
+shared, and you tick the box again when you want it.
+
+When Fusion opens such a device shared, the audio engine is built again, as when the audio
+latency changes: every output stops for about 0.3 s (also an ASIO monitor). Opened shared
+again within the running engine, the laptop's Realtek speakers stayed rough, then silent; in
+a new engine they played at once. Unticking the box of a device that kept its rate only
+opens that output again; the others play on.
 - Sound from the network (NDI, IP cameras, remote guests) keeps the normal allowance for
   blocks that come late: it is played 25 ms later than local sound, and does not click.
 - A busy computer may crackle with Low or Lowest (a block that misses the shorter wait):

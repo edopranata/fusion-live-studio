@@ -32,6 +32,9 @@ struct AppSettingsData {
     QString masterOutDeviceId; // empty: system default output
     double masterOutVolume = 1.0;
     bool masterOutExclusive = false;
+    // Output devices that did not keep their rate in exclusive mode: always opened shared
+    // (audio::AudioEngine::setExclusiveRefused) until the Exclusive box is ticked again.
+    QStringList exclusiveRefusedDevices;
     // Display output (Milestone 7b): the screen chosen last (QScreen name), what it shows
     // ("program" or "multiview") and the multiview layout ("standard" or "grid"). The
     // output is never opened automatically at start.
@@ -138,6 +141,7 @@ public:
     void setMasterOutput(bool enabled, const QString& deviceId, double volume);
     void setMonitorExclusive(bool exclusive) { m_data.monitorExclusive = exclusive; }
     void setMasterOutExclusive(bool exclusive) { m_data.masterOutExclusive = exclusive; }
+    void setExclusiveRefusedDevices(const QStringList& deviceIds) { m_data.exclusiveRefusedDevices = deviceIds; }
     // Unknown names fall back to "master".
     void setMonitorSource(const QString& source);
     // Unknown content or layout names fall back to the defaults.
