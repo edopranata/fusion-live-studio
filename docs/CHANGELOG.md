@@ -27,6 +27,26 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   shared" next to its box; tick the box again to try once more). The box is unticked when
   the output is switched off or moved to an ASIO driver or the default output.
 
+### Changed
+- A refreshed look across the application: cooler dark surfaces, rounder panels, tiles and
+  strips (8 px), panel titles on the panel's own surface over a thin line. Tally colours are
+  stronger: an input tile on Program has a red frame and a light red tint, on Preview a green
+  one; the monitors show a PREVIEW (green) and PROGRAM (red) label in the picture's corner.
+  Input tiles with sound have a small level meter beside the name. Top bar: STREAM lights
+  green while live, REC red; NDI, CAMERA, FULLSCREEN and PTZ have icons; an active button is
+  tinted and framed in its colour. Audio mixer: every strip has the same sections at the same
+  heights, so meters, faders, values and buttons line up across buses and channels; a dB
+  scale (0, −6, −12, −24, −48) beside the meters; the fader's value in dB; a channel heard on
+  air framed and tinted red, the master with a blue bar on top; solo in yellow, buttons lit
+  in their colour when on (mute red, AFV green, FX blue). Master Out and Monitor stand in a
+  grid (name with an icon, source, device, Exclusive, volume; the name switches the output
+  too), with the loudness (S, I and a bar) in a card over both rows. Messages of the audio
+  engine and the outputs ("plays shared", same device for both outputs, errors) have a line
+  of their own that is always there, so a message that comes and goes no longer moves the
+  faders; the Exclusive boxes stay in place on Windows (greyed where the device cannot be
+  exclusive). Design tokens in `Theme.qml` (`radiusLarge`, `onColor`, `solo`, meter colours,
+  `tint()`); Lucide icons `cast`, `video`, `maximize`, `headphones` added.
+
 ### Fixed
 - Windows: switching on, changing or reopening a sound output (Master out, Monitor, a
   new audio latency) no longer holds the application for about 0.8 s per device: the device

@@ -531,6 +531,7 @@ ApplicationWindow {
                 OutputButton {
                     readonly property var vm: window.outputViewModel
                     label: qsTr("STREAM")
+                    onColor: Theme.previewTally
                     enabled: window.projectViewModel.hasProject
                     mode: vm.streamState === "live" ? "on"
                          : (vm.streamState === "connecting" || vm.streamState === "reconnecting"
@@ -590,6 +591,8 @@ ApplicationWindow {
                 OutputButton {
                     readonly property var ndi: window.ndiOutputModel
                     label: qsTr("NDI")
+                    iconName: "cast"
+                    onColor: Theme.accent
                     enabled: window.projectViewModel.hasProject
                     mode: ndi.state === "on" ? "on" : ndi.state === "starting" ? "busy"
                          : ndi.state === "error" ? "error" : "off"
@@ -604,6 +607,8 @@ ApplicationWindow {
                     readonly property var camera: window.virtualCameraModel
                     visible: camera.supportedSystem
                     label: qsTr("CAMERA")
+                    iconName: "video"
+                    onColor: Theme.accent
                     enabled: window.projectViewModel.hasProject
                     mode: camera.state === "on" ? "on" : camera.state === "starting" ? "busy"
                          : camera.state === "error" ? "error" : "off"
@@ -623,6 +628,7 @@ ApplicationWindow {
                     // Re-evaluated when displays are added or removed.
                     readonly property int targetIndex: (output.screens, output.externalScreenIndex(window.screen.name))
                     label: qsTr("FULLSCREEN")
+                    iconName: "maximize"
                     enabled: window.projectViewModel.hasProject && (output.active || targetIndex >= 0)
                     mode: output.active ? "on" : "off"
                     onColor: Theme.accent
@@ -633,13 +639,11 @@ ApplicationWindow {
                                    : qsTr("Connect a second display for a fullscreen Program output")
                     onClicked: output.active ? output.close() : output.openFullscreen(targetIndex, "program")
                 }
-                FlatButton {
-                    implicitHeight: 28
-                    text: qsTr("PTZ")
-                    font.bold: true
+                OutputButton {
+                    label: qsTr("PTZ")
+                    iconName: "move"
                     onClicked: ptzWindow.showController()
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Open the PTZ Controller (View → PTZ Controller)")
+                    toolTipText: qsTr("Open the PTZ Controller (View → PTZ Controller)")
                 }
 
                 HeaderClock {
@@ -691,6 +695,7 @@ ApplicationWindow {
                            ? qsTr("Preview — %1").arg(window.switcherViewModel.previewInputName)
                            : qsTr("Preview")
                     tallyColor: Theme.previewTally
+                    badge: qsTr("PREVIEW")
                     aspectRatio: window.projectViewModel.videoWidth / window.projectViewModel.videoHeight
                     hasSource: window.switcherViewModel.previewInputId.length > 0
                     problemText: window.switcherViewModel.previewProblem
@@ -782,6 +787,7 @@ ApplicationWindow {
                            ? qsTr("Program — %1").arg(window.switcherViewModel.programInputName)
                            : qsTr("Program")
                     tallyColor: Theme.programTally
+                    badge: qsTr("PROGRAM")
                     aspectRatio: window.projectViewModel.videoWidth / window.projectViewModel.videoHeight
                     hasSource: window.switcherViewModel.outputStatus === "running"
                     problemText: window.switcherViewModel.programProblem
@@ -883,6 +889,7 @@ ApplicationWindow {
                     inputModel: window.inputListModel
                     picture: window.pictureEditorModel
                     asioModel: window.asioChannelsModel
+                    mixer: window.audioMixerModel
                     defaultFolder: window.projectViewModel.defaultFolder
                     onPtzRequested: inputId => {
                         window.ptzViewModel.selectForInput(inputId)

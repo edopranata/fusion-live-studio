@@ -15,7 +15,7 @@ Rectangle {
     color: framed ? Theme.surface : "transparent"
     border.color: Theme.border
     border.width: framed ? 1 : 0
-    radius: Theme.radius
+    radius: Theme.radiusLarge
     clip: true
 
     ColumnLayout {
@@ -23,11 +23,21 @@ Rectangle {
         anchors.margins: root.framed ? 1 : 0
         spacing: 0
 
+        // Title on the panel's own surface, a thin line below (square bands would stick out
+        // of the rounded corners).
         Rectangle {
             visible: root.framed
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.headerHeight
-            color: Theme.surfaceRaised
+            color: "transparent"
+
+            Rectangle {
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: Theme.border
+            }
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter

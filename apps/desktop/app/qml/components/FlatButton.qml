@@ -26,7 +26,7 @@ Button {
         text: control.text
         font: control.font
         color: !control.enabled ? Theme.textDisabled
-             : (control.accent || control.checkedStyle) ? "#ffffff" : Theme.textPrimary
+             : (control.accent || control.checkedStyle) ? Theme.onColor : Theme.textPrimary
         elide: Text.ElideRight
     }
 

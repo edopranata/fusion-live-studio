@@ -28,7 +28,7 @@ CheckBox {
             visible: control.checked
             name: "check"
             size: 11
-            color: "#ffffff"
+            color: Theme.onColor
         }
     }
     contentItem: Text {

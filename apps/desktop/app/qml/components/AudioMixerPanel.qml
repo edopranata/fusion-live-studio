@@ -16,8 +16,16 @@ Panel {
     property int loudnessTarget: -14
 
     title: qsTr("Audio Mixer")
-    readonly property int stripWidth: 80
+    readonly property int stripWidth: 84
     readonly property int stripGap: 4
+    // Every strip has the same sections at the same heights, so that meters, faders and
+    // buttons line up across buses and channels: name (two lines), trim and pan, meters and
+    // fader, the fader's value, three rows of buttons.
+    readonly property int stripSpacing: 3
+    readonly property int nameHeight: Math.ceil(Theme.fontSmall * 2.2)
+    readonly property int knobsHeight: 2 * 16 + stripSpacing
+    readonly property int toggleHeight: 20
+    readonly property int buttonsHeight: 3 * toggleHeight + 2 * stripSpacing
     readonly property int barRoom: 10 // scroll bar
     // Every channel side by side when they fit; otherwise rows of at least 240 px when
     // they fit; a strip grows to 300 px and no further.
@@ -46,12 +54,12 @@ Panel {
             anchors.fill: parent
             radius: 1
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.programTally }
-                GradientStop { position: 0.05; color: Theme.programTally }
-                GradientStop { position: 0.06; color: Theme.warning }
-                GradientStop { position: 0.2; color: Theme.warning }
-                GradientStop { position: 0.21; color: Theme.previewTally }
-                GradientStop { position: 1.0; color: "#1f7a4a" }
+                GradientStop { position: 0.0; color: Theme.meterHigh }
+                GradientStop { position: 0.05; color: Theme.meterHigh }
+                GradientStop { position: 0.06; color: Theme.meterMid }
+                GradientStop { position: 0.2; color: Theme.meterMid }
+                GradientStop { position: 0.21; color: Theme.meterLow }
+                GradientStop { position: 1.0; color: Qt.darker(Theme.meterLow, 1.6) }
             }
         }
         Rectangle {
@@ -59,33 +67,90 @@ Panel {
             width: parent.width
             height: parent.height * (1 - meter.level)
             radius: 1
-            color: "#0e1013"
+            color: Theme.meterTrack
+        }
+    }
+
+    // dB marks left of the meters, on the meters' scale (0 dBFS at the top).
+    component DbScale: Item {
+        implicitWidth: 15
+        Repeater {
+            model: [0, -6, -12, -24, -48]
+            delegate: Text {
+                required property int modelData
+                // −6 only where it does not touch 0.
+                visible: modelData !== -6 || parent.height >= 130
+                anchors.right: parent.right
+                y: Math.max(0, Math.min(parent.height - height,
+                                        parent.height * modelData / root.meterFloor - height / 2))
+                text: modelData === 0 ? "0" : "−" + (-modelData)
+                color: Theme.textDisabled
+                font.pixelSize: 8
+            }
         }
     }
 
     component SmallToggle: Button {
         id: toggle
         property color onColor: Theme.accent
+        // Light fills (solo, routing) take dark text; the others white.
+        readonly property bool lightFill: onColor.hslLightness > 0.6
         checkable: true
         implicitWidth: 26
-        implicitHeight: 20
+        implicitHeight: root.toggleHeight
         padding: 0
         font.pixelSize: 10
         font.bold: true
         background: Rectangle {
-            radius: 2
-            color: toggle.checked ? toggle.onColor : Theme.surfaceHover
-            border.color: Theme.border
+            radius: 3
+            color: toggle.checked ? toggle.onColor : (toggle.hovered ? Theme.surfaceHover : Theme.surface)
+            border.color: toggle.checked ? toggle.onColor : Theme.border
         }
         contentItem: Text {
             text: toggle.text
-            color: toggle.checked ? "black" : Theme.textSecondary
+            color: toggle.checked ? (toggle.lightFill ? Theme.background : Theme.onColor) : Theme.textSecondary
             font: toggle.font
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         ToolTip.visible: hovered
         ToolTip.delay: 600
+    }
+
+    // Name cell of an output in the outputs grid: switch, icon and name (a click on the name
+    // switches too), all of the same width so the columns after it line up.
+    component OutputName: RowLayout {
+        id: outputName
+        property string iconName
+        property string text
+        property bool checked
+        property string toolTip
+        signal toggled(bool on)
+
+        Layout.preferredWidth: 104
+        spacing: 6
+
+        SmallCheck {
+            checked: outputName.checked
+            onToggled: outputName.toggled(checked)
+        }
+        Icon {
+            name: outputName.iconName
+            size: 13
+            color: outputName.checked ? Theme.textPrimary : Theme.textSecondary
+        }
+        Text {
+            Layout.fillWidth: true
+            text: outputName.text
+            color: outputName.checked ? Theme.textPrimary : Theme.textSecondary
+            font.pixelSize: Theme.fontSmall
+            elide: Text.ElideRight
+            TapHandler { onTapped: outputName.toggled(!outputName.checked) }
+        }
+        HoverHandler { id: nameHover }
+        ToolTip.visible: nameHover.hovered
+        ToolTip.delay: 600
+        ToolTip.text: outputName.toolTip
     }
 
     ChannelFxDialog {
@@ -99,7 +164,11 @@ Panel {
     }
 
     function dbText(db) {
-        return db <= root.mixer.minFaderDb ? "−∞" : (db > 0 ? "+" : "") + db.toFixed(1)
+        return db <= root.mixer.minFaderDb ? "−∞" : (db > 0 ? "+" : "") + db.toFixed(1).replace("-", "−")
+    }
+    // The fader's value under a strip.
+    function faderText(db) {
+        return db <= root.mixer.minFaderDb ? "−∞ dB" : dbText(db) + " dB"
     }
 
     // Strip of Bus A, Bus B or the master. The limiter keeps the bus below −1 dBFS.
@@ -118,27 +187,47 @@ Panel {
 
         width: root.stripWidth
         height: root.stripHeight
-        radius: Theme.radius
-        color: Theme.surfaceRaised
-        border.color: busStrip.master ? Theme.accent : Theme.border
+        radius: Theme.radiusLarge
+        // Master: a blue bar on top and a light blue tint.
+        color: busStrip.master ? Qt.tint(Theme.surfaceRaised, Theme.tint(Theme.accent, 0.07)) : Theme.surfaceRaised
+        border.color: Theme.border
+
+        Rectangle {
+            visible: busStrip.master
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width - 2 * Theme.radiusLarge
+            height: 3
+            radius: 1.5
+            color: Theme.accent
+        }
 
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 4
-            spacing: 3
+            spacing: root.stripSpacing
 
             Text {
                 Layout.fillWidth: true
+                Layout.preferredHeight: root.nameHeight
+                verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
                 text: busStrip.label.toUpperCase()
-                color: busStrip.master ? Theme.textPrimary : Theme.textSecondary
+                color: busStrip.master ? Theme.accent : Theme.textSecondary
                 font.pixelSize: Theme.fontSmall
                 font.bold: true
+                font.letterSpacing: 0.5
+            }
+            // Where a channel has its trim and pan.
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: root.knobsHeight
             }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 2
+                DbScale { Layout.fillHeight: true }
                 Meter { Layout.fillHeight: true; peakDb: busStrip.peakLeft }
                 Meter { Layout.fillHeight: true; peakDb: busStrip.peakRight }
                 Fader {
@@ -155,27 +244,34 @@ Panel {
             Text {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: root.dbText(busFader.value)
+                text: root.faderText(busFader.value)
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fontSmall
             }
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 2
-                SmallToggle {
-                    text: "M"
-                    onColor: Theme.programTally
-                    checked: busStrip.muted
-                    onClicked: busStrip.muteToggled(checked)
-                    ToolTip.text: qsTr("Mute %1").arg(busStrip.label)
-                }
-                SmallToggle {
-                    implicitWidth: 30
-                    text: "LIM"
-                    onColor: Theme.warning
-                    checked: busStrip.limiter
-                    onClicked: root.mixer.setBusLimiter(busStrip.busName, checked)
-                    ToolTip.text: qsTr("Limiter: keeps %1 below −1 dBFS").arg(busStrip.label)
+            // Three rows of buttons high, as on a channel.
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: root.buttonsHeight
+
+                RowLayout {
+                    anchors.top: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 2
+                    SmallToggle {
+                        text: "M"
+                        onColor: Theme.programTally
+                        checked: busStrip.muted
+                        onClicked: busStrip.muteToggled(checked)
+                        ToolTip.text: qsTr("Mute %1").arg(busStrip.label)
+                    }
+                    SmallToggle {
+                        implicitWidth: 30
+                        text: "LIM"
+                        onColor: Theme.warning
+                        checked: busStrip.limiter
+                        onClicked: root.mixer.setBusLimiter(busStrip.busName, checked)
+                        ToolTip.text: qsTr("Limiter: keeps %1 below −1 dBFS").arg(busStrip.label)
+                    }
                 }
             }
         }
@@ -234,25 +330,35 @@ Panel {
         anchors.margins: Theme.spacing
         spacing: Theme.spacing
 
-        // Master output: the master as streamed, on an output of this computer (a sound card,
-        // a mixing desk over USB, the headphone jack) for the venue's sound system.
-        RowLayout {
+        // Master out and monitor as a grid (columns line up across both rows, like a CSS
+        // grid): switch, icon and name | source | device | Exclusive | volume | … | loudness.
+        // The master out's device takes the source column too; the loudness card spans both
+        // rows.
+        GridLayout {
+            id: outputsGrid
             Layout.fillWidth: true
-            spacing: 6
+            columns: 7
+            rowSpacing: 6
+            columnSpacing: 8
 
-            SmallCheck {
-                text: qsTr("Master out")
+            // Row 1: master output, the master as streamed, on an output of this computer (a
+            // sound card, a mixing desk over USB, the headphone jack) for the venue's sound system.
+            OutputName {
+                Layout.row: 0
+                Layout.column: 0
+                iconName: "volume-2"
+                text: qsTr("Master Out")
                 checked: root.mixer.masterOutEnabled
-                onToggled: root.mixer.setMasterOutEnabled(checked)
-                font.pixelSize: Theme.fontSmall
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: qsTr("Play the master, as streamed, on an output of this computer: the sound system of the venue. Solo does not change it.")
+                onToggled: on => root.mixer.setMasterOutEnabled(on)
+                toolTip: qsTr("Play the master, as streamed, on an output of this computer: the sound system of the venue. Solo does not change it.")
             }
             FlatCombo {
+                Layout.row: 0
+                Layout.column: 1
+                Layout.columnSpan: 2
                 Layout.fillWidth: true
-                Layout.minimumWidth: 60
-                Layout.maximumWidth: 240
+                Layout.minimumWidth: 120
+                Layout.maximumWidth: 360
                 enabled: root.mixer.masterOutEnabled
                 model: root.mixer.monitorDevices
                 currentIndex: root.mixer.masterOutDeviceIndex
@@ -263,8 +369,11 @@ Panel {
                 ToolTip.text: qsTr("Sound card, mixing desk or speakers. The default output follows the system's choice.")
             }
             SmallCheck {
-                visible: root.mixer.masterOutExclusiveAvailable
-                enabled: root.mixer.masterOutEnabled
+                Layout.row: 0
+                Layout.column: 3
+                // Always in place on Windows, so nothing moves when the device changes.
+                visible: Qt.platform.os === "windows"
+                enabled: root.mixer.masterOutEnabled && root.mixer.masterOutExclusiveAvailable
                 text: qsTr("Exclusive")
                 checked: root.mixer.masterOutExclusive
                 onToggled: root.mixer.setMasterOutExclusive(checked)
@@ -273,19 +382,12 @@ Panel {
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Use this device alone, past Windows' mixer: the sound comes sooner, and no other program is heard on it meanwhile. A device that refuses it plays shared.")
             }
-            Text {
-                visible: root.mixer.masterOutExclusiveRefused
-                text: qsTr("plays shared")
-                color: Theme.warning
-                font.pixelSize: Theme.fontSmall
-                ToolTip.visible: masterOutRefusedHover.hovered
-                ToolTip.text: qsTr("This device did not keep its sample rate in exclusive mode (its sound became rough), so it plays shared, through Windows' mixer. Untick and tick Exclusive to try again.")
-                HoverHandler { id: masterOutRefusedHover }
-            }
             MiniSlider {
+                Layout.row: 0
+                Layout.column: 4
                 Layout.fillWidth: true
-                Layout.minimumWidth: 50
-                Layout.maximumWidth: 160
+                Layout.minimumWidth: 60
+                Layout.maximumWidth: 180
                 enabled: root.mixer.masterOutEnabled
                 opacity: enabled ? 1 : 0.4
                 from: 0
@@ -296,40 +398,21 @@ Panel {
                 ToolTip.visible: hovered || pressed
                 ToolTip.text: qsTr("Master output volume %1 % (the stream is not changed)").arg(Math.round(value * 100))
             }
-            Icon {
-                visible: root.mixer.outputsShareDevice
-                name: "triangle-alert"
-                size: 12
-                color: Theme.warning
-            }
-            Text {
-                visible: root.mixer.outputsShareDevice
-                text: qsTr("same device as the monitor")
-                color: Theme.warning
-                font.pixelSize: Theme.fontSmall
-                ToolTip.visible: shareHover.hovered
-                ToolTip.text: qsTr("Master output and monitor play on the same device: both are heard there. Choose another device for one of them.")
-                HoverHandler { id: shareHover }
-            }
-            Item { Layout.fillWidth: true }
-        }
 
-        // Monitor: what this computer's headphones or speakers play.
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 6
-
-            SmallCheck {
+            // Row 2: monitor, what this computer's headphones or speakers play.
+            OutputName {
+                Layout.row: 1
+                Layout.column: 0
+                iconName: "headphones"
                 text: qsTr("Monitor")
                 checked: root.mixer.monitorEnabled
-                onToggled: root.mixer.setMonitorEnabled(checked)
-                font.pixelSize: Theme.fontSmall
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: qsTr("Listen on headphones or speakers. Soloed channels replace the master mix.")
+                onToggled: on => root.mixer.setMonitorEnabled(on)
+                toolTip: qsTr("Listen on headphones or speakers. Soloed channels replace the master mix.")
             }
             FlatCombo {
-                Layout.preferredWidth: 84
+                Layout.row: 1
+                Layout.column: 1
+                Layout.preferredWidth: 76
                 enabled: root.mixer.monitorEnabled
                 model: [qsTr("Master"), qsTr("Bus A"), qsTr("Bus B")]
                 currentIndex: ["master", "bus_a", "bus_b"].indexOf(root.mixer.monitorSource)
@@ -340,9 +423,11 @@ Panel {
                 ToolTip.text: qsTr("The mix to listen to")
             }
             FlatCombo {
+                Layout.row: 1
+                Layout.column: 2
                 Layout.fillWidth: true
                 Layout.minimumWidth: 60
-                Layout.maximumWidth: 240
+                Layout.maximumWidth: 360 - 76 - outputsGrid.columnSpacing
                 enabled: root.mixer.monitorEnabled
                 model: root.mixer.monitorDevices
                 currentIndex: root.mixer.monitorDeviceIndex
@@ -353,8 +438,10 @@ Panel {
                 ToolTip.text: qsTr("Headphones or speakers")
             }
             SmallCheck {
-                visible: root.mixer.monitorExclusiveAvailable
-                enabled: root.mixer.monitorEnabled
+                Layout.row: 1
+                Layout.column: 3
+                visible: Qt.platform.os === "windows"
+                enabled: root.mixer.monitorEnabled && root.mixer.monitorExclusiveAvailable
                 text: qsTr("Exclusive")
                 checked: root.mixer.monitorExclusive
                 onToggled: root.mixer.setMonitorExclusive(checked)
@@ -363,19 +450,12 @@ Panel {
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Use this device alone, past Windows' mixer: the sound comes sooner, and no other program is heard on it meanwhile. A device that refuses it plays shared.")
             }
-            Text {
-                visible: root.mixer.monitorExclusiveRefused
-                text: qsTr("plays shared")
-                color: Theme.warning
-                font.pixelSize: Theme.fontSmall
-                ToolTip.visible: monitorRefusedHover.hovered
-                ToolTip.text: qsTr("This device did not keep its sample rate in exclusive mode (its sound became rough), so it plays shared, through Windows' mixer. Untick and tick Exclusive to try again.")
-                HoverHandler { id: monitorRefusedHover }
-            }
             MiniSlider {
+                Layout.row: 1
+                Layout.column: 4
                 Layout.fillWidth: true
-                Layout.minimumWidth: 50
-                Layout.maximumWidth: 160
+                Layout.minimumWidth: 60
+                Layout.maximumWidth: 180
                 enabled: root.mixer.monitorEnabled
                 opacity: enabled ? 1 : 0.4
                 from: 0
@@ -386,24 +466,99 @@ Panel {
                 ToolTip.visible: hovered || pressed
                 ToolTip.text: qsTr("Monitor volume %1 %").arg(Math.round(value * 100))
             }
-            Item { Layout.fillWidth: true }
-            LoudnessReadout {
-                Layout.minimumWidth: implicitWidth
-                mixer: root.mixer
-                target: root.loudnessTarget
+
+            // Free space, then the loudness of the master in a card over both rows.
+            Item {
+                Layout.row: 0
+                Layout.column: 5
+                Layout.rowSpan: 2
+                Layout.fillWidth: true
+            }
+            Rectangle {
+                Layout.row: 0
+                Layout.column: 6
+                Layout.rowSpan: 2
+                Layout.fillHeight: true
+                Layout.preferredWidth: loudness.implicitWidth + 20
+                radius: Theme.radius
+                color: Theme.surface
+                border.color: Theme.border
+
+                LoudnessReadout {
+                    id: loudness
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: 10
+                    mixer: root.mixer
+                    target: root.loudnessTarget
+                }
             }
         }
 
-        Text {
+        // Messages of the audio engine and the outputs, in a line of their own that is always
+        // there: a message that comes and goes does not move the strips. One line; the whole
+        // text in the tooltip.
+        Rectangle {
+            id: infoBar
+            // Each message: [text, tooltip]; the most serious first.
+            readonly property var messages: {
+                const list = []
+                const status = root.mixer.statusText
+                if (root.mixer.hasError || status !== qsTr("Running"))
+                    list.push([status, status])
+                if (root.mixer.outputsShareDevice)
+                    list.push([qsTr("Master out and monitor on the same device"),
+                               qsTr("Master output and monitor play on the same device: both are heard there. Choose another device for one of them.")])
+                const refused = qsTr("This device did not keep its sample rate in exclusive mode (its sound became rough), so it plays shared, through Windows' mixer. Untick and tick Exclusive to try again.")
+                if (root.mixer.masterOutExclusiveRefused)
+                    list.push([qsTr("Master out plays shared"), refused])
+                if (root.mixer.monitorExclusiveRefused)
+                    list.push([qsTr("Monitor plays shared"), refused])
+                return list
+            }
+            readonly property bool quiet: messages.length === 0
             Layout.fillWidth: true
-            text: root.mixer.statusText
-            visible: root.mixer.hasError || root.mixer.statusText !== qsTr("Running")
-            color: root.mixer.hasError ? Theme.programTally : Theme.textDisabled
-            font.pixelSize: 10
-            elide: Text.ElideRight
-            ToolTip.visible: statusHover.hovered
-            ToolTip.text: root.mixer.statusText
-            HoverHandler { id: statusHover }
+            Layout.preferredHeight: 20
+            radius: Theme.radius
+            color: quiet ? "transparent"
+                 : root.mixer.hasError ? Theme.tint(Theme.programTally, 0.14) : Theme.tint(Theme.warning, 0.12)
+            border.color: quiet ? Theme.border
+                        : root.mixer.hasError ? Theme.programTally : Theme.tint(Theme.warning, 0.5)
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                anchors.rightMargin: 6
+                spacing: 6
+
+                Rectangle {
+                    visible: infoBar.quiet
+                    Layout.preferredWidth: 6
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    color: Theme.previewTally
+                }
+                Icon {
+                    visible: !infoBar.quiet
+                    name: "triangle-alert"
+                    size: 12
+                    color: root.mixer.hasError ? Theme.programTally : Theme.warning
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: infoBar.quiet ? qsTr("Audio engine running")
+                                        : infoBar.messages.map(m => m[0]).join("  ·  ")
+                    color: infoBar.quiet ? Theme.textDisabled
+                         : root.mixer.hasError ? Theme.programTally : Theme.warning
+                    font.pixelSize: 10
+                    elide: Text.ElideRight
+                }
+            }
+            HoverHandler { id: infoHover }
+            ToolTip.visible: infoHover.hovered && !infoBar.quiet
+            ToolTip.delay: 300
+            ToolTip.text: infoBar.messages.map(m => m[1]).join("\n")
         }
 
         // Scrolls up and down only when the panel is lower than one strip.
@@ -503,16 +658,20 @@ Panel {
                 delegate: Rectangle {
                     id: strip
                     required property var model
+                    readonly property bool live: strip.model.onAir && !strip.model.muted
                     width: root.stripWidth
                     height: root.stripHeight
-                    radius: Theme.radius
-                    color: Theme.surfaceRaised
-                    border.color: strip.model.onAir && !strip.model.muted ? Theme.programTally : Theme.border
+                    radius: Theme.radiusLarge
+                    // Heard on air: a red frame and tint.
+                    color: strip.live ? Qt.tint(Theme.surfaceRaised, Theme.tint(Theme.programTally, 0.08))
+                                      : Theme.surfaceRaised
+                    border.color: strip.live ? Theme.programTally : Theme.border
+                    border.width: strip.live ? 2 : 1
 
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: 4
-                        spacing: 3
+                        spacing: root.stripSpacing
 
                         // Two lines, so names that start alike ("PTZ Camera", "PTZ Camera 2")
                         // stay apart; the whole name in the tooltip.
@@ -525,7 +684,7 @@ Panel {
                             elide: Text.ElideRight
                             lineHeight: 0.9
                             // Room for two lines on every strip: the faders stay level.
-                            Layout.preferredHeight: Math.ceil(font.pixelSize * 2.2)
+                            Layout.preferredHeight: root.nameHeight
                             verticalAlignment: Text.AlignVCenter
                             horizontalAlignment: Text.AlignHCenter
                             color: Theme.textPrimary
@@ -539,6 +698,7 @@ Panel {
                         MiniSlider {
                             id: trim
                             Layout.fillWidth: true
+                            Layout.preferredHeight: 16
                             bipolar: true
                             from: root.mixer.minGainDb
                             to: root.mixer.maxGainDb
@@ -553,6 +713,7 @@ Panel {
                         // Pan (balance).
                         MiniSlider {
                             Layout.fillWidth: true
+                            Layout.preferredHeight: 16
                             bipolar: true
                             from: -1
                             to: 1
@@ -571,6 +732,7 @@ Panel {
                             Layout.fillHeight: true
                             spacing: 2
 
+                            DbScale { Layout.fillHeight: true }
                             Meter { Layout.fillHeight: true; peakDb: strip.model.peakLeft }
                             Meter { Layout.fillHeight: true; peakDb: strip.model.peakRight }
                             Fader {
@@ -588,7 +750,7 @@ Panel {
                         Text {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
-                            text: root.dbText(fader.value)
+                            text: root.faderText(fader.value)
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fontSmall
                         }
@@ -605,7 +767,7 @@ Panel {
                             }
                             SmallToggle {
                                 text: "S"
-                                onColor: Theme.warning
+                                onColor: Theme.solo
                                 checked: strip.model.solo
                                 onClicked: root.mixer.setSolo(strip.model.inputId, checked)
                                 ToolTip.text: qsTr("Solo: listen to this channel on the monitor only")
