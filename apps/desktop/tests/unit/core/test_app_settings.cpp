@@ -131,6 +131,8 @@ TEST_F(AppSettingsTest, PersistsAcrossInstances)
     EXPECT_EQ(reloaded.data().loudnessTarget, -16);
     EXPECT_EQ(reloaded.data().audioLatency, QStringLiteral("low"));
     reloaded.setAudioLatency(QStringLiteral("lowest"));
+    EXPECT_EQ(reloaded.data().audioLatency, QStringLiteral("lowest"));
+    reloaded.setAudioLatency(QStringLiteral("fastest"));
     EXPECT_EQ(reloaded.data().audioLatency, QStringLiteral("normal"));
     reloaded.setTileFps(8);
     EXPECT_EQ(reloaded.data().tileFps, 15);

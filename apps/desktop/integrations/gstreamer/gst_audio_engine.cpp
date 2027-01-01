@@ -86,9 +86,11 @@ constexpr gint64 kLowLatencyBufferUs = 20000;
 // The engine's timing. Normal: the constants above (the outputs join the mix 55 ms after its
 // sound: silence block 5 + mixer 30 + output block 10 + deadline 10). Low
 // (core::AppSettingsData::audioLatency, user request 2027-01-01: a microphone heard through
-// Fusion on a sound card's ASIO driver came 60–65 ms late): 35 ms. Sound from the network
-// (ChannelMix::networkSound) keeps the normal allowance for its late blocks there: it is
-// played networkJitter later, and continues across blocks that late.
+// Fusion on a sound card's ASIO driver came 60–65 ms late): 35 ms. Lowest: 20 ms, for ASIO
+// only (a WASAPI device gives its sound in 10 ms blocks; under a full build the mix's inputs
+// came up to 9 ms late, user's check with a Focusrite Scarlett 2i2, 2027-01-01). Sound from
+// the network (ChannelMix::networkSound) keeps the normal allowance for its late blocks on
+// Low and Lowest: it is played networkJitter later, and continues across blocks that late.
 struct EngineTiming {
     GstClockTime mixerLatency;
     GstClockTime resyncThreshold;
@@ -102,7 +104,23 @@ constexpr EngineTiming kNormalTiming{kMixerLatency, kResyncThreshold, kStallThre
                                      0, "normal"};
 constexpr EngineTiming kLowTiming{20 * GST_MSECOND, 15 * GST_MSECOND, 20 * GST_MSECOND, 5 * GST_MSECOND,
                                   5 * GST_MSECOND, kResyncThreshold, "low"};
+constexpr EngineTiming kLowestTiming{10 * GST_MSECOND, 7 * GST_MSECOND, 10 * GST_MSECOND, 2500 * GST_USECOND,
+                                     2500 * GST_USECOND, kResyncThreshold, "lowest"};
 static_assert(kLowTiming.resyncThreshold < kLowTiming.mixerLatency, "a restamped block must never be late");
+static_assert(kLowestTiming.resyncThreshold < kLowestTiming.mixerLatency, "a restamped block must never be late");
+
+const EngineTiming& timingFor(audio::Latency latency)
+{
+    switch (latency) {
+    case audio::Latency::Low:
+        return kLowTiming;
+    case audio::Latency::Lowest:
+        return kLowestTiming;
+    case audio::Latency::Normal:
+        break;
+    }
+    return kNormalTiming;
+}
 constexpr GstClockTime kLevelInterval = 50 * GST_MSECOND;
 // Meters fall back to silence when their level element has not reported for this long.
 constexpr auto kLevelStale = std::chrono::milliseconds(300);
@@ -1942,14 +1960,14 @@ void GstAudioEngine::setMasterOutput(const audio::OutputSettings& output)
     }
 }
 
-void GstAudioEngine::setLowLatency(bool low)
+void GstAudioEngine::setLatency(audio::Latency latency)
 {
-    if (low == m_lowLatency) {
+    if (latency == m_latency) {
         return;
     }
-    m_lowLatency = low;
-    const EngineTiming& timing = low ? kLowTiming : kNormalTiming;
-    const auto ms = [](GstClockTime t) { return static_cast<qint64>(t / GST_MSECOND); };
+    m_latency = latency;
+    const EngineTiming& timing = timingFor(latency);
+    const auto ms = [](GstClockTime t) { return static_cast<double>(t) / GST_MSECOND; };
     qCInfo(lcAudio).nospace() << "Audio latency " << timing.name << ": mixer " << ms(timing.mixerLatency)
                               << " ms, blocks of " << ms(timing.outputBlock) << " ms, output deadline "
                               << ms(timing.outputDeadline) << " ms; sound from the network allowed "
@@ -2083,7 +2101,7 @@ GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* 
         if (hasProperty(sink, "sync")) {
             g_object_set(sink, "sync", TRUE, nullptr);
         }
-        setOutputLatency(sink, m_lowLatency ? &kLowTiming : &kNormalTiming);
+        setOutputLatency(sink, &timingFor(m_latency));
     }
     return sink;
 }
@@ -2169,7 +2187,7 @@ void GstAudioEngine::refreshOutput(Output output)
     const char* tee = monitor ? kMonitorTee : kMasterTee;
     const char* prefix = monitor ? kMonitorPrefix : kMasterOutPrefix;
     const double volume = monitor ? -1.0 : m_masterOut.volume;
-    const GstClockTime deadline = (m_lowLatency ? kLowTiming : kNormalTiming).outputDeadline;
+    const GstClockTime deadline = timingFor(m_latency).outputDeadline;
     m_executor.post([pipeline, tee, prefix, sink, volume, monitor, deadline]() {
         detachOutputBranch(pipeline, tee, prefix);
         if (sink) {
@@ -2236,7 +2254,7 @@ void GstAudioEngine::rebuild()
         }
     }
     auto shared = std::make_shared<Shared>();
-    shared->timing = m_lowLatency ? &kLowTiming : &kNormalTiming;
+    shared->timing = &timingFor(m_latency);
     shared->audioHub = &m_audioHub;
     shared->state = m_state;
     auto built = buildPipeline(m_sampleRate, channelIds(m_state), m_state.mixMinus, monitorSink, m_monitor.volume, masterOutSink,

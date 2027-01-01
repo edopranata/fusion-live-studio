@@ -33,6 +33,7 @@ using namespace fusion;
 using application::InputType;
 using audio::AudioStatus;
 using audio::ChannelMix;
+using audio::Latency;
 using audio::MixState;
 namespace keys = application::input_settings;
 
@@ -615,9 +616,10 @@ GstClockTime sinkLatency(GstElement* sink)
 
 } // namespace
 
-// Low latency (Settings › Audio, 2027-01-01): the outputs are given 35 ms, not 55 ms, and
-// sound from the network keeps the normal allowance for late blocks (played 25 ms later);
-// local sound is played at once. Back to normal, the engine is built again with 55 ms.
+// Audio latency (Settings › Application › Sound, 2027-01-01): the outputs are given 20 ms on
+// Lowest, 35 ms on Low, 55 ms on Normal, and sound from the network keeps the normal
+// allowance for late blocks (played 25 ms later); local sound is played at once. Each change
+// builds the engine again.
 TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
 {
     LogCapture log;
@@ -655,7 +657,7 @@ TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
         return given ? latency : GST_CLOCK_TIME_NONE;
     };
 
-    m_engine->setLowLatency(true);
+    m_engine->setLatency(Latency::Low);
     m_engine->setMonitor({true, {}, 0.5});
     m_engine->start(kSampleRate);
     m_engine->setState(state);
@@ -669,11 +671,19 @@ TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
         << "sound from the network keeps its allowance";
     EXPECT_TRUE(LogCapture::has(local, QStringLiteral("is played 0 ms after it arrives")));
 
-    m_engine->setLowLatency(false);
-    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; }, kTimeoutMs));
-    ASSERT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
-    feed(50);
-    const GstClockTime normal = monitorLatency();
+    const auto rebuiltLatency = [&](Latency latency) {
+        m_engine->setLatency(latency);
+        EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->status() == AudioStatus::Running; }, kTimeoutMs));
+        EXPECT_TRUE(QTest::qWaitFor([&]() { return m_engine->monitorActive(); }, kTimeoutMs));
+        feed(50);
+        return monitorLatency();
+    };
+    const GstClockTime lowest = rebuiltLatency(Latency::Lowest);
+    std::cout << "Monitor latency, lowest: " << static_cast<double>(lowest) / GST_MSECOND << " ms\n";
+    EXPECT_LE(lowest, 25 * GST_MSECOND);
+    EXPECT_LE(lowest + 10 * GST_MSECOND, low);
+
+    const GstClockTime normal = rebuiltLatency(Latency::Normal);
     std::cout << "Monitor latency, normal: " << static_cast<double>(normal) / GST_MSECOND << " ms\n";
     EXPECT_GE(normal, 50 * GST_MSECOND);
     EXPECT_GE(normal, low + 15 * GST_MSECOND);

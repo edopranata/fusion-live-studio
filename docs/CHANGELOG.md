@@ -13,6 +13,8 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   network (NDI, IP cameras, remote guests) keeps the normal allowance for late blocks on Low
   (it is played 25 ms later than local sound). A change builds the audio engine again (a
   short break in the sound); the log names the timing ("Audio latency low: mixer 20 ms, …").
+  **Lowest** (about 20 ms: mixer 10 ms, 2.5 ms blocks, 2.5 ms deadline) is for setups where
+  the microphones and outputs all use ASIO; other devices crackle with it.
 
 ## [0.5.0] - 2027-01-01
 

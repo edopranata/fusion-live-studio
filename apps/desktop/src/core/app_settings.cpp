@@ -258,7 +258,9 @@ void AppSettings::setLoudnessTarget(int lufs)
 
 void AppSettings::setAudioLatency(const QString& latency)
 {
-    m_data.audioLatency = latency == QLatin1String("low") ? latency : QStringLiteral("normal");
+    m_data.audioLatency = latency == QLatin1String("low") || latency == QLatin1String("lowest")
+                              ? latency
+                              : QStringLiteral("normal");
 }
 
 void AppSettings::setPtzPadStyle(const QString& style)

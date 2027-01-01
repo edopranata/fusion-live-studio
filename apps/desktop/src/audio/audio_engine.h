@@ -15,6 +15,19 @@ namespace fusion::audio {
 
 enum class AudioStatus { Stopped, Starting, Running, Error };
 
+// How long the engine holds the mix before the outputs play it (Settings › Application ›
+// Sound, core::AppSettingsData::audioLatency): Normal about 55 ms, Low about 35 ms, Lowest
+// about 20 ms (ASIO only: little room for a busy computer).
+enum class Latency { Normal, Low, Lowest };
+
+[[nodiscard]] inline Latency latencyFromSetting(const QString& value)
+{
+    if (value == QLatin1String("lowest")) {
+        return Latency::Lowest;
+    }
+    return value == QLatin1String("low") ? Latency::Low : Latency::Normal;
+}
+
 [[nodiscard]] QString audioStatusName(AudioStatus status);
 
 // Level of a stereo signal in dBFS (−∞ for silence), measured over the last interval.
@@ -83,10 +96,10 @@ public:
     virtual void setState(const MixState& state) = 0;
     virtual void setMonitor(const MonitorSettings& monitor) = 0;
     virtual void setMasterOutput(const OutputSettings& output) { Q_UNUSED(output) }
-    // Low latency (core::AppSettingsData::audioLatency "low"): the outputs play the mix
-    // sooner; sound from the network keeps the normal allowance. A running engine is built
-    // again (a short break in the sound).
-    virtual void setLowLatency(bool low) { Q_UNUSED(low) }
+    // How soon the outputs play the mix (core::AppSettingsData::audioLatency); sound from the
+    // network keeps the normal allowance. A running engine is built again (a short break in
+    // the sound).
+    virtual void setLatency(Latency latency) { Q_UNUSED(latency) }
     // Newest measured levels. Safe to call often (meters poll it).
     [[nodiscard]] virtual AudioLevels levels() const = 0;
     // Loudness of the master (EBU R128), measured on what the encoders get. Engines that

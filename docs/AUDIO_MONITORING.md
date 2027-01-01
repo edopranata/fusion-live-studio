@@ -93,14 +93,23 @@ monitor and the master output play it:
 |---|---|---|
 | Normal (default) | about 55 ms after its sound | every show; safe on a busy computer |
 | Low | about 35 ms after its sound | hearing a microphone through Fusion on an ASIO driver |
+| Lowest | about 20 ms after its sound | the same, when the microphone and the outputs all use ASIO |
 
 - Low brings your voice back about 20 ms sooner: with a sound card's ASIO driver for the
   microphone and the headphones, about 40 ms from the microphone to the headphones, not 60.
   It is still not "no delay": for that, use direct monitoring.
+- Lowest brings it about 15 ms sooner again (about 28 ms from the microphone to the
+  headphones over ASIO). It leaves little room: under a full build on a laptop the mix's
+  inputs came up to 9 ms late, with 10 ms allowed. Use it only when every microphone and
+  output of the show is on an ASIO driver: other devices (WASAPI on Windows) give their sound
+  in 10 ms blocks and crackle with it. If you hear clicks, choose Low.
+- An output on Windows' shared sound (WASAPI, such as "Speakers (…)") stays later than the
+  same card over ASIO, whatever you choose: Windows' own mixer and the driver's buffer come on
+  top of Fusion's time.
 - Sound from the network (NDI, IP cameras, remote guests) keeps the normal allowance for
   blocks that come late: it is played 25 ms later than local sound, and does not click.
-- A busy computer may crackle with Low (a block that misses the shorter wait): choose Normal
-  again.
+- A busy computer may crackle with Low or Lowest (a block that misses the shorter wait):
+  choose a longer one again.
 - Changing it stops the sound for a moment (the audio engine is built again): change it
   before the show, not on air.
 
