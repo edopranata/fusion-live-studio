@@ -44,6 +44,9 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   own sound; room above the voice. A caller on a phone connected to the sound card
   (mix-minus): the monitor on bus A goes to the phone, the caller's own channel stays off
   bus A, so they do not hear themselves back.
+- Documentation: `AUDIO_MONITORING.md`, the ASIO buffer size: set in the sound card's own
+  app; 256 or 128 samples bring the microphone back about 11 or 16 ms sooner than 512
+  (checked on Windows with a USB sound card, no breaks); a larger size when it crackles.
 - Add Input › Audio: a *Channels* choice. Stereo (one input), Input 1 only or Input 2 only
   (one jack, heard on both sides), or Inputs 1 and 2: two inputs at once, one per jack, for
   two microphones on one stereo input (a Maono P2's "In 1/2"). One-side inputs are named
