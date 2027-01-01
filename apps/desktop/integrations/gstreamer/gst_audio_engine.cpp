@@ -1148,6 +1148,62 @@ GstClockTime latencyForNewBranch(GstElement* pipeline, GstElement* tee, GstEleme
            timeProperty(sink, "render-delay", 0);
 }
 
+#ifdef __APPLE__
+// macOS: the pipeline's latency, worked out as latencyForNewBranch does for one sink: for every sink,
+// the latency of the sound that comes to it plus its own deadline and render delay, the
+// largest of them (sinks that play in time only). GStreamer's own calculation asks the sinks, and an audio sink adds its ring
+// buffer to its answer (200 ms for osxaudiosink); every output then played that much later
+// whenever the engine was built with its outputs in it (user's check 2027-01-02: after a
+// change of the latency setting, a Maono P2 and the MacBook's speakers were given 235 ms, not
+// 35). Returns FALSE (GStreamer's calculation) when no sink has live sound before it.
+gboolean onDoLatency(GstBin* bin, gpointer data)
+{
+    const GstClockTime deadline = *static_cast<const GstClockTime*>(data);
+    GstClockTime latency = GST_CLOCK_TIME_NONE;
+    GstIterator* sinks = gst_bin_iterate_sinks(bin);
+    GValue item = G_VALUE_INIT;
+    bool done = false;
+    while (!done) {
+        switch (gst_iterator_next(sinks, &item)) {
+        case GST_ITERATOR_OK: {
+            auto* sink = GST_ELEMENT(g_value_get_object(&item));
+            gboolean sync = TRUE; // the hub's sinks take each block at once: no latency of theirs
+            if (hasProperty(sink, "sync")) {
+                g_object_get(sink, "sync", &sync, nullptr);
+            }
+            if (GstPad* pad = sync ? gst_element_get_static_pad(sink, "sink") : nullptr) {
+                const GstClockTime upstream = liveLatency(sink, pad);
+                gst_object_unref(pad);
+                if (GST_CLOCK_TIME_IS_VALID(upstream)) {
+                    const GstClockTime own = upstream + timeProperty(sink, "processing-deadline", deadline) +
+                                             timeProperty(sink, "render-delay", 0);
+                    latency = GST_CLOCK_TIME_IS_VALID(latency) ? std::max(latency, own) : own;
+                }
+            }
+            g_value_reset(&item);
+            break;
+        }
+        case GST_ITERATOR_RESYNC:
+            gst_iterator_resync(sinks);
+            latency = GST_CLOCK_TIME_NONE;
+            break;
+        case GST_ITERATOR_ERROR:
+        case GST_ITERATOR_DONE:
+            done = true;
+            break;
+        }
+    }
+    g_value_unset(&item);
+    gst_iterator_free(sinks);
+    if (!GST_CLOCK_TIME_IS_VALID(latency)) {
+        return FALSE;
+    }
+    qCInfo(lcAudio).noquote() << QStringLiteral("The outputs play the mix %1 ms after its sound")
+                                     .arg(static_cast<double>(latency) / GST_MSECOND, 0, 'f', 1);
+    return gst_element_send_event(GST_ELEMENT(bin), gst_event_new_latency(latency));
+}
+#endif
+
 GstPadProbeReturn dropWhenBranchStopped(GstPad* /*pad*/, GstPadProbeInfo* /*info*/, gpointer data)
 {
     return gst_pad_get_task_state(static_cast<GstPad*>(data)) == GST_TASK_STARTED ? GST_PAD_PROBE_OK
@@ -1402,6 +1458,11 @@ Result<BuiltPipeline> buildPipeline(int sampleRate, const std::vector<QUuid>& ch
     GstClock* systemClock = gst_system_clock_obtain();
     gst_pipeline_use_clock(GST_PIPELINE(pipeline), systemClock);
     gst_object_unref(systemClock);
+#ifdef __APPLE__
+    // The outputs' latency without their devices' ring buffers (onDoLatency).
+    g_signal_connect(pipeline, "do-latency", G_CALLBACK(onDoLatency),
+                     const_cast<GstClockTime*>(&shared.timing->outputDeadline));
+#endif
     const auto fail = [pipeline, &monitorSink, &masterOutSink](core::Error error) -> Result<BuiltPipeline> {
         for (GstElement* sink : {monitorSink, masterOutSink}) {
             if (sink) {
