@@ -78,6 +78,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- macOS CI: the Metal tests of browser and text inputs run as two tests
+  (`browser_metal_tests`, `text_metal_tests`), each within 120 s. Together they took
+  114–120 s on the macOS runner and passed the limit after the page sound tests were added,
+  so the macOS job failed on `main`. The same tests run; none is left out.
+- A sound card whose inputs have no speaker positions can be added as an audio input. macOS
+  lists a Maono P2's inputs as four such channels, and the input failed at once ("streaming
+  stopped, reason not-negotiated") and gave up after five tries. Such an input now takes
+  channels 1 and 2 as left and right; the log says "takes channels 1 and 2 of 4". The same
+  holds for a camera's sound taken from such a device.
 - Browser input: the page's sound (a YouTube video) no longer crackles and breaks up. It
   comes in blocks through the page's console messages, handled on the UI thread between its
   frames: often a block or two late, then several at once. The mix took every block more than
