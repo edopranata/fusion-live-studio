@@ -40,9 +40,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Tests on Windows: the web page tests (browser, text, presentation) run on the graphics
   card with Direct3D where the computer has one (minimal platform, no window); with the
   offscreen platform Chromium got no graphics context and 13 tests failed on a laptop with a
-  graphics card. CI runners have none and keep the offscreen platform. Still failing on that
-  laptop: `BrowserInputTest.ClicksForwardedFromAnotherWindowReachThePage` (the click does not
-  reach the page, also on the native platform; to be looked at).
+  graphics card. CI runners have none and keep the offscreen platform.
+- Tests on Windows: `BrowserInputTest.ClicksForwardedFromAnotherWindowReachThePage` passes
+  and runs in Windows CI again. The test made the release before the press was delivered;
+  a Qt 6 pointer event takes the state of the device's point when it is made, so the release
+  lost the press's grab and reached nothing. Clicks in the application were not affected.
 - Windows: a sound card in use no longer breaks off whenever a device list is made. To
   list the ASIO drivers, GStreamer loads each of them, at the start and after every USB device
   plugged in or out; loading a sound card's ASIO driver took the card from Fusion's own

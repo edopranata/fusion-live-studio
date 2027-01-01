@@ -483,12 +483,16 @@ TEST_F(BrowserInputTest, ClicksForwardedFromAnotherWindowReachThePage)
     item.setParentItem(control.contentItem());
     item.setSize({320, 180});
     control.show();
-    // Sent with the primary pointing device, like real clicks (QTest uses its own).
+    // Sent with the primary pointing device, like real clicks (QTest uses its own). Each
+    // event is made just before it is sent, as real input is: an event takes the state of
+    // the device's point when it is made, so a release made before the press is delivered
+    // loses the press's grab and reaches no item (on Windows).
     const QPointF at(160, 90);
-    QMouseEvent press(QEvent::MouseButtonPress, at, at, at, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-    QMouseEvent release(QEvent::MouseButtonRelease, at, at, at, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-    QCoreApplication::sendEvent(&control, &press);
-    QCoreApplication::sendEvent(&control, &release);
+    for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type, at, at, at, Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&control, &event);
+    }
     EXPECT_TRUE(QTest::qWaitFor([&]() { return (frame().pixel(160, 90) & 0xffffff) == 0x00ff00; }, 5000));
     source->stopBlocking();
 }
