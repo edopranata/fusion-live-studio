@@ -78,6 +78,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- Audio: switching an output away no longer hangs the audio engine when its sound device
+  has stopped taking sound. Seen on Windows with a Maono P2: the ASIO input was removed
+  while the master played on the same ASIO driver (the driver stops with its last input),
+  then the master was moved to another device. The engine stopped there, no output joined
+  any more, and closing the app hung for 8 s until the watchdog ended it ("Shutdown hung in
+  step audio mixer"). An output's elements now stop from the sink back to the queue; before,
+  the queue waited for its thread, which the stuck sink held.
 - macOS CI: the Metal tests of browser and text inputs run as two tests
   (`browser_metal_tests`, `text_metal_tests`), each within 120 s. Together they took
   114–120 s on the macOS runner and passed the limit after the page sound tests were added,
