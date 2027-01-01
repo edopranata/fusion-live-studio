@@ -26,6 +26,23 @@ TEST(AsioDevices, RealtekAsioIsLeftOut)
 // GStreamer's ASIO provider loads every ASIO driver to list it, which took a USB sound card
 // from Fusion's own inputs and outputs each time (2026-12-29). The device lists use Fusion's
 // provider, which reads the registry; a driver is loaded only by an element that opens it.
+// A driver whose COM class is not registered (only its name is left in HKLM\SOFTWARE\ASIO)
+// cannot be opened, so it is not listed.
+TEST(AsioDevices, OnlyInstalledDriversCount)
+{
+    EXPECT_FALSE(media::asioDriverInstalled(QString()));
+    EXPECT_FALSE(media::asioDriverInstalled(QStringLiteral("not a clsid")));
+    // A valid CLSID that no one registers.
+    EXPECT_FALSE(media::asioDriverInstalled(QStringLiteral("{6F1C2D3E-4B5A-4C7D-8E9F-0A1B2C3D4E5F}")));
+#ifdef _WIN32
+    // The Shell's link class, registered with an InprocServer32 on every Windows.
+    EXPECT_TRUE(media::asioDriverInstalled(QStringLiteral("{00021401-0000-0000-C000-000000000046}")));
+#endif
+    for (const media::AsioDriverEntry& driver : media::listedAsioDrivers()) {
+        EXPECT_TRUE(media::asioDriverInstalled(driver.clsid)) << driver.name.toStdString();
+    }
+}
+
 TEST(AsioDevices, DeviceListsDoNotLoadTheDrivers)
 {
     ASSERT_TRUE(media::initializeGStreamer());

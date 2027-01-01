@@ -63,7 +63,11 @@ input).
 - One ASIO driver can be an input and an output at the same time, and the sound card's
   other Windows devices keep working meanwhile (checked with a Maono P2).
 - "Realtek ASIO" (the laptop's own sound chip) is not in the lists: it takes the laptop's
-  speakers away from every other program while it is loaded.
+  speakers away from every other program while it is loaded, and its clock does not keep the
+  rate it reports (tried on an Asus laptop, 2027-01-01: a droning loop, or with GStreamer's
+  clock corrections off, broken and then no sound). Use the speakers over Windows' sound.
+- An ASIO driver that is no longer installed (only its name left in the registry, as after
+  a driver update) is not listed either; the log names it.
 - Only one output on the headphones: if both the master output and the monitor play into
   them, you hear everything twice.
 
