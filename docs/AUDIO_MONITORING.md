@@ -93,16 +93,21 @@ monitor and the master output play it:
 |---|---|---|
 | Normal (default) | about 55 ms after its sound | every show; safe on a busy computer |
 | Low | about 35 ms after its sound | hearing a microphone through Fusion on an ASIO driver |
-| Lowest | about 20 ms after its sound | the same, when the microphone and the outputs all use ASIO |
+| Lowest | about 15 ms after its sound | the same, with a sound card's ASIO driver |
 
 - Low brings your voice back about 20 ms sooner: with a sound card's ASIO driver for the
   microphone and the headphones, about 40 ms from the microphone to the headphones, not 60.
   It is still not "no delay": for that, use direct monitoring.
-- Lowest brings it about 15 ms sooner again (about 28 ms from the microphone to the
-  headphones over ASIO). It leaves little room: under a full build on a laptop the mix's
-  inputs came up to 9 ms late, with 10 ms allowed. Use it only when every microphone and
-  output of the show is on an ASIO driver: other devices (WASAPI on Windows) give their sound
-  in 10 ms blocks and crackle with it. If you hear clicks, choose Low.
+- Lowest brings it about 20 ms sooner again: about 20 ms from the microphone to the
+  headphones over a sound card's ASIO driver (Maono P2: blocks of 2.7 ms; under a full build
+  on a laptop its microphone came at most 3 ms late, with 8 ms allowed). Sound that comes in
+  blocks longer than 5 ms (clips, devices on Windows' shared sound that give 10 ms) is played
+  its block's length later, so it does not click; the log says so ("is played 10 ms after
+  it arrives"). If you hear clicks, choose Low.
+- "Realtek ASIO" (the computer's own sound chip) stays out of the device lists: as an output
+  it first failed to open and droned (its last buffer played in a loop) until Fusion opened
+  it again, and the laptop's speakers over Windows' shared sound droned too after it had
+  been used. The same speakers over Windows' shared sound alone were clean on Lowest.
 - An output on Windows' shared sound (WASAPI, such as "Speakers (…)") stays later than the
   same card over ASIO, whatever you choose: Windows' own mixer and the driver's buffer come on
   top of Fusion's time.

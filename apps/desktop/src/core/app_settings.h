@@ -73,7 +73,7 @@ struct AppSettingsData {
     // How long the audio engine holds the sound before the outputs play it (user request,
     // 2027-01-01): "normal" (about 55 ms; safe with network sources and a busy computer),
     // "low" (about 35 ms; for hearing microphones through Fusion on a sound card's ASIO
-    // driver) or "lowest" (about 20 ms; ASIO only, little room for a busy computer). Sound
+    // driver) or "lowest" (about 15 ms; for a sound card's ASIO driver). Sound
     // from the network keeps its own allowance in all of them.
     QString audioLatency = QStringLiteral("normal");
     // What converts PowerPoint files of document inputs (Milestone 7l): "builtin" or "powerpoint".

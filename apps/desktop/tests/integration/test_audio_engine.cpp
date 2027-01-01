@@ -616,10 +616,11 @@ GstClockTime sinkLatency(GstElement* sink)
 
 } // namespace
 
-// Audio latency (Settings › Application › Sound, 2027-01-01): the outputs are given 20 ms on
+// Audio latency (Settings › Application › Sound, 2027-01-01): the outputs are given 15 ms on
 // Lowest, 35 ms on Low, 55 ms on Normal, and sound from the network keeps the normal
-// allowance for late blocks (played 25 ms later); local sound is played at once. Each change
-// builds the engine again.
+// allowance for late blocks (played 25 ms later); local sound is played at once, except on
+// Lowest where blocks longer than 5 ms (these are 10 ms, as from Windows' shared sound) are
+// played their length later. Each change builds the engine again.
 TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
 {
     LogCapture log;
@@ -680,8 +681,10 @@ TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
     };
     const GstClockTime lowest = rebuiltLatency(Latency::Lowest);
     std::cout << "Monitor latency, lowest: " << static_cast<double>(lowest) / GST_MSECOND << " ms\n";
-    EXPECT_LE(lowest, 25 * GST_MSECOND);
-    EXPECT_LE(lowest + 10 * GST_MSECOND, low);
+    EXPECT_LE(lowest, 20 * GST_MSECOND);
+    EXPECT_LE(lowest + 15 * GST_MSECOND, low);
+    EXPECT_TRUE(LogCapture::has(local, QStringLiteral("is played 10 ms after it arrives (delay 0 ms, jitter allowance 10 ms)")))
+        << "an input in 10 ms blocks is played its blocks' length later on Lowest";
 
     const GstClockTime normal = rebuiltLatency(Latency::Normal);
     std::cout << "Monitor latency, normal: " << static_cast<double>(normal) / GST_MSECOND << " ms\n";

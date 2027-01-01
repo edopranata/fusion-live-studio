@@ -232,7 +232,7 @@ SettingsPage {
                 model: [
                     { value: "normal", label: qsTr("Normal (about 55 ms)") },
                     { value: "low", label: qsTr("Low (about 35 ms)") },
-                    { value: "lowest", label: qsTr("Lowest (about 20 ms, ASIO only)") }
+                    { value: "lowest", label: qsTr("Lowest (about 15 ms, for ASIO)") }
                 ]
             }
         }
@@ -240,8 +240,9 @@ SettingsPage {
             text: qsTr("How long the mix waits before the monitor and the master output play it. Low "
                        + "brings a microphone heard through Fusion back sooner: use it with a sound "
                        + "card's ASIO driver. A busy computer may crackle with it; then choose Normal. "
-                       + "Lowest is for microphones and outputs that all use ASIO: other devices give "
-                       + "their sound in larger blocks and crackle with it; choose Low if you hear clicks. "
+                       + "Lowest is for a sound card's ASIO driver: sound that comes in larger blocks "
+                       + "(clips, other devices) is played a little later so it does not click; choose "
+                       + "Low if you hear clicks. "
                        + "Sound from the network (NDI, IP cameras, remote guests) keeps its allowance. "
                        + "A change stops the sound for a moment. Without any delay: the sound card's "
                        + "direct monitoring.")

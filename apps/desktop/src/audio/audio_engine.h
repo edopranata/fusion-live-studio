@@ -17,7 +17,7 @@ enum class AudioStatus { Stopped, Starting, Running, Error };
 
 // How long the engine holds the mix before the outputs play it (Settings › Application ›
 // Sound, core::AppSettingsData::audioLatency): Normal about 55 ms, Low about 35 ms, Lowest
-// about 20 ms (ASIO only: little room for a busy computer).
+// about 15 ms (for sound cards' ASIO drivers; inputs in larger blocks are played later).
 enum class Latency { Normal, Low, Lowest };
 
 [[nodiscard]] inline Latency latencyFromSetting(const QString& value)
