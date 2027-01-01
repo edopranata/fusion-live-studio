@@ -47,7 +47,7 @@ ColumnLayout {
     ColumnLayout {
         id: groups
         Layout.fillWidth: true
-        spacing: 10
+        spacing: 12
         enabled: !page.unavailable
         opacity: page.unavailable ? 0.45 : 1
     }

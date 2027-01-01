@@ -491,6 +491,11 @@ Panel {
         }
     }
 
+    // Opens the Add Input dialog (menu, or a screenshot of it).
+    function openAddInput() {
+        addDialog.openAdd()
+    }
+
     AddInputDialog {
         id: addDialog
         inputModel: root.inputModel

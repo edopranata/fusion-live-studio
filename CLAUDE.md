@@ -39,7 +39,8 @@ ctest --preset debug          # unit tests + desktop smoke test
 
 App binary (macOS): `apps/desktop/build/debug/app/FusionLiveStudio.app/Contents/MacOS/FusionLiveStudio`.
 `--screenshot <file.png> [project.flsproj]` renders the main window offscreen and exits;
-use it with `QT_QPA_PLATFORM=offscreen` to check UI changes without a display.
+use it with `QT_QPA_PLATFORM=offscreen` to check UI changes without a display;
+`--screenshot-open settings[:page]` or `add-input` opens that dialog first.
 Note: running the app writes to the real user settings and logs
 (`~/Library/Preferences/FusionLiveStudio`, `~/Library/Application Support/FusionLiveStudio`).
 

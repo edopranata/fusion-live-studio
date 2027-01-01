@@ -131,6 +131,11 @@ int main(int argc, char* argv[])
         QStringLiteral("Render the main window to <file> and exit (smoke test / documentation)."),
         QStringLiteral("file"));
     parser.addOption(screenshotOption);
+    const QCommandLineOption screenshotOpenOption(
+        QStringLiteral("screenshot-open"),
+        QStringLiteral("With --screenshot: open <dialog> first (settings[:page], add-input), to picture it."),
+        QStringLiteral("dialog"));
+    parser.addOption(screenshotOpenOption);
     parser.addPositionalArgument(QStringLiteral("project"),
                                  QStringLiteral("Project file (*.flsproj) to open."),
                                  QStringLiteral("[project]"));
@@ -575,6 +580,10 @@ int main(int argc, char* argv[])
             return EXIT_FAILURE;
         }
         const QString path = parser.value(screenshotOption);
+        if (parser.isSet(screenshotOpenOption)) {
+            QMetaObject::invokeMethod(window, "openForScreenshot",
+                                      Q_ARG(QVariant, parser.value(screenshotOpenOption)));
+        }
         QTimer::singleShot(kScreenshotDelayMs, &app, [window, path]() {
             const QImage image = window->grabWindow();
             const bool saved = !image.isNull() && image.save(path);

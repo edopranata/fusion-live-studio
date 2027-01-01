@@ -52,7 +52,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   of their own that is always there, so a message that comes and goes no longer moves the
   faders; the Exclusive boxes stay in place on Windows (greyed where the device cannot be
   exclusive). Design tokens in `Theme.qml` (`radiusLarge`, `onColor`, `solo`, meter colours,
-  `tint()`); Lucide icons `cast`, `video`, `maximize`, `headphones` added.
+  `tint()`); Lucide icons `cast`, `video`, `maximize`, `headphones` added. Dialogs have a title and buttons set off by thin lines; the Settings
+  window shows each group as a card, and its page list, like the categories and the chosen
+  device of Add Input, marks the choice with a blue tint and bar.
+- `--screenshot-open settings[:page]` or `--screenshot-open add-input`, with `--screenshot`:
+  opens the dialog first, to picture it (documentation).
 
 ### Fixed
 - Windows: switching on, changing or reopening a sound output (Master out, Monitor, a

@@ -123,6 +123,17 @@ ApplicationWindow {
             showNormal()
     }
 
+    // --screenshot-open: a dialog to picture ("settings", "settings:<page>", "add-input").
+    function openForScreenshot(what) {
+        const name = String(what)
+        if (name === "settings" || name.startsWith("settings:"))
+            settingsWindow.openAt(name.length > 9 ? name.substring(9) : "app")
+        else if (name === "add-input")
+            inputsPanel.openAddInput()
+        else
+            console.warn("--screenshot-open: unknown dialog", name)
+    }
+
     // Puts every divider back where it is at start (a dragged divider has lost its binding).
     function resetPanels() {
         monitorRow.SplitView.preferredHeight = Qt.binding(() => monitorRow.defaultHeight)
