@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
@@ -85,6 +86,10 @@ struct AppSettingsData {
     QJsonArray midiMappings;
     // Remote guests (M7): port of the guest server (HTTPS) on this machine.
     int guestPort = 7443;
+    // The channel names of this computer's ASIO drivers (Windows), read from the drivers when
+    // the user asks (loading a driver to list them takes the sound card from other programs
+    // for a moment): {"<CLSID>": {"driver": name, "inputs": [...], "outputs": [...]}}.
+    QJsonObject asioChannels;
 
     bool operator==(const AppSettingsData&) const = default;
 };
@@ -157,6 +162,9 @@ public:
     // 1024-65535; anything else keeps the default.
     void setGuestPort(int port) { m_data.guestPort = port >= 1024 && port <= 65535 ? port : 7443; }
     void setMidiMappings(const QJsonArray& mappings) { m_data.midiMappings = mappings; }
+    // The channel names of the ASIO driver with the CLSID `clsid`, replacing those kept before.
+    void setAsioChannels(const QString& clsid, const QString& driver, const QStringList& inputs,
+                         const QStringList& outputs);
 
 private:
     QString m_filePath;

@@ -14,7 +14,9 @@ add_library(fusion_audio STATIC
     aac_rtp_timestamps.h
     aac_rtp_timestamps.cpp
     loudness_meter.h
-    loudness_meter.cpp)
+    loudness_meter.cpp
+    asio_channel_pairs.h
+    asio_channel_pairs.cpp)
 
 target_include_directories(fusion_audio PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(fusion_audio PUBLIC fusion_switcher fusion_application fusion_core Qt6::Core)

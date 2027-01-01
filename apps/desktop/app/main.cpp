@@ -25,6 +25,7 @@
 #include "core/secret_store.h"
 #include "guest/guest_server.h"
 #include "guest/self_signed_certificate.h"
+#include "gstreamer/asio_devices.h"
 #include "gstreamer/device_monitor.h"
 #include "gstreamer/gst_audio_engine.h"
 #include "gstreamer/gst_input_source_factory.h"
@@ -54,11 +55,13 @@
 #include "viewmodels/audio_mixer_model.h"
 #include "viewmodels/display_output_model.h"
 #include "power/display_sleep_inhibitor.h"
+#include "power/process_speed.h"
 #include "viewmodels/input_list_model.h"
 #include "viewmodels/app_settings_model.h"
 #include "viewmodels/clock_model.h"
 #include "viewmodels/snapshot_model.h"
 #include "viewmodels/storage_model.h"
+#include "viewmodels/asio_channels_model.h"
 #include "viewmodels/midi_model.h"
 #include "midi/midi_controller.h"
 #include "midi/system_midi_input.h"
@@ -184,6 +187,8 @@ int main(int argc, char* argv[])
     // Declaration order matters: sources and the program output must be destroyed before
     // the factory that owns the pipeline executor and the sample hubs, and the device
     // monitors must outlive them all.
+    // The ASIO channels read before (Windows): listed in pairs from the first scan on.
+    media::setKnownAsioChannels(settings.data().asioChannels);
     media::DeviceMonitor cameraMonitor(media::DeviceMonitor::Kind::Camera);
     media::DeviceMonitor audioInputMonitor(media::DeviceMonitor::Kind::AudioInput);
     media::DeviceMonitor audioOutputMonitor(media::DeviceMonitor::Kind::AudioOutput);
@@ -329,6 +334,7 @@ int main(int argc, char* argv[])
         (void)midiController.setPort(settings.data().midiPort); // logged there
     }
     ui::MidiModel midiModel(midiController, settings);
+    ui::AsioChannelsModel asioChannelsModel(settings, &audioInputMonitor, &audioOutputMonitor);
     QObject::connect(&midiController, &midi::MidiController::commandTriggered, &switcherViewModel,
                      [&](const midi::MidiCommand& command) {
                          const auto channelId = [&]() {
@@ -410,6 +416,11 @@ int main(int argc, char* argv[])
         projectManager, inputManager, outputFactory, remuxer,
         QDir(replayRoot).filePath(QString::number(QCoreApplication::applicationPid())));
     ui::ReplayViewModel replayViewModel(projectManager, replayManager, liveSwitcher);
+    // Full speed with the window in the background: other applications in front must not
+    // make the mix late (Windows' power throttling).
+    if (auto fullSpeed = power::keepFullSpeedInBackground(); !fullSpeed) {
+        qCWarning(lcCore).noquote() << fullSpeed.error().toString();
+    }
     // No screensaver or display sleep while the application runs (a setting, on by default).
     power::DisplaySleepInhibitor sleepInhibitor(
         QStringLiteral("Fusion Live Studio is running a live production"));
@@ -489,7 +500,8 @@ int main(int argc, char* argv[])
          {QStringLiteral("startMode"), parser.isSet(screenshotOption) ? QStringLiteral("windowed")
                                                                       : settings.data().windowMode},
          {QStringLiteral("appSettingsModel"), QVariant::fromValue(&appSettingsModel)},
-         {QStringLiteral("midiModel"), QVariant::fromValue(&midiModel)}});
+         {QStringLiteral("midiModel"), QVariant::fromValue(&midiModel)},
+         {QStringLiteral("asioChannelsModel"), QVariant::fromValue(&asioChannelsModel)}});
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         []() {

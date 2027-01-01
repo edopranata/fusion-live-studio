@@ -216,6 +216,28 @@ TEST_F(AppSettingsTest, MidiPortAndMappingsAreKept)
     EXPECT_EQ(reloaded.data().midiMappings, mappings);
 }
 
+TEST_F(AppSettingsTest, AsioChannelNamesAreKept)
+{
+    const QString clsid = QStringLiteral("{00000000-0000-0000-0000-000000000001}");
+    {
+        AppSettings settings(settingsPath());
+        EXPECT_TRUE(settings.data().asioChannels.isEmpty()) << "nothing read by default";
+        settings.setAsioChannels(clsid, QStringLiteral("Old name"), {QStringLiteral("In")}, {});
+        settings.setAsioChannels(clsid, QStringLiteral("Test ASIO"), {QStringLiteral("In 1"), QStringLiteral("In 2")},
+                                 {QStringLiteral("Out 1"), QStringLiteral("Out 2")});
+        ASSERT_TRUE(settings.save());
+    }
+    AppSettings reloaded(settingsPath());
+    ASSERT_TRUE(reloaded.load());
+    ASSERT_EQ(reloaded.data().asioChannels.size(), 1) << "read again, a driver's names replace the old ones";
+    const QJsonObject driver = reloaded.data().asioChannels.value(clsid).toObject();
+    EXPECT_EQ(driver.value(QStringLiteral("driver")).toString(), QStringLiteral("Test ASIO"));
+    EXPECT_EQ(driver.value(QStringLiteral("inputs")).toArray(),
+              (QJsonArray{QStringLiteral("In 1"), QStringLiteral("In 2")}));
+    EXPECT_EQ(driver.value(QStringLiteral("outputs")).toArray(),
+              (QJsonArray{QStringLiteral("Out 1"), QStringLiteral("Out 2")}));
+}
+
 TEST_F(AppSettingsTest, GuestPortIsKeptWithinRange)
 {
     {

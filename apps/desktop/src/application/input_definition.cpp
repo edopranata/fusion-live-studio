@@ -294,6 +294,50 @@ InputDefinition makeInputDefinition(InputType type, const QString& name,
     return input;
 }
 
+QString audioInputSidesName(AudioInputSides sides)
+{
+    switch (sides) {
+    case AudioInputSides::Left: return QStringLiteral("left");
+    case AudioInputSides::Right: return QStringLiteral("right");
+    case AudioInputSides::Both: return QStringLiteral("both");
+    case AudioInputSides::Stereo: break;
+    }
+    return QStringLiteral("stereo");
+}
+
+std::optional<AudioInputSides> audioInputSidesFromName(const QString& name)
+{
+    for (AudioInputSides sides : {AudioInputSides::Stereo, AudioInputSides::Left,
+                                  AudioInputSides::Right, AudioInputSides::Both}) {
+        if (name == audioInputSidesName(sides)) {
+            return sides;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<InputDefinition> makeAudioInputs(const QString& deviceId, const QString& deviceName,
+                                             AudioInputSides sides)
+{
+    const QJsonObject settings{{QLatin1String(input_settings::kDeviceId), deviceId},
+                               {QLatin1String(input_settings::kDeviceName), deviceName}};
+    const auto oneSide = [&](InputChannels channels, int jack) {
+        InputDefinition input = makeInputDefinition(
+            InputType::AudioDevice, QStringLiteral("Input %1 \u00B7 %2").arg(jack).arg(deviceName),
+            settings);
+        input.audio.channels = channels;
+        return input;
+    };
+    switch (sides) {
+    case AudioInputSides::Left: return {oneSide(InputChannels::Left, 1)};
+    case AudioInputSides::Right: return {oneSide(InputChannels::Right, 2)};
+    case AudioInputSides::Both:
+        return {oneSide(InputChannels::Left, 1), oneSide(InputChannels::Right, 2)};
+    case AudioInputSides::Stereo: break;
+    }
+    return {makeInputDefinition(InputType::AudioDevice, deviceName, settings)};
+}
+
 const QStringList& videoFileExtensions()
 {
     static const QStringList extensions = QStringLiteral("mp4 mov m4v mkv avi webm mxf ts").split(u' ');
