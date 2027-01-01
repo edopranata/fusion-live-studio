@@ -78,6 +78,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   breaks.
 
 ### Fixed
+- An output device switched on while another one already plays (the monitor beside the
+  master output, or the other way round) is no longer about 200 ms late. It was given the
+  latency of the whole audio pipeline, which includes the buffer of every device that
+  already plays (200 ms for a macOS output), and kept it for as long as it ran, also after
+  the first output was switched off. With a Maono P2 this made the monitor sound clearly
+  behind the master. The cause of "the P2 is later than the MacBook speakers" (2026-12-30)
+  was most likely the same. The log now names the latency each output joins with.
 - macOS CI: the Metal tests of browser and text inputs run as two tests
   (`browser_metal_tests`, `text_metal_tests`), each within 120 s. Together they took
   114–120 s on the macOS runner and passed the limit after the page sound tests were added,

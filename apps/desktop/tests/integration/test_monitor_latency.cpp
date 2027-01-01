@@ -183,6 +183,15 @@ gboolean registerClickCard(GstPlugin* plugin)
                                         clickCardProviderType());
 }
 
+// The click card's provider, registered once for all tests of the process.
+bool registerClickCardOnce()
+{
+    static const bool registered = gst_plugin_register_static(
+        GST_VERSION_MAJOR, GST_VERSION_MINOR, "fusionclicksoundcard", "A click sound card for the tests",
+        registerClickCard, "1.0", "LGPL", "fusion", "fusion", "https://example.invalid");
+    return registered;
+}
+
 // Monotonic time of the first click sample in an F32 stereo buffer that starts at startUs,
 // or -1. Only the first loud sample after a quiet one counts (a click spans at most two
 // blocks).
@@ -264,10 +273,7 @@ void report(const char* stage, const std::vector<double>& delays)
 TEST(MonitorLatency, SoundCardToMonitor)
 {
     ASSERT_TRUE(media::initializeGStreamer());
-    static const bool registered = gst_plugin_register_static(
-        GST_VERSION_MAJOR, GST_VERSION_MINOR, "fusionclicksoundcard", "A click sound card for the tests",
-        registerClickCard, "1.0", "LGPL", "fusion", "fusion", "https://example.invalid");
-    ASSERT_TRUE(registered);
+    ASSERT_TRUE(registerClickCardOnce());
 
     media::DeviceMonitor cameras(media::DeviceMonitor::Kind::Camera);
     media::DeviceMonitor microphones(media::DeviceMonitor::Kind::AudioInput);
@@ -379,4 +385,81 @@ TEST(MonitorLatency, SoundCardToMonitor)
     if (measuring) {
         EXPECT_LT(median(monitor), static_cast<double>(latency) / GST_MSECOND + 15.0);
     }
+}
+
+// An output switched on while another device already plays gets the latency of its own path
+// (the mix and its deadline), not the pipeline's, which includes the other device's buffer:
+// an audio sink adds its ring buffer (osxaudiosink on macOS: 200 ms) to the latency it
+// reports. Before, the second output played that much later, and kept doing so after the
+// first was switched off (user's check 2027-01-01, Maono P2: master out and monitor on the
+// same card, the monitor's sound about 200 ms behind; the log gave it 255 ms of latency).
+TEST(MonitorLatency, OutputSwitchedOnBesideAnotherDeviceIsNotLate)
+{
+    ASSERT_TRUE(media::initializeGStreamer());
+    ASSERT_TRUE(registerClickCardOnce());
+
+    media::DeviceMonitor cameras(media::DeviceMonitor::Kind::Camera);
+    media::DeviceMonitor microphones(media::DeviceMonitor::Kind::AudioInput);
+    ASSERT_TRUE(microphones.start());
+    ASSERT_TRUE(QTest::qWaitFor(
+        [&]() { return microphones.find(QLatin1String(kClickCardId), QString()).has_value(); }, kTimeoutMs));
+    media::GstInputSourceFactory factory(&cameras, &microphones);
+    const application::InputDefinition input = application::makeInputDefinition(
+        InputType::AudioDevice, QLatin1String(kClickCardName),
+        QJsonObject{{QLatin1String(keys::kDeviceId), QLatin1String(kClickCardId)},
+                    {QLatin1String(keys::kDeviceName), QLatin1String(kClickCardName)}});
+
+    media::GstAudioEngine engine(factory.audioHub(), nullptr, QStringLiteral("fakesink"));
+    std::unique_ptr<inputs::InputSource> source = factory.create(input, {640, 360, {30, 1}});
+    source->start();
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return source->status() == inputs::InputStatus::Running; }, kTimeoutMs))
+        << source->statusMessage().toStdString();
+    engine.start(kSampleRate);
+    audio::MixState state;
+    audio::ChannelMix channel;
+    channel.id = input.id;
+    state.channels.push_back(channel);
+    state.onAir.push_back(input.id);
+    engine.setState(state);
+
+    // The first device: it reports a 200 ms buffer, as an audio sink does (basesink adds its
+    // render delay to the latency it answers).
+    engine.setMasterOutput({true, {}, 1.0});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.masterOutputActive(); }, kTimeoutMs));
+    GstElement* first = engine.masterOutputSinkForTests();
+    ASSERT_NE(first, nullptr);
+    g_object_set(first, "render-delay", static_cast<guint64>(200 * GST_MSECOND), nullptr);
+    QTest::qWait(1000);
+
+    // The second device joins beside it.
+    engine.setMonitor({true, {}, 1.0});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.monitorActive(); }, kTimeoutMs));
+    GstElement* sink = engine.monitorSinkForTests();
+    ASSERT_NE(sink, nullptr);
+    MonitorWatch monitorWatch;
+    g_object_set(sink, "signal-handoffs", TRUE, nullptr);
+    const gulong handler = g_signal_connect(sink, "handoff", G_CALLBACK(onMonitorHandoff), &monitorWatch);
+
+    QTest::qWait(2000); // settle
+    {
+        Clicks& c = clicks();
+        std::lock_guard lock(c.mutex);
+        c.capturedUs.clear();
+        c.monitorUs.clear();
+    }
+    QTest::qWait(6000);
+    g_signal_handler_disconnect(sink, handler);
+    engine.stopBlocking();
+    source->stopBlocking();
+
+    Clicks& c = clicks();
+    std::lock_guard lock(c.mutex);
+    const auto monitor = delaysMs(c.capturedUs, c.monitorUs);
+    std::cout << "Monitor switched on beside a device with a 200 ms buffer (" << c.capturedUs.size()
+              << " clicks captured):\n";
+    report("played by the monitor's sink", monitor);
+    ASSERT_GE(monitor.size(), 5U) << "the clicks are heard on the monitor";
+    // Its own path plays at about 55 ms (CI runners 20-30 ms later); with the other device's
+    // buffer it was about 255 ms.
+    EXPECT_LT(median(monitor), 150.0);
 }
