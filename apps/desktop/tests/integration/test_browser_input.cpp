@@ -831,6 +831,8 @@ TEST_F(BrowserInputTest, PageSoundComesThroughTheLocalSocket)
     EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("through the local socket")); }, 2000));
     // Made on the audio thread and sent by a Worker: the page's main thread has no part in it.
     EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("sound by worklet and worker")); }, 2000));
+    // It keeps the page sound's usual allowance (100 ms).
+    EXPECT_FALSE(log.contains(QStringLiteral("passes the page's main thread"))) << log.all().toStdString();
     source->stopBlocking();
 }
 
@@ -872,6 +874,15 @@ TEST_F(BrowserInputTest, PageSoundWithoutWorkletComesFromTheMainThread)
     ASSERT_TRUE(QTest::qWaitFor([&]() { return m_soundPeak.load() > 0.3F; }, kTimeoutMs))
         << "peak " << m_soundPeak.load() << " in " << m_soundBlocks.load() << " blocks";
     EXPECT_TRUE(QTest::qWaitFor([&]() { return log.contains(QStringLiteral("script processor")); }, 2000));
+#ifdef _WIN32
+    // Windows: sound that passes the page's main thread is played 250 ms later (user's check
+    // 2027-01-01: gaps at 100 ms); elsewhere it keeps 100 ms.
+    EXPECT_TRUE(QTest::qWaitFor(
+        [&]() { return log.contains(QStringLiteral("played 250 ms later (it passes the page's main thread)")); }, 2000))
+        << log.all().toStdString();
+#else
+    EXPECT_FALSE(log.contains(QStringLiteral("passes the page's main thread"))) << log.all().toStdString();
+#endif
     source->stopBlocking();
 }
 

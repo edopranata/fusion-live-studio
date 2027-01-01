@@ -22,6 +22,7 @@
 #include <string_view>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -109,6 +110,11 @@ struct GstAudioEngine::Shared {
         GstCaps* caps = nullptr;           // caps last set on appSrc; owned reference
         GstClockTime next = GST_CLOCK_TIME_NONE; // running time where the next block continues
         bool stalled = false;              // filled with silence until its sound comes back
+        // Arrival jitter its newest block carried (soundJitterOf), allowed beyond the mix state's.
+        GstClockTime sampleJitter = 0;
+        // How much later than it arrives its sound is played (delay + jitter allowance), as
+        // last logged; NONE until its first block.
+        GstClockTime playedLater = GST_CLOCK_TIME_NONE;
         // Restamps since the last report (each one is a gap or an overlap: a click).
         int breaks = 0;
         GstClockTime largestBreak = 0;
@@ -266,6 +272,7 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
     int breaks = 0;
     qint64 largestBreakMs = 0;
     qint64 reportSeconds = 0;
+    std::optional<ChannelTiming> timingChange; // to log: the channel is played later or sooner
     {
         std::lock_guard lock(shared->mutex);
         auto it = shared->channels.find(inputId);
@@ -277,7 +284,13 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
             return; // not playing yet
         }
         Channel& channel = it.value();
-        const ChannelTiming timing = channelTiming(*shared, inputId);
+        channel.sampleJitter = static_cast<GstClockTime>(soundJitterOf(sample)) * GST_MSECOND;
+        ChannelTiming timing = channelTiming(*shared, inputId);
+        timing.jitter = std::max(timing.jitter, channel.sampleJitter);
+        if (timing.delay + timing.jitter != channel.playedLater) {
+            channel.playedLater = timing.delay + timing.jitter;
+            timingChange = timing;
+        }
         channel.stalled = false;
         pts = now;
         if (GST_CLOCK_TIME_IS_VALID(channel.next)) {
@@ -313,6 +326,15 @@ void pushSample(const SharedPtr& shared, const QUuid& inputId, GstSample* sample
         }
     }
 
+    if (timingChange) {
+        // What the input's sound really waits: a delay set by hand and the allowance for
+        // uneven arrival. A change while it plays moves its sound once by the difference
+        // (a gap or a cut), like a break.
+        qCInfo(lcAudio).noquote() << "Audio of input" << inputId.toString(QUuid::WithoutBraces) << "is played"
+                                  << (timingChange->delay + timingChange->jitter) / GST_MSECOND
+                                  << "ms after it arrives (delay" << timingChange->delay / GST_MSECOND
+                                  << "ms, jitter allowance" << timingChange->jitter / GST_MSECOND << "ms)";
+    }
     if (breaks > 0) {
         // Blocks that came too early or too late to continue the previous one: the sound
         // jumps there. Many of them point at an input delivering its sound unevenly.
@@ -359,7 +381,8 @@ GstPadProbeReturn onMixTick(GstPad*, GstPadProbeInfo*, gpointer data)
             Channel& channel = it.value();
             // A jittery input stalls only when its sound is later than it may be: a fill
             // before that would put silence in front of a block that is late but in time.
-            const ChannelTiming timing = channelTiming(*shared, it.key());
+            ChannelTiming timing = channelTiming(*shared, it.key());
+            timing.jitter = std::max(timing.jitter, channel.sampleJitter);
             if (!GST_CLOCK_TIME_IS_VALID(channel.next) || !channel.caps || channel.next >= now ||
                 (!channel.stalled && now - channel.next <= std::max(kStallThreshold, timing.jitter))) {
                 continue;

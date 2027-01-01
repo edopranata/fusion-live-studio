@@ -6,6 +6,7 @@
 
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QStringList>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -482,6 +483,35 @@ TEST_F(AudioMixerTest, RoutingProcessingAndBusesReachEngine)
     m_mixer->setMonitor(monitor);
     EXPECT_EQ(m_engine.state.monitorBus, AudioBus::B);
     EXPECT_EQ(m_engine.starts, 1) << "routing and bus changes never restart the engine";
+}
+
+// A delay changed by hand is in the log, old and new: a gap heard while it was changed is
+// then told apart from one of the input's own (user's check 2027-01-01).
+TEST_F(AudioMixerTest, DelayChangesAreLogged)
+{
+    static QStringList messages;
+    messages.clear();
+    const QtMessageHandler previous = qInstallMessageHandler(
+        [](QtMsgType, const QMessageLogContext&, const QString& text) { messages.append(text); });
+    auto audio = m_projects.findInput(m_clip)->audio;
+    audio.delayMs = 120;
+    ASSERT_TRUE(m_projects.updateInputAudio(m_clip, audio));
+    audio.delayMs = 0;
+    ASSERT_TRUE(m_projects.updateInputAudio(m_clip, audio));
+    audio.pan = 0.5; // no change of delay: no line
+    ASSERT_TRUE(m_projects.updateInputAudio(m_clip, audio));
+    qInstallMessageHandler(previous);
+
+    QStringList delays;
+    for (const QString& line : messages) {
+        if (line.startsWith(QLatin1String("Audio delay of"))) {
+            delays.append(line);
+        }
+    }
+    ASSERT_EQ(delays.size(), 2) << delays.join(QLatin1Char('\n')).toStdString();
+    const QString name = m_projects.findInput(m_clip)->name;
+    EXPECT_EQ(delays[0], QStringLiteral("Audio delay of %1 : 120 ms (was 0 ms)").arg(name));
+    EXPECT_EQ(delays[1], QStringLiteral("Audio delay of %1 : 0 ms (was 120 ms)").arg(name));
 }
 
 TEST_F(AudioMixerTest, InputOnALayerIsHeardWhateverIsOnProgram)

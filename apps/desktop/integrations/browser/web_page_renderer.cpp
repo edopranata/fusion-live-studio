@@ -47,6 +47,10 @@ namespace keys = application::input_settings;
 namespace {
 
 constexpr int kRetryMs = 5000;
+#ifdef _WIN32
+// Arrival jitter allowed to a page's sound that passes the page's main thread (Windows).
+constexpr int kMainThreadSoundJitterMs = 250;
+#endif
 
 // The page view; loadFinished reports the end of every load to C++.
 constexpr auto kViewQml = R"qml(
@@ -461,6 +465,18 @@ void WebPageRenderer::onSoundBlock(const QString& message)
             m_soundWays.insert(way);
             qCInfo(lcMedia).noquote() << "Browser input" << m_input.name << ": a frame of the page sends its sound by"
                                       << way;
+#ifdef _WIN32
+            // Windows: blocks that pass the page's main thread (a site that allows no Worker,
+            // such as YouTube) or console messages were still held there past the 100 ms
+            // allowance now and then (user's check 2027-01-01: one 137 ms gap a minute). Such
+            // a page's sound gets 250 ms; a worklet with a Worker keeps 100 ms. The Mac
+            // showed no such gaps, so it keeps 100 ms everywhere.
+            if (way != QLatin1String("worklet and worker")) {
+                qCInfo(lcMedia).noquote() << "Browser input" << m_input.name << ": its sound is played"
+                                          << kMainThreadSoundJitterMs << "ms later (it passes the page's main thread)";
+                emit soundJitterChanged(kMainThreadSoundJitterMs);
+            }
+#endif
         }
         return;
     }
