@@ -4,6 +4,13 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-02
+
+Fixes for 0.6.0: on Windows, only ASIO drivers whose sound card is plugged in are listed, and
+a sound card unplugged while its ASIO driver is in use is let go instead of crashing Windows
+(seen with a Focusrite Scarlett); a browser input's sound no longer starts before its page's
+first picture, and on Windows a page like YouTube breaks less often.
+
 ### Fixed
 - Browser input: a page's sound is no longer heard before its first picture (a video site
   started playing about a second before its page was drawn). A page that shows no picture
