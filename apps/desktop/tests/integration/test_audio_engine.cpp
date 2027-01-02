@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -643,19 +644,37 @@ TEST_F(AudioEngineTest, LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance)
             QTest::qWait(10);
         }
     };
+    // The monitor's latency once it has settled: the same for 300 ms. Right after a rebuild
+    // the pipeline works its latency out again as the inputs' branches join; the first value
+    // given was read as the answer (CI on Linux, 2027-01-02: 34 ms on Lowest, where 15 are
+    // given, though the same code passed in other runs). Every value read is printed, so a
+    // failure shows whether the latency moved or stayed.
     const auto monitorLatency = [&]() {
+        constexpr int kStepMs = 50;
+        constexpr int kSettledReadings = 300 / kStepMs;
         GstClockTime latency = GST_CLOCK_TIME_NONE;
-        const bool given = QTest::qWaitFor(
-            [&]() {
-                GstElement* sink = m_engine->monitorSinkForTests();
-                latency = sinkLatency(sink);
-                if (sink) {
-                    gst_object_unref(sink);
+        int same = 0;
+        std::string readings;
+        QElapsedTimer waited;
+        waited.start();
+        while (waited.elapsed() < kTimeoutMs && same < kSettledReadings) {
+            GstElement* sink = m_engine->monitorSinkForTests();
+            const GstClockTime now = sinkLatency(sink);
+            if (sink) {
+                gst_object_unref(sink);
+            }
+            if (GST_CLOCK_TIME_IS_VALID(now) && now > 0) {
+                if (now != latency) {
+                    readings += (readings.empty() ? "" : ", ") +
+                                std::to_string(static_cast<double>(now) / GST_MSECOND) + " ms";
                 }
-                return GST_CLOCK_TIME_IS_VALID(latency) && latency > 0;
-            },
-            kTimeoutMs);
-        return given ? latency : GST_CLOCK_TIME_NONE;
+                same = now == latency ? same + 1 : 0;
+                latency = now;
+            }
+            feed(kStepMs / 10); // the inputs keep sending, as during the readings before
+        }
+        std::cout << "  monitor latency readings: " << (readings.empty() ? "none" : readings) << '\n';
+        return same >= kSettledReadings ? latency : GST_CLOCK_TIME_NONE;
     };
 
     m_engine->setLatency(Latency::Low);

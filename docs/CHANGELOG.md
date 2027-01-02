@@ -19,6 +19,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   click.
 
 ### Fixed
+- Tests: `AudioEngineTest.LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance` read the
+  monitor's latency as soon as one was given after the engine was built again; on CI (Linux)
+  it read 34 ms on Lowest (15 given) in one pull request's runs, though the same code passed
+  in others. It now waits until the latency has stayed the same for 300 ms, and prints every
+  value it read.
 - Audio (macOS): the outputs were about 200 ms late whenever the audio engine was built with
   them in it, as after a change of the *Audio latency* setting (a Maono P2 and the MacBook's
   speakers were given 235 ms on Low, not 35). GStreamer works out the pipeline's latency by
