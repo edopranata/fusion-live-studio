@@ -38,6 +38,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   the output is switched off or moved to an ASIO driver or the default output.
 
 ### Fixed
+- Tests: `AudioEngineTest.LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance` read the
+  monitor's latency as soon as one was given after the engine was built again; on CI (Linux)
+  it read 34 ms on Lowest (15 given) in one pull request's runs, though the same code passed
+  in others. It now waits until the latency has stayed the same for 300 ms, and prints every
+  value it read.
 - Windows: switching on, changing or reopening a sound output (Master out, Monitor, a
   new audio latency) no longer holds the application for about 0.8 s per device: the device
   was found again by asking WASAPI for every endpoint on the UI thread (a USB sound card has
