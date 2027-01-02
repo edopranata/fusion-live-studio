@@ -45,6 +45,7 @@ const messages = {
           title: 'Switching',
           items: [
             'Preview and Program with CUT, AUTO and a T-bar',
+            'Transitions: fade, fade through black, push, cover, uncover and zoom',
             'Scenes with layers: picture-in-picture, chroma key, crop',
             'Eight overlay layers over Program',
             'Multiview and full-screen output on a second display',
@@ -72,12 +73,14 @@ const messages = {
           title: 'Sound',
           items: [
             'Mixer with audio-follows-video, solo and buses',
+            'A dB field under every fader, peak-hold meters and clip lamps',
             'Gate, EQ, compressor, pan and delay per channel',
             'Limiter on every bus, loudness meter (LUFS)',
             'Monitoring on headphones or speakers',
             'Audio visualizer of a bus, also with a transparent background',
             'Master output to its own sound device',
             'Delay and sound offset per input to keep lips in sync',
+            'Low-latency monitoring: about 35 ms, 15 ms with an ASIO sound card; exclusive outputs on Windows',
           ],
         },
         {
@@ -182,6 +185,7 @@ const messages = {
           title: 'Switching',
           items: [
             'Preview dan Program dengan CUT, AUTO dan T-bar',
+            'Transisi: fade, fade lewat hitam, push, cover, uncover dan zoom',
             'Scene berlapis: picture-in-picture, chroma key, crop',
             'Delapan layer overlay di atas Program',
             'Multiview dan output layar penuh di layar kedua',
@@ -209,12 +213,14 @@ const messages = {
           title: 'Suara',
           items: [
             'Mixer dengan audio-follows-video, solo dan bus',
+            'Kolom dB di bawah setiap fader, meter dengan peak hold dan lampu clip',
             'Gate, EQ, compressor, pan dan delay per channel',
             'Limiter di setiap bus, meter loudness (LUFS)',
             'Monitoring lewat headphone atau speaker',
             'Visualizer audio dari sebuah bus, juga dengan latar transparan',
             'Master output ke perangkat suara tersendiri',
             'Delay dan geser suara per input agar gerak bibir pas',
+            'Monitoring latensi rendah: sekitar 35 ms, 15 ms dengan sound card ASIO; output eksklusif di Windows',
           ],
         },
         {
