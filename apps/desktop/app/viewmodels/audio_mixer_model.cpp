@@ -91,10 +91,21 @@ AudioMixerModel::AudioMixerModel(application::ProjectManager& projectManager,
     connect(&m_levelTimer, &QTimer::timeout, this, &AudioMixerModel::pollLevels);
 
     const core::AppSettingsData& data = m_settings.data();
+    m_mixer.setExclusiveRefused(data.exclusiveRefusedDevices);
+    connect(&m_mixer, &audio::AudioMixer::exclusiveRefusedDevice, this, [this]() {
+        m_settings.setExclusiveRefusedDevices(m_mixer.exclusiveRefused());
+        if (auto saved = m_settings.save(); !saved) {
+            qCWarning(lcUi).noquote() << saved.error().toString();
+        }
+        emit monitorChanged();
+        emit masterOutputChanged();
+    });
     m_mixer.setMonitor({data.monitorEnabled, data.monitorDeviceId, data.monitorVolume,
                         application::audioBusFromName(data.monitorSource)
-                            .value_or(application::AudioBus::Master)});
-    m_mixer.setMasterOutput({data.masterOutEnabled, data.masterOutDeviceId, data.masterOutVolume});
+                            .value_or(application::AudioBus::Master),
+                        data.monitorExclusive});
+    m_mixer.setMasterOutput({data.masterOutEnabled, data.masterOutDeviceId, data.masterOutVolume,
+                             data.masterOutExclusive});
     rebuildRows();
 }
 
@@ -326,6 +337,68 @@ int AudioMixerModel::deviceIndex(const QString& id) const
         }
     }
     return 0; // saved device not connected: the default output is used
+}
+
+bool AudioMixerModel::monitorExclusive() const
+{
+    return m_mixer.monitor().exclusive;
+}
+
+bool AudioMixerModel::monitorExclusiveAvailable() const
+{
+    return exclusiveCapable(m_mixer.monitor().deviceId);
+}
+
+bool AudioMixerModel::masterOutExclusive() const
+{
+    return m_mixer.masterOutput().exclusive;
+}
+
+bool AudioMixerModel::masterOutExclusiveAvailable() const
+{
+    return exclusiveCapable(m_mixer.masterOutput().deviceId);
+}
+
+bool AudioMixerModel::monitorExclusiveRefused() const
+{
+    return m_mixer.monitor().exclusive && m_mixer.exclusiveRefused().contains(m_mixer.monitor().deviceId);
+}
+
+bool AudioMixerModel::masterOutExclusiveRefused() const
+{
+    return m_mixer.masterOutput().exclusive &&
+           m_mixer.exclusiveRefused().contains(m_mixer.masterOutput().deviceId);
+}
+
+void AudioMixerModel::retryExclusive(const QString& deviceId)
+{
+    QStringList refused = m_mixer.exclusiveRefused();
+    if (refused.removeAll(deviceId) == 0) {
+        return;
+    }
+    qCInfo(lcUi).noquote() << "Exclusive mode is tried again on" << deviceId;
+    m_mixer.setExclusiveRefused(refused);
+    m_settings.setExclusiveRefusedDevices(refused);
+}
+
+bool AudioMixerModel::keepsExclusive(bool wasEnabled, const QString& previousId, bool enabled,
+                                     const QString& deviceId) const
+{
+    if (wasEnabled && !enabled) {
+        return false; // switched off: it comes back shared
+    }
+    // Another device that cannot be exclusive (an ASIO driver's outputs, the default output):
+    // the box is ticked again for a device that can, on purpose (user request 2027-01-02).
+    return deviceId == previousId || exclusiveCapable(deviceId);
+}
+
+bool AudioMixerModel::exclusiveCapable(const QString& id) const
+{
+    if (id.isEmpty() || !m_outputMonitor) {
+        return false;
+    }
+    const auto device = m_outputMonitor->find(id, {});
+    return device && device->exclusiveCapable;
 }
 
 QString AudioMixerModel::deviceIdAt(int index) const
@@ -599,7 +672,12 @@ void AudioMixerModel::setMonitorVolume(double volume)
 
 void AudioMixerModel::applyMonitor(bool enabled, const QString& deviceId, double volume)
 {
-    m_mixer.setMonitor({enabled, deviceId, volume, m_mixer.monitor().source});
+    const audio::MonitorSettings& current = m_mixer.monitor();
+    const bool exclusive = current.exclusive && keepsExclusive(current.enabled, current.deviceId, enabled, deviceId);
+    if (exclusive != current.exclusive) {
+        m_settings.setMonitorExclusive(exclusive);
+    }
+    m_mixer.setMonitor({enabled, deviceId, volume, current.source, exclusive});
     m_settings.setMonitor(enabled, deviceId, volume);
     if (auto saved = m_settings.save(); !saved) {
         qCWarning(lcUi).noquote() << saved.error().toString();
@@ -626,8 +704,41 @@ void AudioMixerModel::setMasterOutVolume(double volume)
 
 void AudioMixerModel::applyMasterOutput(bool enabled, const QString& deviceId, double volume)
 {
-    m_mixer.setMasterOutput({enabled, deviceId, volume});
+    const audio::OutputSettings& current = m_mixer.masterOutput();
+    const bool exclusive = current.exclusive && keepsExclusive(current.enabled, current.deviceId, enabled, deviceId);
+    if (exclusive != current.exclusive) {
+        m_settings.setMasterOutExclusive(exclusive);
+    }
+    m_mixer.setMasterOutput({enabled, deviceId, volume, exclusive});
     m_settings.setMasterOutput(enabled, deviceId, volume);
+    if (auto saved = m_settings.save(); !saved) {
+        qCWarning(lcUi).noquote() << saved.error().toString();
+    }
+}
+
+void AudioMixerModel::setMonitorExclusive(bool exclusive)
+{
+    audio::MonitorSettings monitor = m_mixer.monitor();
+    if (exclusive) {
+        retryExclusive(monitor.deviceId);
+    }
+    monitor.exclusive = exclusive;
+    m_mixer.setMonitor(monitor);
+    m_settings.setMonitorExclusive(exclusive);
+    if (auto saved = m_settings.save(); !saved) {
+        qCWarning(lcUi).noquote() << saved.error().toString();
+    }
+}
+
+void AudioMixerModel::setMasterOutExclusive(bool exclusive)
+{
+    audio::OutputSettings output = m_mixer.masterOutput();
+    if (exclusive) {
+        retryExclusive(output.deviceId);
+    }
+    output.exclusive = exclusive;
+    m_mixer.setMasterOutput(output);
+    m_settings.setMasterOutExclusive(exclusive);
     if (auto saved = m_settings.save(); !saved) {
         qCWarning(lcUi).noquote() << saved.error().toString();
     }

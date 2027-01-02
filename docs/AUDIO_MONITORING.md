@@ -114,7 +114,41 @@ monitor and the master output play it:
   been used. The same speakers over Windows' shared sound alone were clean on Lowest.
 - An output on Windows' shared sound (WASAPI, such as "Speakers (…)") stays later than the
   same card over ASIO, whatever you choose: Windows' own mixer and the driver's buffer come on
-  top of Fusion's time.
+  top of Fusion's time. Tick **Exclusive** next to the device (Master out or Monitor) to
+  skip Windows' mixer: see below.
+
+### Exclusive (Windows)
+
+A device chosen by name from Windows' list (not the default output, not an ASIO driver) has
+an **Exclusive** box next to it in the mixer. Ticked, Fusion opens the device alone (WASAPI
+exclusive mode), past Windows' own mixer: on a laptop's speakers the device's buffer is
+5 ms, not 22 ms. Meanwhile **no other program is heard on that device** (the browser,
+calls, Windows' sounds), and Fusion cannot use it for both the master output and the
+monitor. A device that refuses exclusive mode (another program has it, or it does not
+offer the mix's sample rate) is opened shared half a second later; the log says so
+("could not be opened exclusively; it is opened shared"). It stays shared until you change
+the output's device or the box again.
+
+Some devices' clocks do not keep their rate without Windows' mixer: a laptop's own Realtek
+chip ran 2 % slow, later about half its rate, and sounded rough, like a speaker driven too
+hard (a USB sound card, the Maono P2, was clean). Fusion compares an exclusive device's clock
+with the computer's every 4 s; a device off by more than 0.5 % is opened shared at once, and
+the log says so ("does not keep its rate in exclusive mode (off by … %)"). A device that
+keeps its rate is logged once ("keeps its rate in exclusive mode"). The same chip was steady
+for 3 minutes once, then 3 % off; another time 14 % off after 6 s. So Fusion remembers such
+a device (in the application settings): it always plays shared from then on, also after a
+restart, and the mixer shows "plays shared" next to its Exclusive box. Untick and tick the
+box to try it once more.
+
+The box is unticked by itself when the output is switched off, or moved to a device that
+cannot be exclusive (an ASIO driver's outputs, the default output): the output comes back
+shared, and you tick the box again when you want it.
+
+When Fusion opens such a device shared, the audio engine is built again, as when the audio
+latency changes: every output stops for about 0.3 s (also an ASIO monitor). Opened shared
+again within the running engine, the laptop's Realtek speakers stayed rough, then silent; in
+a new engine they played at once. Unticking the box of a device that kept its rate only
+opens that output again; the others play on.
 - Sound from the network (NDI, IP cameras, remote guests) keeps the normal allowance for
   blocks that come late: it is played 25 ms later than local sound, and does not click.
 - A busy computer may crackle with Low or Lowest (a block that misses the shorter wait):

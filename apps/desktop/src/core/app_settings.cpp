@@ -110,16 +110,24 @@ Result<void> AppSettings::load()
     m_data.monitorVolume =
         std::clamp(monitor.value(QStringLiteral("volume")).toDouble(1.0), 0.0, 1.0);
     setMonitorSource(monitor.value(QStringLiteral("source")).toString());
+    m_data.monitorExclusive = monitor.value(QStringLiteral("exclusive")).toBool(false);
     const QJsonObject masterOut = root.value(QStringLiteral("master_output")).toObject();
     setMasterOutput(masterOut.value(QStringLiteral("enabled")).toBool(false),
                     masterOut.value(QStringLiteral("device_id")).toString(),
                     masterOut.value(QStringLiteral("volume")).toDouble(1.0));
+    m_data.masterOutExclusive = masterOut.value(QStringLiteral("exclusive")).toBool(false);
 
     const QJsonObject display = root.value(QStringLiteral("display_output")).toObject();
     setDisplayOutput(display.value(QStringLiteral("screen")).toString(),
                      display.value(QStringLiteral("content")).toString(),
                      display.value(QStringLiteral("multiview_layout")).toString());
     m_data.keepDisplayAwake = root.value(QStringLiteral("keep_display_awake")).toBool(true);
+    m_data.exclusiveRefusedDevices.clear();
+    for (const QJsonValue& device : root.value(QStringLiteral("exclusive_refused_devices")).toArray()) {
+        if (device.isString() && !device.toString().isEmpty()) {
+            m_data.exclusiveRefusedDevices.append(device.toString());
+        }
+    }
     const QJsonObject start = root.value(QStringLiteral("start")).toObject();
     setWindowMode(start.value(QStringLiteral("window")).toString());
     m_data.openLastProject = start.value(QStringLiteral("open_last_project")).toBool(false);
@@ -167,6 +175,7 @@ Result<void> AppSettings::save() const
     monitor.insert(QStringLiteral("device_id"), m_data.monitorDeviceId);
     monitor.insert(QStringLiteral("volume"), m_data.monitorVolume);
     monitor.insert(QStringLiteral("source"), m_data.monitorSource);
+    monitor.insert(QStringLiteral("exclusive"), m_data.monitorExclusive);
 
     QJsonObject root;
     root.insert(QStringLiteral("version"), kFormatVersion);
@@ -177,12 +186,14 @@ Result<void> AppSettings::save() const
     root.insert(QStringLiteral("master_output"),
                 QJsonObject{{QStringLiteral("enabled"), m_data.masterOutEnabled},
                             {QStringLiteral("device_id"), m_data.masterOutDeviceId},
-                            {QStringLiteral("volume"), m_data.masterOutVolume}});
+                            {QStringLiteral("volume"), m_data.masterOutVolume},
+                            {QStringLiteral("exclusive"), m_data.masterOutExclusive}});
     root.insert(QStringLiteral("display_output"),
                 QJsonObject{{QStringLiteral("screen"), m_data.displayScreen},
                             {QStringLiteral("content"), m_data.displayContent},
                             {QStringLiteral("multiview_layout"), m_data.multiviewLayout}});
     root.insert(QStringLiteral("keep_display_awake"), m_data.keepDisplayAwake);
+    root.insert(QStringLiteral("exclusive_refused_devices"), QJsonArray::fromStringList(m_data.exclusiveRefusedDevices));
     root.insert(QStringLiteral("start"),
                 QJsonObject{{QStringLiteral("window"), m_data.windowMode},
                             {QStringLiteral("open_last_project"), m_data.openLastProject}});

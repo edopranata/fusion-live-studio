@@ -24,6 +24,9 @@ struct MediaDevice {
     // to the display name when the platform provides no id.
     QString id;
     QString displayName;
+    // An output that Windows can give one program alone (WASAPI exclusive mode), bypassing
+    // Windows' own mixer: audio::OutputSettings::exclusive. Never on other systems.
+    bool exclusiveCapable = false;
 
     bool operator==(const MediaDevice&) const = default;
 };

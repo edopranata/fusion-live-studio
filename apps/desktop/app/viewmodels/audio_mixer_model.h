@@ -77,6 +77,16 @@ class AudioMixerModel : public QAbstractListModel {
     Q_PROPERTY(int masterOutDeviceIndex READ masterOutDeviceIndex NOTIFY masterOutputChanged)
     // Master output and monitor on the same device: both are heard there.
     Q_PROPERTY(bool outputsShareDevice READ outputsShareDevice NOTIFY masterOutputChanged)
+    // Windows: the output's device opened exclusively (audio::OutputSettings::exclusive);
+    // ...Available: the chosen device can be (a device Windows lists by name, not ASIO).
+    Q_PROPERTY(bool monitorExclusive READ monitorExclusive NOTIFY monitorChanged)
+    Q_PROPERTY(bool monitorExclusiveAvailable READ monitorExclusiveAvailable NOTIFY monitorChanged)
+    Q_PROPERTY(bool masterOutExclusive READ masterOutExclusive NOTIFY masterOutputChanged)
+    Q_PROPERTY(bool masterOutExclusiveAvailable READ masterOutExclusiveAvailable NOTIFY masterOutputChanged)
+    // The chosen device did not keep its rate in exclusive mode: it plays shared (ticking the
+    // box again tries once more).
+    Q_PROPERTY(bool monitorExclusiveRefused READ monitorExclusiveRefused NOTIFY monitorChanged)
+    Q_PROPERTY(bool masterOutExclusiveRefused READ masterOutExclusiveRefused NOTIFY masterOutputChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(bool hasError READ hasError NOTIFY statusChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
@@ -138,6 +148,12 @@ public:
     [[nodiscard]] bool masterOutEnabled() const;
     [[nodiscard]] double masterOutVolume() const;
     [[nodiscard]] int masterOutDeviceIndex() const;
+    [[nodiscard]] bool monitorExclusive() const;
+    [[nodiscard]] bool monitorExclusiveAvailable() const;
+    [[nodiscard]] bool masterOutExclusive() const;
+    [[nodiscard]] bool masterOutExclusiveAvailable() const;
+    [[nodiscard]] bool monitorExclusiveRefused() const;
+    [[nodiscard]] bool masterOutExclusiveRefused() const;
     [[nodiscard]] bool outputsShareDevice() const;
     [[nodiscard]] QString statusText() const;
     [[nodiscard]] bool hasError() const;
@@ -172,6 +188,8 @@ public:
     Q_INVOKABLE void setMasterOutEnabled(bool enabled);
     Q_INVOKABLE void setMasterOutDeviceIndex(int index);
     Q_INVOKABLE void setMasterOutVolume(double volume);
+    Q_INVOKABLE void setMonitorExclusive(bool exclusive);
+    Q_INVOKABLE void setMasterOutExclusive(bool exclusive);
     Q_INVOKABLE void clearError();
     // Starts the integrated loudness again.
     Q_INVOKABLE void resetLoudness();
@@ -200,6 +218,14 @@ private:
     void applyMasterOutput(bool enabled, const QString& deviceId, double volume);
     [[nodiscard]] int deviceIndex(const QString& id) const;
     [[nodiscard]] QString deviceIdAt(int index) const;
+    // A listed device that can be opened exclusively (media::MediaDevice::exclusiveCapable).
+    [[nodiscard]] bool exclusiveCapable(const QString& id) const;
+    // Whether an output's Exclusive box stays ticked when it is switched or moved: not when it
+    // is switched off, nor on a device that cannot be exclusive.
+    [[nodiscard]] bool keepsExclusive(bool wasEnabled, const QString& previousId, bool enabled,
+                                      const QString& deviceId) const;
+    // Forgets a refused device (the Exclusive box ticked again): it is tried once more.
+    void retryExclusive(const QString& deviceId);
     bool updateChannel(const QString& inputId,
                        const std::function<void(application::ChannelAudio&)>& edit);
     bool updateBus(const QString& busName, const std::function<void(application::BusAudio&)>& edit);

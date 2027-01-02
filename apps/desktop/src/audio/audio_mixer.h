@@ -39,6 +39,9 @@ public:
     [[nodiscard]] const MonitorSettings& monitor() const { return m_monitor; }
     void setMasterOutput(const OutputSettings& output);
     [[nodiscard]] const OutputSettings& masterOutput() const { return m_masterOutput; }
+    // AudioEngine::setExclusiveRefused.
+    void setExclusiveRefused(const QStringList& deviceIds);
+    [[nodiscard]] const QStringList& exclusiveRefused() const { return m_exclusiveRefused; }
 
     // Stops the engine synchronously (application shutdown).
     void shutdown();
@@ -48,6 +51,8 @@ signals:
     void stateChanged();
     void monitorChanged();
     void masterOutputChanged();
+    // AudioEngine::exclusiveRefused (the device is already in exclusiveRefused()).
+    void exclusiveRefusedDevice(const QString& deviceId);
 
 private:
     void onProjectChanged();
@@ -59,6 +64,7 @@ private:
     QSet<QUuid> m_solo;
     MonitorSettings m_monitor;
     OutputSettings m_masterOutput;
+    QStringList m_exclusiveRefused;
     MixState m_state;
     int m_sampleRate = 0;
     bool m_shutDown = false;
