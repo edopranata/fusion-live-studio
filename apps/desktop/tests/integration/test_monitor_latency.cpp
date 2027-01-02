@@ -471,3 +471,87 @@ TEST(MonitorLatency, OutputSwitchedOnBesideAnotherDeviceIsNotLate)
         EXPECT_LT(median(monitor), 100.0);
     }
 }
+
+#ifdef __APPLE__
+// macOS only, as the engine's own latency calculation (onDoLatency).
+// A sink like osxaudiosink: its answer to a latency query adds a 200 ms ring buffer, which
+// is not a delay of its sound (an audio sink writes each block at its own place in the ring).
+gboolean (*g_fakeSinkQuery)(GstElement*, GstQuery*) = nullptr;
+
+gboolean slowSinkQuery(GstElement* sink, GstQuery* query)
+{
+    if (!g_fakeSinkQuery(sink, query)) {
+        return FALSE;
+    }
+    if (GST_QUERY_TYPE(query) == GST_QUERY_LATENCY) {
+        gboolean live = FALSE;
+        GstClockTime min = 0;
+        GstClockTime max = 0;
+        gst_query_parse_latency(query, &live, &min, &max);
+        gst_query_set_latency(query, live, min + 200 * GST_MSECOND, max);
+    }
+    return TRUE;
+}
+
+void slowSinkClassInit(gpointer klass, gpointer)
+{
+    GstElementClass* element = GST_ELEMENT_CLASS(klass);
+    g_fakeSinkQuery = element->query;
+    element->query = slowSinkQuery;
+}
+
+bool registerSlowSinkOnce()
+{
+    static const bool registered = []() {
+        GstElementFactory* fake = gst_element_factory_find("fakesink");
+        if (!fake) {
+            return false;
+        }
+        GstPluginFeature* loaded = gst_plugin_feature_load(GST_PLUGIN_FEATURE(fake));
+        gst_object_unref(fake);
+        if (!loaded) {
+            return false;
+        }
+        const GType parent = gst_element_factory_get_element_type(GST_ELEMENT_FACTORY(loaded));
+        gst_object_unref(loaded);
+        GTypeQuery query;
+        g_type_query(parent, &query);
+        const GType type = g_type_register_static_simple(parent, "FusionTestSlowSink", query.class_size, slowSinkClassInit,
+                                                         query.instance_size, nullptr, GTypeFlags(0));
+        return gst_element_register(nullptr, "fusiontestslowsink", GST_RANK_NONE, type) == TRUE;
+    }();
+    return registered;
+}
+
+// Outputs whose devices report a long buffer (osxaudiosink: 200 ms) must not play that much
+// later when the engine is built with them in it: on a rebuild (a latency setting changed,
+// user's check 2027-01-02 on a Maono P2 and the MacBook's speakers: the sound came late).
+TEST(MonitorLatency, DevicesWithLongBuffersAreNotLateAfterARebuild)
+{
+    ASSERT_TRUE(media::initializeGStreamer());
+    ASSERT_TRUE(registerSlowSinkOnce());
+    media::DeviceMonitor cameras(media::DeviceMonitor::Kind::Camera);
+    media::DeviceMonitor microphones(media::DeviceMonitor::Kind::AudioInput);
+    media::GstInputSourceFactory factory(&cameras, &microphones);
+    media::GstAudioEngine engine(factory.audioHub(), nullptr, QStringLiteral("fusiontestslowsink"));
+    engine.start(kSampleRate);
+    engine.setMasterOutput({true, {}, 1.0});
+    engine.setMonitor({true, {}, 1.0});
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.masterOutputActive() && engine.monitorActive(); }, kTimeoutMs));
+
+    engine.setLatency(audio::Latency::Low); // builds the engine anew, both outputs in it
+    ASSERT_TRUE(QTest::qWaitFor([&]() { return engine.masterOutputActive() && engine.monitorActive(); }, kTimeoutMs));
+    QTest::qWait(1000);
+
+    for (GstElement* sink : {engine.masterOutputSinkForTests(), engine.monitorSinkForTests()}) {
+        ASSERT_NE(sink, nullptr);
+        const GstClockTime given = gst_base_sink_get_latency(GST_BASE_SINK(sink));
+        std::cout << "  latency given to " << GST_OBJECT_NAME(sink) << " after a rebuild on Low: "
+                  << static_cast<double>(given) / GST_MSECOND << " ms\n";
+        gst_object_unref(sink);
+        ASSERT_TRUE(GST_CLOCK_TIME_IS_VALID(given));
+        EXPECT_LE(given, 40 * GST_MSECOND); // Low: 35 ms; with the devices' buffers 235 ms
+    }
+    engine.stopBlocking();
+}
+#endif
