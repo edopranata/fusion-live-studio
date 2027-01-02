@@ -4,6 +4,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
+Sixth pre-release: a refreshed look across the application with a more precise audio mixer
+(a dB field under every fader, peak-hold meters and clip lamps, strips that line up), new
+transitions on Program (fade through black, push, cover, uncover, zoom), an *Audio latency*
+setting with Low (about 35 ms) and Lowest (about 15 ms, for ASIO), WASAPI exclusive outputs
+on Windows, and fixes for outputs that came late after the audio engine was built again
+(macOS), sound outputs that held the application while they opened (Windows) and ASIO
+drivers that were no longer installed.
+
 ### Added
 - Transitions on Program, chosen under *Type* in the Transition panel and run by AUTO or the
   T-bar: **Fade through black**, **Push**, **Cover** and **Uncover** (each left, right, up
@@ -73,8 +83,6 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - `--screenshot-open settings[:page]` or `--screenshot-open add-input`, with `--screenshot`:
   opens the dialog first, to picture it (documentation); `--screenshot-size <w>x<h>` sets
   the window's size, to check small screens.
-
-### Fixed
 
 ### Fixed
 - Tests: `AudioEngineTest.LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance` read the
