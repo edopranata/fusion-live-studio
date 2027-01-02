@@ -5,6 +5,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Transitions on Program, chosen under *Type* in the Transition panel and run by AUTO or the
+  T-bar: **Fade through black**, **Push** left, right, up and down, **Zoom in** and **Zoom
+  out**, besides Fade and Cut. They move as a slideshow's pictures do (slow at the start and
+  the end; a zoom in grows from 30 % of the size; a zoom out shrinks Program into the middle
+  and fades it, uncovering Preview). The compositor moves and scales the two pictures itself, so a
+  transition costs no more than a fade. The T-bar now moves the chosen transition (a fade when
+  Cut is chosen); a document's pages fade with any transition but Cut. Stored in the project
+  as `fade_black`, `push_left` … `zoom_out`: an older version of Fusion does not open a
+  project that uses one.
 - Settings › Application › Sound › *Audio latency*: **Normal** (the outputs play the mix
   about 55 ms after its sound, as before) or **Low** (about 35 ms: the mixers wait 20 ms,
   not 30, for late blocks, mix in 5 ms blocks, and the output devices get 5 ms, not 10, to

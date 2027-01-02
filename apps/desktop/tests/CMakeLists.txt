@@ -46,6 +46,7 @@ add_executable(fusion_unit_tests
     unit/inputs/test_input_manager.cpp
     unit/inputs/test_page_keys.cpp
     unit/switcher/test_switcher.cpp
+    unit/switcher/test_transition_look.cpp
     unit/scenes/test_scene_manager.cpp
     unit/audio/test_audio_mixer.cpp
     unit/audio/test_channel_dsp.cpp

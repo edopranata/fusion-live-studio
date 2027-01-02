@@ -26,10 +26,15 @@ application::ProjectSettings settings()
 
 TEST(TransitionSettings, TypeNamesRoundTrip)
 {
-    for (const TransitionType type : {TransitionType::Cut, TransitionType::Fade}) {
+    ASSERT_EQ(application::transitionTypes().size(), 9u);
+    for (const TransitionType type : application::transitionTypes()) {
         EXPECT_EQ(application::transitionTypeFromName(application::transitionTypeName(type)), type);
     }
-    EXPECT_FALSE(application::transitionTypeFromName(QStringLiteral("wipe")).has_value());
+    // The names of a slideshow's transitions, as stored.
+    EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("fade_black")), TransitionType::FadeThroughBlack);
+    EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("push_left")), TransitionType::PushLeft);
+    EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("zoom_in")), TransitionType::ZoomIn);
+    EXPECT_FALSE(application::transitionTypeFromName(QStringLiteral("wipe_left")).has_value());
 }
 
 TEST(TransitionSettings, DurationLimits)

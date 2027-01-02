@@ -7,6 +7,7 @@
 #include "gstreamer/gst_utils.h"
 #include "gstreamer/picture_placer.h"
 #include "gstreamer/sample_hub.h"
+#include "switcher/transition_look.h"
 
 #include <QMetaObject>
 
@@ -18,6 +19,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -33,6 +36,20 @@ constexpr auto kModule = "media.program";
 constexpr auto kStateChangeFailed = "fusion-state-change-failed";
 constexpr std::size_t kSlotCount = 2;
 
+// What a slot's compositor pad shows: its opacity, place, size (0: the whole frame) and
+// place in the stack (the background is 0, slot i is i + 1; a transition's upper picture,
+// mostly the new one, goes above the other).
+struct PadLook {
+    double alpha = 0.0;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    guint zorder = 0;
+
+    bool operator==(const PadLook&) const = default;
+};
+
 } // namespace
 
 struct GstProgramOutput::Shared {
@@ -45,6 +62,7 @@ struct GstProgramOutput::Shared {
         GstPad* pad = nullptr;        // compositor sink pad; owned reference
         GstCaps* caps = nullptr;      // caps last set on appSrc; owned reference
         application::PicturePlacement placement; // of the input
+        std::optional<PadLook> applied;          // last set on pad (onSamplesSelected)
     };
 
     std::mutex mutex;
@@ -192,47 +210,79 @@ void onSamplesSelected(GstAggregator*, GstSegment*, guint64, guint64, guint64, G
         ready[i] = !slot.input.isNull() && current && GST_BUFFER_OFFSET(current) == slot.generation;
     }
 
-    std::array<double, kSlotCount> alpha{};
+    // Every slot hidden, in its own place in the stack; the pictures shown are set below.
+    std::array<PadLook, kSlotCount> looks{};
+    for (std::size_t i = 0; i < kSlotCount; ++i) {
+        looks[i].zorder = static_cast<guint>(i + 1);
+    }
+    const int frameWidth = shared->format.width;
+    const int frameHeight = shared->format.height;
+    const auto show = [&](int slot, const switcher::PictureLook& look, bool onTop) {
+        PadLook& pad = looks[static_cast<std::size_t>(slot)];
+        pad.alpha = look.alpha;
+        pad.x = static_cast<int>(std::lround(look.x * frameWidth));
+        pad.y = static_cast<int>(std::lround(look.y * frameHeight));
+        if (look.scale != 1.0) {
+            pad.width = std::max(2, static_cast<int>(std::lround(look.scale * frameWidth)));
+            pad.height = std::max(2, static_cast<int>(std::lround(look.scale * frameHeight)));
+        }
+        if (onTop) {
+            pad.zorder = static_cast<guint>(kSlotCount + 1);
+        }
+    };
+
     const switcher::ProgramState& state = shared->state;
     if (state.transition) {
         const switcher::ActiveTransition& transition = *state.transition;
         const int from = shared->slotOf(transition.from);
         const int to = shared->slotOf(transition.to);
         const double progress = switcher::transitionProgress(transition, switcher::Clock::now());
+        const switcher::TransitionLook look = switcher::transitionLook(transition.type, progress);
         const bool fromReady = from >= 0 && ready[static_cast<std::size_t>(from)];
         const bool toReady = to >= 0 && ready[static_cast<std::size_t>(to)];
         if (fromReady && toReady) {
-            // Upper layer with alpha a over an opaque lower layer gives a*upper + (1-a)*lower.
-            if (to > from) {
-                alpha[static_cast<std::size_t>(from)] = 1.0;
-                alpha[static_cast<std::size_t>(to)] = progress;
-            } else {
-                alpha[static_cast<std::size_t>(to)] = 1.0;
-                alpha[static_cast<std::size_t>(from)] = 1.0 - progress;
-            }
+            show(from, look.from, look.fromOnTop);
+            show(to, look.to, !look.fromOnTop);
         } else if (toReady) {
-            alpha[static_cast<std::size_t>(to)] = progress; // from black
+            show(to, look.to, true); // from black
         } else if (fromReady) {
-            alpha[static_cast<std::size_t>(from)] = 1.0;
+            show(from, switcher::PictureLook{}, false); // until the new picture arrives
         }
     } else {
         const int program = shared->slotOf(state.program);
         if (program >= 0 && ready[static_cast<std::size_t>(program)]) {
-            alpha[static_cast<std::size_t>(program)] = 1.0;
+            show(program, switcher::PictureLook{}, false);
             if (const int fallback = shared->slotOf(shared->fallback); fallback >= 0) {
                 shared->routes[static_cast<std::size_t>(fallback)].input = QUuid();
             }
             shared->fallback = QUuid();
         } else if (const int fallback = shared->slotOf(shared->fallback);
                    fallback >= 0 && ready[static_cast<std::size_t>(fallback)]) {
-            alpha[static_cast<std::size_t>(fallback)] = 1.0;
+            show(fallback, switcher::PictureLook{}, false);
         }
     }
 
+    // Only what changed: a new zorder makes the compositor sort its pads again.
     for (std::size_t i = 0; i < kSlotCount; ++i) {
-        if (GstPad* pad = shared->routes[i].pad) {
-            g_object_set(pad, "alpha", alpha[i], nullptr);
+        Slot& slot = shared->routes[i];
+        if (!slot.pad) {
+            continue;
         }
+        const PadLook& want = looks[i];
+        const std::optional<PadLook> had = slot.applied;
+        if (!had || had->alpha != want.alpha) {
+            g_object_set(slot.pad, "alpha", want.alpha, nullptr);
+        }
+        if (!had || had->x != want.x || had->y != want.y) {
+            g_object_set(slot.pad, "xpos", want.x, "ypos", want.y, nullptr);
+        }
+        if (!had || had->width != want.width || had->height != want.height) {
+            g_object_set(slot.pad, "width", want.width, "height", want.height, nullptr);
+        }
+        if (!had || had->zorder != want.zorder) {
+            g_object_set(slot.pad, "zorder", want.zorder, nullptr);
+        }
+        slot.applied = want;
     }
 }
 

@@ -173,6 +173,69 @@ TEST_F(ProgramOutputTest, FadeBlendsFromProgramToPreview)
     EXPECT_LE(meanLevel(m_output->lastFrame()), 40);
 }
 
+// The other transitions move or scale the pictures in the compositor; held halfway (as by
+// the T-bar) each shows its own mix of the two.
+TEST_F(ProgramOutputTest, PushZoomAndFadeThroughBlackPlaceBothPictures)
+{
+    const QUuid white = addPattern(QStringLiteral("white"));
+    const QUuid black = addPattern(QStringLiteral("black"));
+    ASSERT_TRUE(startOutput());
+    m_output->setState(ProgramState{white, std::nullopt});
+    ASSERT_GE(waitForLevel(200, 255), 0);
+
+    const auto grey = [&](double fx, double fy, int low, int high) {
+        return QTest::qWaitFor(
+            [&]() {
+                const QImage image = m_output->lastFrame().toImage();
+                if (image.isNull()) {
+                    return false;
+                }
+                const int level = qGray(image.pixel(static_cast<int>(fx * image.width()),
+                                                    static_cast<int>(fy * image.height())));
+                return level >= low && level <= high;
+            },
+            3000);
+    };
+    const auto hold = [&](application::TransitionType type, double position) {
+        m_output->setState(ProgramState{
+            white, ActiveTransition{white, black, type, Clock::now(), std::chrono::milliseconds(1000), position}});
+    };
+
+    using application::TransitionType;
+    hold(TransitionType::PushLeft, 0.5); // white goes out to the left, black comes in
+    EXPECT_TRUE(grey(0.25, 0.5, 200, 255)) << "push left: Program in the left half";
+    EXPECT_TRUE(grey(0.75, 0.5, 0, 40)) << "push left: Preview in the right half";
+    hold(TransitionType::PushRight, 0.5);
+    EXPECT_TRUE(grey(0.25, 0.5, 0, 40)) << "push right";
+    EXPECT_TRUE(grey(0.75, 0.5, 200, 255));
+    hold(TransitionType::PushUp, 0.5);
+    EXPECT_TRUE(grey(0.5, 0.25, 200, 255)) << "push up";
+    EXPECT_TRUE(grey(0.5, 0.75, 0, 40));
+    hold(TransitionType::PushDown, 0.5);
+    EXPECT_TRUE(grey(0.5, 0.25, 0, 40)) << "push down";
+    EXPECT_TRUE(grey(0.5, 0.75, 200, 255));
+
+    hold(TransitionType::ZoomIn, 0.5); // black at 65 % in the middle, over white
+    EXPECT_TRUE(grey(0.5, 0.5, 0, 40)) << "zoom: Preview in the middle";
+    EXPECT_TRUE(grey(0.05, 0.05, 200, 255)) << "zoom: Program around it";
+    hold(TransitionType::ZoomOut, 0.5); // white at 65 % in the middle, over black
+    EXPECT_TRUE(grey(0.5, 0.5, 200, 255)) << "zoom out: Program in the middle, on top";
+    EXPECT_TRUE(grey(0.05, 0.05, 0, 40)) << "zoom out: Preview around it";
+
+    hold(TransitionType::FadeThroughBlack, 0.5);
+    EXPECT_GE(waitForLevel(0, 40), 0) << "fade through black: black halfway";
+    hold(TransitionType::FadeThroughBlack, 0.25);
+    EXPECT_GE(waitForLevel(90, 170), 0) << "fade through black: Program half faded";
+
+    // Over: Preview whole, in its place (no offset or size left on the pad).
+    m_output->setState(ProgramState{black, std::nullopt});
+    EXPECT_TRUE(grey(0.05, 0.05, 0, 40));
+    EXPECT_TRUE(grey(0.95, 0.95, 0, 40));
+    m_output->setState(ProgramState{white, std::nullopt});
+    EXPECT_TRUE(grey(0.05, 0.05, 200, 255)) << "white whole again";
+    EXPECT_TRUE(grey(0.95, 0.95, 200, 255));
+}
+
 TEST_F(ProgramOutputTest, SwitchNeverShowsStaleInput)
 {
     const QUuid white = addPattern(QStringLiteral("white"));
