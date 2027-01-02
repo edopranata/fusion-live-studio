@@ -70,6 +70,17 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   was found again by asking WASAPI for every endpoint on the UI thread (a USB sound card has
   many), and the Program view stood still meanwhile. A Windows sound device is opened by its
   endpoint id as listed (now 1–3 ms).
+- Audio (macOS): the outputs were about 200 ms late whenever the audio engine was built with
+  them in it, as after a change of the *Audio latency* setting (a Maono P2 and the MacBook's
+  speakers were given 235 ms on Low, not 35). GStreamer works out the pipeline's latency by
+  asking its sinks, and osxaudiosink adds its 200 ms ring buffer to its answer. On macOS the
+  engine now works it out itself, as for an output that joins the running mix: the sound that
+  comes to each output plus its deadline. The log names it ("The outputs play the mix 35.0 ms
+  after its sound").
+- ASIO (Windows): a driver that is no longer installed (only its name left in the registry,
+  as after a driver update) is not listed any more. Chosen as an output, it failed to open
+  again and again ("Master output unavailable", retried every 30 s); the log now names it
+  ("not installed (only its name is registered): …").
 
 ## [0.5.0] - 2027-01-01
 
