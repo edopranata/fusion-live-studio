@@ -20,7 +20,7 @@ struct PictureLook {
 struct TransitionLook {
     PictureLook from;
     PictureLook to;
-    bool fromOnTop = false; // a zoom out: the old picture shrinks over the new one
+    bool fromOnTop = false; // uncover, zoom out: the old picture moves over the new one
 
     bool operator==(const TransitionLook&) const = default;
 };

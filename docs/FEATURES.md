@@ -25,7 +25,7 @@ Full requirement lists per module are in the master specification
 | Inputs: capture of a whole screen | M7+ | Planned | Windows: see M7j |
 | Live Switcher: Preview/Program, CUT, AUTO fade, T-bar, transition duration, shortcuts | M3 | Done | Program rendered by a GStreamer compositor at project format; Enter = Cut, Space = Auto, 1–9 = Preview; tally on tiles; T-bar moves the chosen transition by hand (M9) |
 | Program output frame-rate monitoring | M3 | Done | Measured vs. target fps in the status bar; warning after 2 s below 90 % |
-| Transitions: fade through black, push (4 directions), zoom in, zoom out | M3+ | Done (needs the user's check in the app) | Chosen under *Type*; AUTO and the T-bar; `ProgramOutputTest.PushZoomAndFadeThroughBlackPlaceBothPictures` |
+| Transitions: fade through black, push, cover and uncover (4 directions each), zoom in, zoom out | M3+ | Done (needs the user's check in the app) | Chosen under *Type*; AUTO and the T-bar; `ProgramOutputTest.PushZoomAndFadeThroughBlackPlaceBothPictures` |
 | Transitions: wipe, stinger | M3+ | Planned | A wipe needs a cropped picture per frame (the compositor cannot crop) |
 | Multiview (Preview, Program, every input; labels, tally, audio meters, status) | M7b | Done (external display needs hardware validation) | *View* menu; layouts Standard and Grid; fullscreen on a chosen display or in a window |
 | Keep the display awake (no screensaver or display sleep while the app runs) | M7b | Done on macOS (checked with `pmset -g assertions`); Windows and Linux need validation | On by default; *View › Keep Display Awake* |

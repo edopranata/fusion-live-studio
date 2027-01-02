@@ -57,7 +57,7 @@ version 1 are upgraded when opened.
 
 | Column | Type | Notes |
 |---|---|---|
-| transition_type | TEXT NOT NULL DEFAULT 'fade' | `cut`, `fade`, `fade_black`, `push_left`, `push_right`, `push_up`, `push_down`, `zoom_in` or `zoom_out`; transition run by AUTO and the T-bar |
+| transition_type | TEXT NOT NULL DEFAULT 'fade' | `cut`, `fade`, `fade_black`, `push_…`, `cover_…`, `uncover_…` (each `left`, `right`, `up`, `down`), `zoom_in` or `zoom_out`; transition run by AUTO and the T-bar |
 | transition_duration_ms | INTEGER NOT NULL DEFAULT 1000 | 100–10000 (validated in code) |
 
 Files with schema version 2 are upgraded when opened and get a one-second fade.

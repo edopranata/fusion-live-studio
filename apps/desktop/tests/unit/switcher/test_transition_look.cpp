@@ -69,6 +69,35 @@ TEST(TransitionLook, PushesMoveBothPicturesSideBySide)
     EXPECT_LT(-transitionLook(TransitionType::PushLeft, 0.1).from.x, 0.1);
 }
 
+TEST(TransitionLook, CoverSlidesThePreviewInAndUncoverSlidesTheProgramOut)
+{
+    const struct {
+        TransitionType cover;
+        TransitionType uncover;
+        double dx;
+        double dy; // where Program goes on an uncover (and where Preview comes from, reversed, on a cover)
+    } directions[] = {
+        {TransitionType::CoverLeft, TransitionType::UncoverLeft, -1.0, 0.0},
+        {TransitionType::CoverRight, TransitionType::UncoverRight, 1.0, 0.0},
+        {TransitionType::CoverUp, TransitionType::UncoverUp, 0.0, -1.0},
+        {TransitionType::CoverDown, TransitionType::UncoverDown, 0.0, 1.0},
+    };
+    for (const auto& d : directions) {
+        const TransitionLook cover = transitionLook(d.cover, 0.5);
+        EXPECT_EQ(cover.from, PictureLook{}) << "Program stays where it is";
+        EXPECT_FALSE(cover.fromOnTop);
+        EXPECT_DOUBLE_EQ(cover.to.x, -0.5 * d.dx) << "Preview half way in";
+        EXPECT_DOUBLE_EQ(cover.to.y, -0.5 * d.dy);
+        const TransitionLook uncover = transitionLook(d.uncover, 0.5);
+        EXPECT_EQ(uncover.to, PictureLook{}) << "Preview stays where it is";
+        EXPECT_TRUE(uncover.fromOnTop) << "Program slides over it";
+        EXPECT_DOUBLE_EQ(uncover.from.x, 0.5 * d.dx) << "Program half way out";
+        EXPECT_DOUBLE_EQ(uncover.from.y, 0.5 * d.dy);
+        EXPECT_DOUBLE_EQ(std::abs(transitionLook(d.uncover, 1.0).from.x) + std::abs(transitionLook(d.uncover, 1.0).from.y), 1.0)
+            << "out of the frame at the end";
+    }
+}
+
 TEST(TransitionLook, ZoomGrowsFromTheMiddle)
 {
     const TransitionLook start = transitionLook(TransitionType::ZoomIn, 0.0);

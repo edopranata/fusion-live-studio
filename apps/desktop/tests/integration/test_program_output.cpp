@@ -215,6 +215,13 @@ TEST_F(ProgramOutputTest, PushZoomAndFadeThroughBlackPlaceBothPictures)
     EXPECT_TRUE(grey(0.5, 0.25, 0, 40)) << "push down";
     EXPECT_TRUE(grey(0.5, 0.75, 200, 255));
 
+    hold(TransitionType::CoverUp, 0.5); // black comes up over white, which stays
+    EXPECT_TRUE(grey(0.5, 0.25, 200, 255)) << "cover up: Program in the upper half";
+    EXPECT_TRUE(grey(0.5, 0.75, 0, 40)) << "cover up: Preview in the lower half";
+    hold(TransitionType::UncoverRight, 0.5); // white goes out to the right, over black
+    EXPECT_TRUE(grey(0.25, 0.5, 0, 40)) << "uncover right: Preview in the left half";
+    EXPECT_TRUE(grey(0.75, 0.5, 200, 255)) << "uncover right: Program in the right half";
+
     hold(TransitionType::ZoomIn, 0.5); // black at 65 % in the middle, over white
     EXPECT_TRUE(grey(0.5, 0.5, 0, 40)) << "zoom: Preview in the middle";
     EXPECT_TRUE(grey(0.05, 0.05, 200, 255)) << "zoom: Program around it";

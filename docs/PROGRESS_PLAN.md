@@ -588,13 +588,15 @@ a later change.
   the PDF and PowerPoint" inputs: those of a slideshow): `TransitionType::FadeThroughBlack`,
   `PushLeft` / `PushRight` / `PushUp` / `PushDown`, `ZoomIn` (names as a slideshow's,
   `transitionTypes()`), `ZoomOut` (user's request at the first check: Program shrinks into
-  the middle and fades, over Preview; `TransitionLook::fromOnTop`); `switcher::transitionLook` (pure: each picture's alpha, place and
+  the middle and fades, over Preview; `TransitionLook::fromOnTop`), `CoverLeft` … `CoverDown`
+  (Preview slides in over Program, which stays) and `UncoverLeft` … `UncoverDown` (Program
+  slides out over Preview; the PowerPoint transitions closest to a wipe without cropping); `switcher::transitionLook` (pure: each picture's alpha, place and
   size at a progress, eased as `slideshow::composeSlides`); `GstProgramOutput`'s
   samples-selected handler sets the pads' `alpha`, `xpos`/`ypos`, `width`/`height` and
   `zorder` (the new picture on top), only when they change. The T-bar moves the chosen
   type (Cut: a fade, as before); document pages fade for any type but Cut. No migration
   (`transition_type` is text); an older version does not open a project with a new type.
-  Wipe is left out: the compositor cannot crop a pad. Tests: `TransitionLook.*` (5),
+  Wipe is left out: the compositor cannot crop a pad. Tests: `TransitionLook.*` (6),
   `TransitionSettings.TypeNamesRoundTrip`, `SwitcherTest.TBarMovesTheTransitionByHand`
   (extended), `ProgramOutputTest.PushZoomAndFadeThroughBlackPlaceBothPictures`.
   Implemented; needs the user's check in the app.

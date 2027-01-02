@@ -26,7 +26,7 @@ application::ProjectSettings settings()
 
 TEST(TransitionSettings, TypeNamesRoundTrip)
 {
-    ASSERT_EQ(application::transitionTypes().size(), 9u);
+    ASSERT_EQ(application::transitionTypes().size(), 17u);
     for (const TransitionType type : application::transitionTypes()) {
         EXPECT_EQ(application::transitionTypeFromName(application::transitionTypeName(type)), type);
     }
@@ -34,6 +34,8 @@ TEST(TransitionSettings, TypeNamesRoundTrip)
     EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("fade_black")), TransitionType::FadeThroughBlack);
     EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("push_left")), TransitionType::PushLeft);
     EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("zoom_in")), TransitionType::ZoomIn);
+    EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("cover_up")), TransitionType::CoverUp);
+    EXPECT_EQ(application::transitionTypeFromName(QStringLiteral("uncover_down")), TransitionType::UncoverDown);
     EXPECT_FALSE(application::transitionTypeFromName(QStringLiteral("wipe_left")).has_value());
 }
 

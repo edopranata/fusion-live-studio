@@ -19,6 +19,14 @@ enum class TransitionType {
     PushRight,
     PushUp,
     PushDown,
+    CoverLeft, // Preview slides in to the left over Program, which stays.
+    CoverRight,
+    CoverUp,
+    CoverDown,
+    UncoverLeft, // Program slides out to the left, uncovering Preview, which stays.
+    UncoverRight,
+    UncoverUp,
+    UncoverDown,
     ZoomIn,  // Preview grows from the middle over Program.
     ZoomOut, // Program shrinks into the middle and fades, uncovering Preview.
 };
