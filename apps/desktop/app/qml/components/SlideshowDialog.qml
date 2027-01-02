@@ -282,7 +282,18 @@ FlatDialog {
                         readonly property bool chosen: index === root.selected
                         width: list.width
                         height: 48
-                        color: chosen ? Theme.accent : rowMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                        color: chosen ? Theme.tint(Theme.accent, 0.18) : rowMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                        // Chosen: a blue tint and a bar at the left, as in Add Input and the settings' page list.
+                        Rectangle {
+                            visible: row.chosen
+                            width: 3
+                            height: parent.height - 10
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            radius: 1.5
+                            color: Theme.accent
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -291,7 +302,7 @@ FlatDialog {
                             spacing: 10
                             Text {
                                 text: row.index + 1
-                                color: row.chosen ? "#ffffff" : Theme.textSecondary
+                                color: Theme.textSecondary
                                 font.pixelSize: Theme.fontSmall
                                 font.family: Theme.monoFont
                                 Layout.preferredWidth: 24
@@ -315,14 +326,15 @@ FlatDialog {
                                 text: row.name
                                 textFormat: Text.PlainText
                                 elide: Text.ElideMiddle
-                                color: row.chosen ? "#ffffff" : Theme.textPrimary
+                                color: Theme.textPrimary
                                 font.pixelSize: Theme.fontNormal
+                                font.bold: row.chosen
                             }
                             Icon {
                                 visible: row.picture.length > 0
                                 name: "sliders-horizontal"
                                 size: 12
-                                color: row.chosen ? "#ffffff" : Theme.textSecondary
+                                color: Theme.textSecondary
                                 HoverHandler { id: placedHover }
                                 ToolTip.visible: placedHover.hovered
                                 ToolTip.delay: 400
@@ -331,7 +343,7 @@ FlatDialog {
                             Text {
                                 text: row.durationMs > 0 ? root.secondsText(Math.round(row.durationMs / 100))
                                                          : qsTr("default")
-                                color: row.chosen ? "#ffffff" : row.durationMs > 0 ? Theme.textPrimary : Theme.textSecondary
+                                color: row.durationMs > 0 ? Theme.textPrimary : Theme.textSecondary
                                 font.pixelSize: Theme.fontSmall
                             }
                         }

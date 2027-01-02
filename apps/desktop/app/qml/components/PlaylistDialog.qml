@@ -171,7 +171,18 @@ FlatDialog {
                     readonly property bool chosen: index === root.selected
                     width: list.width
                     height: 32
-                    color: chosen ? Theme.accent : rowMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                    color: chosen ? Theme.tint(Theme.accent, 0.18) : rowMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                    // Chosen: a blue tint and a bar at the left, as in Add Input and the settings' page list.
+                    Rectangle {
+                        visible: row.chosen
+                        width: 3
+                        height: parent.height - 10
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        radius: 1.5
+                        color: Theme.accent
+                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -180,7 +191,7 @@ FlatDialog {
                         spacing: 10
                         Text {
                             text: row.index + 1
-                            color: row.chosen ? "#ffffff" : Theme.textSecondary
+                            color: Theme.textSecondary
                             font.pixelSize: Theme.fontSmall
                             font.family: Theme.monoFont
                             Layout.preferredWidth: 28
@@ -189,20 +200,21 @@ FlatDialog {
                         Icon {
                             name: row.found ? "volume-2" : "triangle-alert"
                             size: 14
-                            color: row.chosen ? "#ffffff" : row.found ? Theme.textSecondary : Theme.warning
+                            color: row.found ? Theme.textSecondary : Theme.warning
                         }
                         Text {
                             Layout.fillWidth: true
                             text: row.name
                             textFormat: Text.PlainText
                             elide: Text.ElideMiddle
-                            color: row.chosen ? "#ffffff" : Theme.textPrimary
+                            color: Theme.textPrimary
                             font.pixelSize: Theme.fontNormal
+                            font.bold: row.chosen
                         }
                         Text {
                             visible: !row.found
                             text: qsTr("not found; skipped")
-                            color: row.chosen ? "#ffffff" : Theme.warning
+                            color: Theme.warning
                             font.pixelSize: Theme.fontSmall
                         }
                     }

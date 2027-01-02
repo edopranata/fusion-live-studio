@@ -54,7 +54,8 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   exclusive). Design tokens in `Theme.qml` (`radiusLarge`, `onColor`, `solo`, meter colours,
   `tint()`); Lucide icons `cast`, `video`, `maximize`, `headphones` added. Dialogs have a title and buttons set off by thin lines; the Settings
   window shows each group as a card, and its page list, like the categories and the chosen
-  device of Add Input, marks the choice with a blue tint and bar. The transition panel has quick
+  device of Add Input and the lists of the Playlist and Slideshow dialogs, marks the choice
+  with a blue tint and bar (the texts keep their colours, a missing file stays yellow). The transition panel has quick
   choices of the duration (0.5 s, 1 s, 2 s) under the Duration stepper; the one in use is lit.
   On a small screen (1366×768) the monitors give way so the mixer shows whole, with faders
   of a usable length; where there is still too little room, the mixer scrolls instead of
