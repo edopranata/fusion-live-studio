@@ -3,7 +3,7 @@
 Last updated: 2027-01-02
 
 **Current milestone:** M9 (optimization and release); version 0.1.0 published as a
-pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25, 0.4.0 prepared on 2026-12-28, 0.5.0 published on 2027-01-01, 0.6.0 prepared on 2027-01-02. The notes below on M7 parts are from 2026-12-12/13.
+pre-release on 2026-12-14, 0.2.0 (first Windows installer) prepared on 2026-12-16, 0.3.0 published on 2026-12-25, 0.4.0 prepared on 2026-12-28, 0.5.0 published on 2027-01-01, 0.6.0 published on 2027-01-02, 0.6.1 (fixes) prepared on 2027-01-02. The notes below on M7 parts are from 2026-12-12/13.
 
 M7l (documents): drag and drop, the PDF input with its page bar and
 the PowerPoint input are implemented and need a check in the native app. M7k (picture of an input: fit, fill, stretch, crop): done, checked by
@@ -976,6 +976,11 @@ a later change.
   Lucide icons, WebP) and texts for credits, shared cameras, window capture on Windows,
   master output, delay and sound offset per input (English, Indonesian). The tag
   `desktop-v0.3.0` follows after the user's approval.
+- Release 0.6.1 prepared (user request 2027-01-02, fixes only, after #116 and #117):
+  version 0.6.1 in `apps/desktop/CMakeLists.txt` and the website package; the changelog's
+  fixes since 0.6.0 in one `[0.6.1]` section with a summary (ASIO drivers of unplugged sound
+  cards on Windows, a browser input's sound before its first picture). No new screenshot or
+  website texts. The tag `desktop-v0.6.1` follows once the release pull request is merged.
 - Release 0.6.0 prepared (user request 2027-01-02, after the Windows work up to #114):
   version 0.6.0 in `apps/desktop/CMakeLists.txt` and the website package; the changelog's
   work since 0.5.0 in one `[0.6.0]` section with a summary. Website and README: a new
