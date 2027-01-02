@@ -106,7 +106,7 @@ FlatDialog {
                     Layout.fillWidth: true
                     implicitHeight: 30
                     radius: Theme.radius
-                    color: navItem.selected ? Theme.surfaceHover
+                    color: navItem.selected ? Theme.tint(Theme.accent, 0.16)
                          : navHover.hovered ? Theme.surfaceRaised : "transparent"
 
                     Rectangle {

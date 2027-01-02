@@ -123,6 +123,17 @@ ApplicationWindow {
             showNormal()
     }
 
+    // --screenshot-open: a dialog to picture ("settings", "settings:<page>", "add-input").
+    function openForScreenshot(what) {
+        const name = String(what)
+        if (name === "settings" || name.startsWith("settings:"))
+            settingsWindow.openAt(name.length > 9 ? name.substring(9) : "app")
+        else if (name === "add-input")
+            inputsPanel.openAddInput()
+        else
+            console.warn("--screenshot-open: unknown dialog", name)
+    }
+
     // Puts every divider back where it is at start (a dragged divider has lost its binding).
     function resetPanels() {
         monitorRow.SplitView.preferredHeight = Qt.binding(() => monitorRow.defaultHeight)
@@ -531,6 +542,7 @@ ApplicationWindow {
                 OutputButton {
                     readonly property var vm: window.outputViewModel
                     label: qsTr("STREAM")
+                    onColor: Theme.previewTally
                     enabled: window.projectViewModel.hasProject
                     mode: vm.streamState === "live" ? "on"
                          : (vm.streamState === "connecting" || vm.streamState === "reconnecting"
@@ -590,6 +602,8 @@ ApplicationWindow {
                 OutputButton {
                     readonly property var ndi: window.ndiOutputModel
                     label: qsTr("NDI")
+                    iconName: "cast"
+                    onColor: Theme.accent
                     enabled: window.projectViewModel.hasProject
                     mode: ndi.state === "on" ? "on" : ndi.state === "starting" ? "busy"
                          : ndi.state === "error" ? "error" : "off"
@@ -604,6 +618,8 @@ ApplicationWindow {
                     readonly property var camera: window.virtualCameraModel
                     visible: camera.supportedSystem
                     label: qsTr("CAMERA")
+                    iconName: "video"
+                    onColor: Theme.accent
                     enabled: window.projectViewModel.hasProject
                     mode: camera.state === "on" ? "on" : camera.state === "starting" ? "busy"
                          : camera.state === "error" ? "error" : "off"
@@ -623,6 +639,7 @@ ApplicationWindow {
                     // Re-evaluated when displays are added or removed.
                     readonly property int targetIndex: (output.screens, output.externalScreenIndex(window.screen.name))
                     label: qsTr("FULLSCREEN")
+                    iconName: "maximize"
                     enabled: window.projectViewModel.hasProject && (output.active || targetIndex >= 0)
                     mode: output.active ? "on" : "off"
                     onColor: Theme.accent
@@ -633,13 +650,11 @@ ApplicationWindow {
                                    : qsTr("Connect a second display for a fullscreen Program output")
                     onClicked: output.active ? output.close() : output.openFullscreen(targetIndex, "program")
                 }
-                FlatButton {
-                    implicitHeight: 28
-                    text: qsTr("PTZ")
-                    font.bold: true
+                OutputButton {
+                    label: qsTr("PTZ")
+                    iconName: "move"
                     onClicked: ptzWindow.showController()
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Open the PTZ Controller (View → PTZ Controller)")
+                    toolTipText: qsTr("Open the PTZ Controller (View → PTZ Controller)")
                 }
 
                 HeaderClock {
@@ -672,13 +687,17 @@ ApplicationWindow {
                 // As high as the pictures need at this width, so no empty bands around them;
                 // the panels below get the rest. The dividers can still be dragged.
                 SplitView.preferredHeight: defaultHeight
-                SplitView.minimumHeight: 360 // transition controls and the main replay buttons
+                // The transition controls, with replay also its main buttons.
+                SplitView.minimumHeight: window.replayViewModel.available ? 360 : transitionPanel.implicitHeight
                 // Transition and replay; below it the scenes and the editor (narrow layout).
                 readonly property int centreWidth: 260
                 readonly property int dividerWidth: 6
                 readonly property real monitorWidth: Math.floor((width - centreWidth - 2 * dividerWidth) / 2)
+                // On a small screen (e.g. 1366×768) the pictures give way, so the mixer below
+                // keeps faders of a usable length.
                 readonly property real defaultHeight: Math.min(previewMonitor.heightForWidth(monitorWidth),
-                                                               workspace.height - 280)
+                                                               workspace.height - dividerWidth
+                                                               - Math.max(280, mixerPanel.comfortableHeight))
                 orientation: Qt.Horizontal
 
                 // Only one SplitView item may fill; Preview starts at half of the space left
@@ -691,6 +710,7 @@ ApplicationWindow {
                            ? qsTr("Preview — %1").arg(window.switcherViewModel.previewInputName)
                            : qsTr("Preview")
                     tallyColor: Theme.previewTally
+                    badge: qsTr("PREVIEW")
                     aspectRatio: window.projectViewModel.videoWidth / window.projectViewModel.videoHeight
                     hasSource: window.switcherViewModel.previewInputId.length > 0
                     problemText: window.switcherViewModel.previewProblem
@@ -758,6 +778,7 @@ ApplicationWindow {
                     spacing: 6
 
                     TransitionPanel {
+                        id: transitionPanel
                         Layout.fillWidth: true
                         Layout.fillHeight: !window.replayViewModel.available
                         Layout.preferredHeight: implicitHeight
@@ -782,6 +803,7 @@ ApplicationWindow {
                            ? qsTr("Program — %1").arg(window.switcherViewModel.programInputName)
                            : qsTr("Program")
                     tallyColor: Theme.programTally
+                    badge: qsTr("PROGRAM")
                     aspectRatio: window.projectViewModel.videoWidth / window.projectViewModel.videoHeight
                     hasSource: window.switcherViewModel.outputStatus === "running"
                     problemText: window.switcherViewModel.programProblem
@@ -883,6 +905,7 @@ ApplicationWindow {
                     inputModel: window.inputListModel
                     picture: window.pictureEditorModel
                     asioModel: window.asioChannelsModel
+                    mixer: window.audioMixerModel
                     defaultFolder: window.projectViewModel.defaultFolder
                     onPtzRequested: inputId => {
                         window.ptzViewModel.selectForInput(inputId)
@@ -914,6 +937,7 @@ ApplicationWindow {
                     }
                 }
                 AudioMixerPanel {
+                    id: mixerPanel
                     SplitView.fillWidth: true
                     SplitView.minimumWidth: 260
                     mixer: window.audioMixerModel
@@ -955,6 +979,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     color: window.projectViewModel.lastError.length > 0 ? Theme.warning : Theme.textSecondary
                     text: window.projectViewModel.lastError.length > 0
                           ? window.projectViewModel.lastError.split("\n")[0]
@@ -973,6 +998,7 @@ ApplicationWindow {
                           : (vm.outputStatus === "error" ? qsTr("Output: error") : qsTr("Output: —"))
                     color: vm.outputStatus === "error" || !vm.outputHealthy ? Theme.warning : Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: outputHover.hovered && text.length > 0
                     ToolTip.text: vm.outputHealthy ? qsTr("Program output frame rate")
                                                    : qsTr("Program output is below the project frame rate")
@@ -988,6 +1014,7 @@ ApplicationWindow {
                           : qsTr("Stream: reconnecting in %1 s").arg(vm.streamRetryInSec)
                     color: vm.streamState === "reconnecting" || vm.streamDroppedFrames > 0 ? Theme.warning : Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: streamHover.hovered
                     ToolTip.text: qsTr("Upload used by the stream, all destinations together:")
                                   + vm.destinations.filter(d => d.state === "live" || d.state === "reconnecting")
@@ -1001,6 +1028,7 @@ ApplicationWindow {
                     text: qsTr("Network ↑ %1 ↓ %2 Mbit/s").arg(vm.networkUploadMbps.toFixed(1)).arg(vm.networkDownloadMbps.toFixed(1))
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: networkHover.hovered
                     ToolTip.text: qsTr("Everything this computer sends (↑) and receives (↓) on the network, all "
                                        + "applications together, IP cameras and NDI included. Keep the upload "
@@ -1015,6 +1043,7 @@ ApplicationWindow {
                                               : qsTr("ISO: %n input(s)", "", vm.recordIsoCount)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                 }
                 // Resource use of the application.
                 Text {
@@ -1024,6 +1053,7 @@ ApplicationWindow {
                                                              .arg(vm.logicalCores).arg(vm.memoryText)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                     ToolTip.visible: resourceHover.hovered
                     ToolTip.text: qsTr("CPU use of Fusion Live Studio as a share of all %1 cores (100% = every core busy; %2% of one core, as Activity Monitor shows it) and its memory")
                                       .arg(vm.logicalCores).arg(Math.round(vm.cpuPercent))
@@ -1033,6 +1063,7 @@ ApplicationWindow {
                     text: "v" + Qt.application.version
                     color: Theme.textDisabled
                     font.pixelSize: Theme.fontSmall
+                    font.features: { "tnum": 1 } // digits of one width: numbers do not jiggle
                 }
             }
         }

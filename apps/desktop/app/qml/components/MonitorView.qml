@@ -7,6 +7,8 @@ Panel {
     id: root
 
     property color tallyColor: Theme.idle
+    // Label in the picture's top-left corner, in the tally colour ("PREVIEW", "PROGRAM").
+    property string badge
     property real aspectRatio: 16 / 9
     property string statusText: qsTr("No source")
     property bool hasSource: false
@@ -108,6 +110,27 @@ Panel {
                 anchors.margins: 2
                 active: root.overlay !== null
                 sourceComponent: root.overlay
+            }
+
+            // Below the problem banner while it shows. Mouse clicks pass through.
+            Rectangle {
+                visible: root.badge.length > 0
+                x: 8
+                y: problemBanner.visible ? problemBanner.y + problemBanner.height + 6 : 8
+                width: badgeLabel.implicitWidth + 12
+                height: badgeLabel.implicitHeight + 6
+                radius: 3
+                color: Qt.rgba(0, 0, 0, 0.6)
+                border.color: root.tallyColor
+                Text {
+                    id: badgeLabel
+                    anchors.centerIn: parent
+                    text: root.badge
+                    color: root.tallyColor
+                    font.pixelSize: 10
+                    font.bold: true
+                    font.letterSpacing: 0.8
+                }
             }
         }
     }

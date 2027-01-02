@@ -41,6 +41,6 @@ RowLayout {
                                      : propertySlider.value.toFixed(propertySlider.stepSize < 1 ? 1 : 0)
         color: Theme.textPrimary
         font.pixelSize: Theme.fontSmall
-        font.family: "Menlo"
+        font.family: Theme.monoFont
     }
 }

@@ -34,7 +34,7 @@ Item {
                 text: root.clock.countdownText
                 color: parent.phaseColor
                 font.pixelSize: Theme.fontLarge
-                font.family: "Menlo"
+                font.family: Theme.monoFont
                 font.bold: root.clock.countdownPhase !== "running"
             }
         }
@@ -43,7 +43,7 @@ Item {
             text: root.clock.time
             color: Theme.textPrimary
             font.pixelSize: Theme.fontLarge
-            font.family: "Menlo"
+            font.family: Theme.monoFont
         }
     }
 

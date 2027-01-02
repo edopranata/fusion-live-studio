@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Top-bar button of an output (STREAM, REC): a lamp, the label and, while active, the
-// running time. mode: "off", "busy" (connecting, reconnecting, stopping), "on", "error".
+// Top-bar button of an output (STREAM, REC): a lamp (or an icon), the label and, while
+// active, the running time. mode: "off", "busy" (connecting, reconnecting, stopping), "on",
+// "error". On, the button is tinted and framed in its colour.
 AbstractButton {
     id: control
 
@@ -12,6 +13,8 @@ AbstractButton {
     property string time
     property color onColor: Theme.programTally
     property string toolTipText
+    // Lucide icon shown in place of the lamp.
+    property string iconName
 
     readonly property bool lit: mode === "on"
     readonly property color lampColor: mode === "on" ? onColor
@@ -26,7 +29,7 @@ AbstractButton {
 
     background: Rectangle {
         radius: Theme.radius
-        color: control.lit ? Qt.darker(control.onColor, control.down ? 2.6 : 2.2)
+        color: control.lit ? Qt.tint(Theme.surfaceRaised, Theme.tint(control.onColor, control.down ? 0.3 : 0.2))
              : control.down ? Theme.background
              : control.hovered ? Theme.surfaceHover : Theme.surfaceRaised
         border.color: control.lit ? control.onColor
@@ -39,7 +42,14 @@ AbstractButton {
             anchors.centerIn: parent
             spacing: 6
 
+            Icon {
+                visible: control.iconName.length > 0
+                name: control.iconName
+                size: 13
+                color: control.mode === "off" ? Theme.textSecondary : control.lampColor
+            }
             Rectangle {
+                visible: control.iconName.length === 0
                 Layout.preferredWidth: 8
                 Layout.preferredHeight: 8
                 radius: 4
@@ -55,7 +65,7 @@ AbstractButton {
             }
             Text {
                 text: control.label
-                color: control.lit ? Theme.textPrimary : Theme.textSecondary
+                color: control.lit ? Qt.lighter(control.onColor, 1.35) : Theme.textSecondary
                 font.pixelSize: Theme.fontSmall
                 font.bold: true
                 font.letterSpacing: 0.5
@@ -65,7 +75,7 @@ AbstractButton {
                 text: control.time
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fontSmall
-                font.family: "Menlo"
+                font.family: Theme.monoFont
             }
         }
     }

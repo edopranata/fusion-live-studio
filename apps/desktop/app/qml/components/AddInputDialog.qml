@@ -314,7 +314,18 @@ FlatDialog {
                 readonly property string status: box.statusOf(modelData)
                 width: view.width
                 height: status.length > 0 ? 44 : 34
-                color: chosen && !off ? Theme.accent : rowMouse.containsMouse && !off ? Theme.surfaceHover : "transparent"
+                // Chosen: a blue tint and a bar at the left, as the page list of the settings.
+                color: chosen && !off ? Theme.tint(Theme.accent, 0.18) : rowMouse.containsMouse && !off ? Theme.surfaceHover : "transparent"
+
+                Rectangle {
+                    visible: row.chosen && !row.off
+                    width: 3
+                    height: parent.height - 10
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    radius: 1.5
+                    color: Theme.accent
+                }
 
                 Column {
                     anchors.left: parent.left
@@ -327,7 +338,8 @@ FlatDialog {
                         elide: Text.ElideRight
                         text: row.modelData.name
                         textFormat: Text.PlainText
-                        color: row.off ? Theme.textDisabled : row.chosen ? "#ffffff" : Theme.textPrimary
+                        color: row.off ? Theme.textDisabled : Theme.textPrimary
+                        font.bold: row.chosen && !row.off
                         font.pixelSize: Theme.fontNormal
                     }
                     Text {
@@ -336,7 +348,7 @@ FlatDialog {
                         elide: Text.ElideRight
                         text: row.status
                         textFormat: Text.PlainText
-                        color: row.off ? Theme.warning : row.chosen ? "#ffffff" : Theme.textSecondary
+                        color: row.off ? Theme.warning : Theme.textSecondary
                         font.pixelSize: Theme.fontSmall
                     }
                 }
@@ -406,7 +418,16 @@ FlatDialog {
                             width: parent.width
                             height: 34
                             radius: Theme.radius
-                            color: current ? Theme.accent : entryMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                            color: current ? Theme.tint(Theme.accent, 0.16) : entryMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                            Rectangle {
+                                visible: entry.current
+                                width: 3
+                                height: parent.height - 10
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: 1.5
+                                color: Theme.accent
+                            }
                             Text {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 10
@@ -414,8 +435,9 @@ FlatDialog {
                                 anchors.verticalCenter: parent.verticalCenter
                                 elide: Text.ElideRight
                                 text: entry.modelData.text
-                                color: entry.current ? "#ffffff" : Theme.textPrimary
+                                color: entry.current ? Theme.textPrimary : Theme.textSecondary
                                 font.pixelSize: Theme.fontNormal
+                                font.bold: entry.current
                             }
                             MouseArea {
                                 id: entryMouse

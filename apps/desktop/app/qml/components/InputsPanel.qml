@@ -10,6 +10,8 @@ Panel {
     required property PictureEditorModel picture
     property url defaultFolder
     property var asioModel: null // the channels of the ASIO drivers (Windows)
+    // Sound levels of the inputs, for the meters in the tiles (null: no meters).
+    property AudioMixerModel mixer: null
 
     title: qsTr("Inputs")
 
@@ -241,6 +243,14 @@ Panel {
                     trackTitle: cell.model.trackTitle ?? ""
                     frozen: cell.model.frozen
                     hasPtz: cell.model.hasPtz
+                    id: tile
+                    peakDb: root.mixer && hasAudio ? root.mixer.peakOf(inputId) : NaN
+
+                    Connections {
+                        target: root.mixer
+                        enabled: tile.hasAudio
+                        function onChannelLevelsChanged() { tile.peakDb = root.mixer.peakOf(tile.inputId) }
+                    }
                     onSettingsRequested: root.openSettings(inputId, type)
                     onPtzRequested: root.ptzRequested(inputId)
                     onRemoveRequested: root.confirmRemove(inputId, name, isProgram, programLayer)
@@ -479,6 +489,11 @@ Panel {
                 font.pixelSize: Theme.fontLarge
             }
         }
+    }
+
+    // Opens the Add Input dialog (menu, or a screenshot of it).
+    function openAddInput() {
+        addDialog.openAdd()
     }
 
     AddInputDialog {

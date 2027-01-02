@@ -35,6 +35,8 @@ Rectangle {
     required property int programLayer // Program layer 1–8, 0: none
     required property bool frozen // on air: Program holds its picture, sound out; the tile stays live
     required property bool hasPtz // a PTZ camera shows its picture through this input
+    // Peak level of the input's sound in dBFS (NaN: none); follows the mixer's levels.
+    property real peakDb: NaN
 
     signal contextMenuRequested(Item tile)
     // The panel opens the input's settings, or asks before removing it.
@@ -64,9 +66,14 @@ Rectangle {
         }
     }
 
-    radius: Theme.radius
-    color: hover.hovered ? Theme.surfaceHover : Theme.surfaceRaised
-    // Tally: red on Program takes precedence over green on Preview.
+    radius: Theme.radiusLarge
+    // Tally: red on Program takes precedence over green on Preview; frame and a light tint.
+    color: {
+        const base = hover.hovered ? Theme.surfaceHover : Theme.surfaceRaised
+        if (isProgram)
+            return Qt.tint(base, Theme.tint(Theme.programTally, 0.1))
+        return isPreview ? Qt.tint(base, Theme.tint(Theme.previewTally, 0.08)) : base
+    }
     border.width: isProgram || isPreview ? 2 : 1
     border.color: isProgram ? Theme.programTally : (isPreview ? Theme.previewTally : Theme.border)
 
@@ -339,9 +346,29 @@ Rectangle {
                 size: 12
                 color: Theme.warning
             }
+            // Sound level, −60 to 0 dBFS: green, yellow from −18, red from −6.
+            Rectangle {
+                id: tileMeter
+                visible: root.hasAudio && !isNaN(root.peakDb)
+                readonly property real level: isNaN(root.peakDb) ? 0
+                                              : Math.max(0, Math.min(1, (root.peakDb + 60) / 60))
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 4
+                Layout.alignment: Qt.AlignVCenter
+                radius: 2
+                color: Theme.meterTrack
+                Rectangle {
+                    width: parent.width * tileMeter.level
+                    height: parent.height
+                    radius: 2
+                    color: root.audioMuted ? Theme.idle
+                         : root.peakDb > -6 ? Theme.meterHigh
+                         : root.peakDb > -18 ? Theme.meterMid : Theme.meterLow
+                }
+            }
             Icon {
                 Layout.alignment: Qt.AlignVCenter
-                visible: root.hasAudio && root.hasVideo
+                visible: root.hasAudio && root.hasVideo && isNaN(root.peakDb)
                 name: "volume-2"
                 size: 12
                 color: Theme.textSecondary

@@ -72,7 +72,7 @@ Rectangle {
             text: root.timeText(seek.pressed ? seek.value : root.control.positionMs)
             color: Theme.textSecondary
             font.pixelSize: Theme.fontSmall
-            font.family: "Menlo"
+            font.family: Theme.monoFont
         }
         MiniSlider {
             id: seek
@@ -89,7 +89,7 @@ Rectangle {
             color: root.control.durationMs - root.control.positionMs < 10000 && root.control.playing
                    ? Theme.programTally : Theme.textPrimary
             font.pixelSize: Theme.fontSmall
-            font.family: "Menlo"
+            font.family: Theme.monoFont
             font.bold: true
             ToolTip.visible: remainingHover.hovered
             ToolTip.text: qsTr("Remaining time")
@@ -131,7 +131,7 @@ Rectangle {
             text: qsTr("SPEED %1").arg(root.control.speed)
             color: Theme.textPrimary
             font.pixelSize: Theme.fontSmall
-            font.family: "Menlo"
+            font.family: Theme.monoFont
             ToolTip.visible: speedHover.hovered
             ToolTip.text: qsTr("Speed of the credits; the remaining time follows it")
             HoverHandler { id: speedHover }
@@ -156,7 +156,7 @@ Rectangle {
             text: root.control.page + " / " + root.control.pageCount
             color: Theme.textPrimary
             font.pixelSize: Theme.fontSmall
-            font.family: "Menlo"
+            font.family: Theme.monoFont
             ToolTip.visible: pageHover.hovered
             ToolTip.text: root.control.playlist ? qsTr("File playing, of all files") : qsTr("Picture shown, of all pictures")
             HoverHandler { id: pageHover }

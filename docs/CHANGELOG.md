@@ -37,6 +37,45 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   shared" next to its box; tick the box again to try once more). The box is unticked when
   the output is switched off or moved to an ASIO driver or the default output.
 
+### Changed
+- A refreshed look across the application: cooler dark surfaces, rounder panels, tiles and
+  strips (8 px), panel titles on the panel's own surface over a thin line. Tally colours are
+  stronger: an input tile on Program has a red frame and a light red tint, on Preview a green
+  one; the monitors show a PREVIEW (green) and PROGRAM (red) label in the picture's corner.
+  Input tiles with sound have a small level meter beside the name. Top bar: STREAM lights
+  green while live, REC red; NDI, CAMERA, FULLSCREEN and PTZ have icons; an active button is
+  tinted and framed in its colour. Audio mixer: every strip has the same sections at the same
+  heights, so meters, faders, values and buttons line up across buses and channels; a dB
+  scale (0, −6, −12, −24, −48) beside the meters; the fader's value in dB; a channel heard on
+  air framed and tinted red, the master with a blue bar on top; solo in yellow, buttons lit
+  in their colour when on (mute red, AFV green, FX blue), each row of buttons flush with the
+  strip's edges. The mouse wheel moves a fader 0.5 dB a notch; under each fader a dB field
+  with − (red) and + (green) buttons steps 0.5 dB, or takes a typed level (Enter; −inf: off). The strip meters hold their highest peak for 1.5 s
+  (a line: white, yellow from −12 dB, red from −3 dB) and have a clip lamp that lights at
+  0 dBFS and stays lit until the meter is clicked. Numbers that change while shown no longer
+  jiggle: clock, timers, LUFS and the like use a monospaced font on every system (`Theme.monoFont`:
+  Consolas on Windows, where Menlo, used before, does not exist), the status bar and the dB
+  fields digits of one width. Master Out and Monitor stand in a
+  grid (name with an icon, source, device, Exclusive, volume; the name switches the output
+  too), with the loudness (S, I and a bar) in a card over both rows. Messages of the audio
+  engine and the outputs ("plays shared", same device for both outputs, errors) have a line
+  of their own that is always there, so a message that comes and goes no longer moves the
+  faders; the Exclusive boxes stay in place on Windows (greyed where the device cannot be
+  exclusive). Design tokens in `Theme.qml` (`radiusLarge`, `onColor`, `solo`, meter colours,
+  `tint()`); Lucide icons `cast`, `video`, `maximize`, `headphones` added. Dialogs have a title and buttons set off by thin lines; the Settings
+  window shows each group as a card, and its page list, like the categories and the chosen
+  device of Add Input and the lists of the Playlist and Slideshow dialogs, marks the choice
+  with a blue tint and bar (the texts keep their colours, a missing file stays yellow). The transition panel has quick
+  choices of the duration (0.5 s, 1 s, 2 s) under the Duration stepper; the one in use is lit.
+  On a small screen (1366×768) the monitors give way so the mixer shows whole, with faders
+  of a usable length; where there is still too little room, the mixer scrolls instead of
+  squeezing its faders, and the output names give way before the loudness card.
+- `--screenshot-open settings[:page]` or `--screenshot-open add-input`, with `--screenshot`:
+  opens the dialog first, to picture it (documentation); `--screenshot-size <w>x<h>` sets
+  the window's size, to check small screens.
+
+### Fixed
+
 ### Fixed
 - Tests: `AudioEngineTest.LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance` read the
   monitor's latency as soon as one was given after the engine was built again; on CI (Linux)

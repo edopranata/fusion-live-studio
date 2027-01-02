@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 
 // Vertical mixer fader: thin groove, filled below the cap, flat console-style cap with a
-// grip line, and a mark at unity (0 dB). Double-click returns to unity.
+// grip line, and a mark at unity (0 dB). Double-click returns to unity. The mouse wheel
+// moves it 0.5 dB a notch (a trackpad in proportion); the strips do not scroll meanwhile.
 Slider {
     id: control
 
@@ -78,5 +79,27 @@ Slider {
 
     TapHandler {
         onDoubleTapped: control.resetRequested()
+    }
+
+    // increase()/decrease() keep the value's binding (the model stays in charge).
+    WheelHandler {
+        property real pending: 0 // part of a step from a trackpad
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            const dbPerNotch = 0.5
+            const notches = event.pixelDelta.y !== 0 ? event.pixelDelta.y / 40 : event.angleDelta.y / 120
+            pending += notches * dbPerNotch / control.stepSize
+            const steps = pending > 0 ? Math.floor(pending) : Math.ceil(pending)
+            pending -= steps
+            for (let i = 0; i < Math.abs(steps); ++i) {
+                if (steps > 0)
+                    control.increase()
+                else
+                    control.decrease()
+            }
+            if (steps !== 0)
+                control.moved()
+            event.accepted = true
+        }
     }
 }

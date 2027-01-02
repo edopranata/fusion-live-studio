@@ -137,7 +137,7 @@ ColumnLayout {
                                     text: slider.stepSize < 1 ? slider.value.toFixed(1) : Math.round(slider.value)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fontSmall
-                                    font.family: "Menlo"
+                                    font.family: Theme.monoFont
                                 }
                             }
                         }

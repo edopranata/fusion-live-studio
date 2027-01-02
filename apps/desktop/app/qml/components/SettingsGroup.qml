@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// One group of settings on a page of the Settings window: a heading and its rows. Hidden
-// while the search text is found neither in its heading nor in its labels, options and notes.
-ColumnLayout {
+// One group of settings on a page of the Settings window: a card with a heading and its
+// rows. Hidden while the search text is found neither in its heading nor in its labels,
+// options and notes.
+Rectangle {
     id: group
 
     property string title
@@ -42,21 +43,44 @@ ColumnLayout {
         return out
     }
 
+    readonly property int inset: 16
+
     visible: matches
     Layout.fillWidth: true
-    spacing: 10
+    implicitHeight: column.implicitHeight + 2 * inset
+    radius: Theme.radiusLarge
+    color: Theme.surfaceRaised
+    border.color: Theme.border
 
-    Text {
-        Layout.fillWidth: true
-        text: group.title
-        color: Theme.textPrimary
-        font.pixelSize: Theme.fontNormal + 1
-        font.bold: true
-    }
     ColumnLayout {
-        id: body
-        Layout.fillWidth: true
-        spacing: 10
+        id: column
+        x: group.inset
+        y: group.inset
+        width: group.width - 2 * group.inset
+        spacing: 12
+
+        // Heading over a thin line.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: group.title.toUpperCase()
+                color: Theme.textSecondary
+                font.pixelSize: Theme.fontSmall
+                font.bold: true
+                font.letterSpacing: 1
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Theme.border
+            }
+        }
+        ColumnLayout {
+            id: body
+            Layout.fillWidth: true
+            spacing: 10
+        }
     }
-    Item { implicitHeight: 12 }
 }
