@@ -228,6 +228,7 @@ private:
     void onDeviceAdded(const MediaDevice& device);
     // Camera inputs: the camera's sound device listed after the camera was opened without it.
     void onAudioDeviceAdded(const MediaDevice& device);
+    void onAudioDeviceRemoved(const MediaDevice& device);
     void onDeviceRemoved(const MediaDevice& device);
     [[nodiscard]] bool matchesDevice(const MediaDevice& device) const;
     [[nodiscard]] bool usesDevice() const;
