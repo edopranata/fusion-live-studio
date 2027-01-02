@@ -12,6 +12,7 @@
 #include <QSize>
 #include <QTimer>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 
@@ -107,6 +108,8 @@ private:
     // Text inputs: the page says in its title whether the picture moves, and where its box is.
     bool m_moving = true;
     bool m_pictured = false; // something of the page has been seen since it was loaded
+    // The page's sound is passed on (from its first picture); read on the sound threads.
+    std::atomic<bool> m_soundOpen{false};
     QElapsedTimer m_sinceLoad;
     QElapsedTimer m_sinceChange;
     QElapsedTimer m_sinceGrab;

@@ -49,7 +49,9 @@ namespace {
 constexpr int kRetryMs = 5000;
 #ifdef _WIN32
 // Arrival jitter allowed to a page's sound that passes the page's main thread (Windows).
-constexpr int kMainThreadSoundJitterMs = 250;
+// Such blocks came up to ~270 ms apart on YouTube (user's check 2027-01-02, 0.6.0): 250 ms
+// was just short, so it gets 400 ms.
+constexpr int kMainThreadSoundJitterMs = 400;
 #endif
 
 // The page view; loadFinished reports the end of every load to C++.
@@ -469,7 +471,7 @@ void WebPageRenderer::onSoundBlock(const QString& message)
             // Windows: blocks that pass the page's main thread (a site that allows no Worker,
             // such as YouTube) or console messages were still held there past the 100 ms
             // allowance now and then (user's check 2027-01-01: one 137 ms gap a minute). Such
-            // a page's sound gets 250 ms; a worklet with a Worker keeps 100 ms. The Mac
+            // a page's sound gets 400 ms; a worklet with a Worker keeps 100 ms. The Mac
             // showed no such gaps, so it keeps 100 ms everywhere.
             if (way != QLatin1String("worklet and worker")) {
                 qCInfo(lcMedia).noquote() << "Browser input" << m_input.name << ": its sound is played"
@@ -507,6 +509,11 @@ void WebPageRenderer::onSoundBlock(const QString& message)
 
 void WebPageRenderer::deliverSound(const QString& stream, const float* samples, std::size_t frames)
 {
+    // No sound before the page's first picture: a video site starts playing while its page is
+    // still being drawn (user's check 2027-01-02: sound about 1 s before the picture).
+    if (!m_soundOpen.load()) {
+        return;
+    }
     std::lock_guard lock(m_soundMutex);
     const std::vector<float> mixed = m_soundMixer.add(stream, samples, frames);
     if (!mixed.empty()) {
@@ -544,6 +551,7 @@ void WebPageRenderer::stop()
     m_retryTimer.stop();
     m_loaded = false;
     m_pictured = false;
+    m_soundOpen = false;
     if (m_surface) {
         m_surface->finish(); // no picture is delivered after this
     }
@@ -790,6 +798,9 @@ void WebPageRenderer::grab()
     constexpr int kSettleMs = 1000;
     constexpr int kFirstPictureMs = 30000; // then it may really be empty
     const bool waiting = !m_pictured && m_sinceLoad.isValid() && m_sinceLoad.elapsed() < kFirstPictureMs;
+    if (!waiting && m_sinceLoad.isValid() && !m_soundOpen.load()) {
+        m_soundOpen = true; // no picture in time (e.g. a transparent page): its sound goes on anyway
+    }
     if (!waiting && !m_moving && m_sinceChange.isValid() && m_sinceChange.elapsed() > kSettleMs &&
         m_sinceGrab.isValid() && m_sinceGrab.elapsed() < kSettleMs) {
         return;
@@ -826,6 +837,7 @@ void WebPageRenderer::onFirstPicture()
         return;
     }
     m_pictured = true;
+    m_soundOpen = true;
     qCInfo(lcMedia).noquote() << "Page of" << m_input.name << ": first picture after" << m_sinceLoad.elapsed() << "ms";
 }
 
