@@ -19,7 +19,9 @@ namespace fusion::media {
 // made (2026-12-29); "Realtek ASIO" took the laptop's speakers and once crashed Fusion.
 // Fusion's own provider lists the drivers registered in HKLM\SOFTWARE\ASIO instead (the
 // driver is loaded only when an input or output opens it) and leaves out the drivers in
-// isHiddenAsioDriver. Their sources and sinks take the first two channels ("1/2").
+// isHiddenAsioDriver, and those whose sound card is not plugged in (a device of the
+// driver's brand known to Windows, none plugged in: audio::asioDevicePresence). Their
+// sources and sinks take the first two channels ("1/2").
 //
 // Call once after gst_init (initializeGStreamer does). Nothing on other systems.
 void replaceAsioDeviceProvider();
@@ -30,7 +32,7 @@ struct AsioChannelNames {
     QStringList outputs;
 };
 
-// An ASIO driver Fusion lists (registered, not hidden).
+// An ASIO driver Fusion lists (registered, installed, not hidden, its sound card not unplugged).
 struct AsioDriverEntry {
     QString name;
     QString clsid;
@@ -45,6 +47,12 @@ struct AsioDriverEntry {
 // id, so inputs and outputs chosen before stay as they were. Set before the device monitors
 // start, or rescan them after. Any thread.
 void setKnownAsioChannels(const QJsonObject& channels);
+
+// Lists the ASIO drivers again when the set to list has changed: a driver whose sound card
+// was plugged in or out (audio::asioDevicePresence). Cheap when nothing changed (the
+// devices Windows knows are read, no driver is loaded); the device monitors call it when
+// their own devices change. Any thread; nothing on other systems.
+void refreshAsioDevices();
 
 // Whether an input or output of Fusion uses the driver now.
 [[nodiscard]] bool asioDriverInUse(const QString& clsid);

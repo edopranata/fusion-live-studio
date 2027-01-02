@@ -3048,7 +3048,30 @@ void GstInputSource::setAudioMonitor(DeviceMonitor* monitor)
     m_audioMonitor = monitor;
     if (m_audioMonitor && m_definition.type == InputType::Camera) {
         connect(m_audioMonitor, &DeviceMonitor::deviceAdded, this, &GstInputSource::onAudioDeviceAdded);
+        connect(m_audioMonitor, &DeviceMonitor::deviceRemoved, this, &GstInputSource::onAudioDeviceRemoved);
     }
+}
+
+void GstInputSource::onAudioDeviceRemoved(const MediaDevice& device)
+{
+    if (m_soundWaiting || !m_wantRunning || !m_pipeline || !application::hasAudio(m_definition)) {
+        return;
+    }
+    const QString id = m_definition.settings.value(QLatin1String(keys::kAudioDeviceId)).toString();
+    const QString name = m_definition.settings.value(QLatin1String(keys::kAudioDeviceName)).toString();
+    if (id.isEmpty() && name.isEmpty()) {
+        return; // the camera's own sound
+    }
+    if (!id.isEmpty() ? device.id != id : device.displayName != name) {
+        return;
+    }
+    // Opened again without it, so the sound device's driver is let go: an ASIO driver held
+    // while its sound card was unplugged and plugged in again crashed Windows in Focusrite's
+    // kernel driver (2027-01-02). The sound joins again when the device is listed
+    // (onAudioDeviceAdded).
+    qCInfo(lcMedia) << "Sound of camera" << m_definition.name << "is no longer listed; opening the camera without it";
+    teardown(false);
+    start();
 }
 
 void GstInputSource::onAudioDeviceAdded(const MediaDevice& device)

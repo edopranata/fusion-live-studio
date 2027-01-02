@@ -1,6 +1,7 @@
 #include "gstreamer/asio_devices.h"
 
 #include "audio/asio_channel_pairs.h"
+#include "audio/asio_driver_presence.h"
 #include "core/logging.h"
 
 #include <gst/gst.h>
@@ -14,11 +15,16 @@
 #endif
 #include <objbase.h>
 #include <windows.h>
+// After windows.h.
+#include <setupapi.h>
 
 #include <QHash>
 #include <QJsonArray>
 
+#include <algorithm>
 #include <cstdint>
+#include <cwchar>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -203,6 +209,86 @@ std::vector<AsioDriver> registeredDrivers()
     return drivers;
 }
 
+// The devices Windows knows on a hardware bus (USB, PCI, HD Audio, Bluetooth), each as its
+// maker and names in one text: all of them, or those plugged in now. Devices a driver
+// package makes up are left out: Focusrite's software installs "Focusrite USB Audio Root"
+// (ROOT\FOCUSRITEUSBNEW) and its children, present with no sound card plugged in.
+QStringList hardwareDevices(bool pluggedIn)
+{
+    QStringList texts;
+    const DWORD flags = DIGCF_ALLCLASSES | (pluggedIn ? DIGCF_PRESENT : 0);
+    HDEVINFO set = SetupDiGetClassDevsW(nullptr, nullptr, nullptr, flags);
+    if (set == INVALID_HANDLE_VALUE) {
+        return texts;
+    }
+    static constexpr const wchar_t* kHardwareBuses[] = {L"USB\\", L"PCI\\", L"HDAUDIO\\", L"BTHENUM\\", L"BTHLE"};
+    SP_DEVINFO_DATA info{};
+    info.cbSize = sizeof(info);
+    for (DWORD index = 0; SetupDiEnumDeviceInfo(set, index, &info); ++index) {
+        wchar_t id[512] = {};
+        if (!SetupDiGetDeviceInstanceIdW(set, &info, id, 511, nullptr)) {
+            continue;
+        }
+        const bool hardware = std::any_of(std::begin(kHardwareBuses), std::end(kHardwareBuses), [&](const wchar_t* bus) {
+            return _wcsnicmp(id, bus, wcslen(bus)) == 0;
+        });
+        if (!hardware) {
+            continue;
+        }
+        QString text;
+        for (const DWORD property : {SPDRP_MFG, SPDRP_FRIENDLYNAME, SPDRP_DEVICEDESC}) {
+            wchar_t value[256] = {};
+            DWORD type = 0;
+            if (SetupDiGetDeviceRegistryPropertyW(set, &info, property, &type, reinterpret_cast<PBYTE>(value),
+                                                  sizeof(value) - sizeof(wchar_t), nullptr) &&
+                type == REG_SZ) {
+                text += QString::fromWCharArray(value) + QLatin1Char(' ');
+            }
+        }
+        if (!text.isEmpty()) {
+            texts.append(text.trimmed());
+        }
+    }
+    SetupDiDestroyDeviceInfoList(set);
+    return texts;
+}
+
+// The drivers to list: registered, installed, not hidden, and without a sound card known
+// to be unplugged (audio::asioDevicePresence), in use or not. The others by name, for the log.
+struct DriverSelection {
+    std::vector<AsioDriver> listed;
+    QStringList hidden;
+    QStringList missing;
+    QStringList unplugged;
+};
+
+DriverSelection selectDrivers()
+{
+    DriverSelection selection;
+    const QStringList pluggedIn = hardwareDevices(true);
+    const QStringList known = hardwareDevices(false);
+    for (const AsioDriver& driver : registeredDrivers()) {
+        if (isHiddenAsioDriver(driver.name)) {
+            selection.hidden.append(driver.name);
+        } else if (!asioDriverInstalled(driver.clsid)) {
+            selection.missing.append(driver.name);
+        } else if (audio::asioDevicePresence(driver.name, pluggedIn, known) == audio::AsioDevicePresence::Unplugged) {
+            // Also when an output uses it: the output lets the driver go when its device
+            // leaves the list (GstAudioEngine). A Focusrite Scarlett unplugged and plugged in
+            // again while its driver stayed open crashed Windows in Focusrite's kernel driver
+            // about 25 s later (FocusriteUsbSwRoot, bugcheck 0x50; user's laptop 2027-01-02).
+            selection.unplugged.append(driver.name);
+        } else {
+            selection.listed.push_back(driver);
+        }
+    }
+    return selection;
+}
+
+// The names of the drivers listed last (refreshAsioDevices).
+std::mutex g_listedMutex;
+QStringList g_listed;
+
 GstElement* createAsioElement(GstDevice* device, const gchar* name)
 {
     const bool source = gst_device_has_classes(device, "Audio/Source");
@@ -282,18 +368,9 @@ GstDevice* makeDevice(const AsioDriver& driver, bool source, const audio::AsioCh
 GList* probeAsioDrivers(GstDeviceProvider*)
 {
     GList* devices = nullptr;
+    const DriverSelection selection = selectDrivers();
     QStringList listed;
-    QStringList hidden;
-    QStringList missing;
-    for (const AsioDriver& driver : registeredDrivers()) {
-        if (isHiddenAsioDriver(driver.name)) {
-            hidden.append(driver.name);
-            continue;
-        }
-        if (!asioDriverInstalled(driver.clsid)) {
-            missing.append(driver.name);
-            continue;
-        }
+    for (const AsioDriver& driver : selection.listed) {
         listed.append(driver.name);
         QJsonObject known;
         {
@@ -315,14 +392,24 @@ GList* probeAsioDrivers(GstDeviceProvider*)
             }
         }
     }
-    if (!listed.isEmpty() || !hidden.isEmpty() || !missing.isEmpty()) {
+    {
+        std::lock_guard lock(g_listedMutex);
+        g_listed = listed;
+    }
+    const QStringList& hidden = selection.hidden;
+    const QStringList& missing = selection.missing;
+    const QStringList& unplugged = selection.unplugged;
+    if (!listed.isEmpty() || !hidden.isEmpty() || !missing.isEmpty() || !unplugged.isEmpty()) {
         qCInfo(lcMedia).noquote() << "ASIO drivers listed (loaded only when used):"
                                   << (listed.isEmpty() ? QStringLiteral("none") : listed.join(QStringLiteral(", ")))
                                   << (hidden.isEmpty() ? QString()
                                                        : QStringLiteral("; left out: ") + hidden.join(QStringLiteral(", ")))
                                   << (missing.isEmpty() ? QString()
                                                         : QStringLiteral("; not installed (only its name is registered): ") +
-                                                              missing.join(QStringLiteral(", ")));
+                                                              missing.join(QStringLiteral(", ")))
+                                  << (unplugged.isEmpty() ? QString()
+                                                          : QStringLiteral("; sound card not plugged in: ") +
+                                                                unplugged.join(QStringLiteral(", ")));
     }
     return devices;
 }
@@ -350,41 +437,9 @@ gboolean registerAsioProvider(GstPlugin* plugin)
     return gst_device_provider_register(plugin, kProviderName, GST_RANK_SECONDARY, asioProviderType());
 }
 
-} // namespace
-
-std::vector<AsioDriverEntry> listedAsioDrivers()
+// Replaces the provider's devices with the drivers listed now.
+void listAsioDevicesAgain()
 {
-    std::vector<AsioDriverEntry> drivers;
-    for (const AsioDriver& driver : registeredDrivers()) {
-        if (!isHiddenAsioDriver(driver.name) && asioDriverInstalled(driver.clsid)) {
-            drivers.push_back(driver);
-        }
-    }
-    return drivers;
-}
-
-bool asioDriverInstalled(const QString& clsid)
-{
-    CLSID id{};
-    const std::wstring text = clsid.trimmed().toStdWString();
-    if (text.empty() || FAILED(CLSIDFromString(text.c_str(), &id))) {
-        return false;
-    }
-    const std::wstring path = L"CLSID\\" + text + L"\\InprocServer32";
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, path.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) {
-        return false;
-    }
-    RegCloseKey(key);
-    return true;
-}
-
-void setKnownAsioChannels(const QJsonObject& channels)
-{
-    {
-        std::lock_guard lock(g_knownMutex);
-        g_known = channels;
-    }
     // The provider is shared by the device monitors and probes only when the first of them
     // starts it: a monitor started again keeps its old list while another one runs (user's
     // check 2026-12-31: the channels were read, the lists stayed as they were). Its devices
@@ -409,6 +464,58 @@ void setKnownAsioChannels(const QJsonObject& channels)
         g_list_free(fresh);
     }
     gst_object_unref(provider);
+}
+
+} // namespace
+
+std::vector<AsioDriverEntry> listedAsioDrivers()
+{
+    return selectDrivers().listed;
+}
+
+bool asioDriverInstalled(const QString& clsid)
+{
+    CLSID id{};
+    const std::wstring text = clsid.trimmed().toStdWString();
+    if (text.empty() || FAILED(CLSIDFromString(text.c_str(), &id))) {
+        return false;
+    }
+    const std::wstring path = L"CLSID\\" + text + L"\\InprocServer32";
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, path.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) {
+        return false;
+    }
+    RegCloseKey(key);
+    return true;
+}
+
+void setKnownAsioChannels(const QJsonObject& channels)
+{
+    {
+        std::lock_guard lock(g_knownMutex);
+        g_known = channels;
+    }
+    listAsioDevicesAgain();
+}
+
+void refreshAsioDevices()
+{
+    static std::mutex refreshMutex; // the input and the output monitor poll on their own threads
+    std::lock_guard refreshLock(refreshMutex);
+    QStringList now;
+    for (const AsioDriver& driver : selectDrivers().listed) {
+        now.append(driver.name);
+    }
+    {
+        std::lock_guard lock(g_listedMutex);
+        if (now == g_listed) {
+            return;
+        }
+        g_listed = now; // once, also before the provider has started
+    }
+    qCInfo(lcMedia).noquote() << "ASIO drivers to list changed (a sound card plugged in or out):"
+                              << (now.isEmpty() ? QStringLiteral("none") : now.join(QStringLiteral(", ")));
+    listAsioDevicesAgain();
 }
 
 bool asioDriverInUse(const QString& clsid)
@@ -475,6 +582,8 @@ void setKnownAsioChannels(const QJsonObject& channels)
 {
     Q_UNUSED(channels);
 }
+
+void refreshAsioDevices() {}
 
 bool asioDriverInUse(const QString& clsid)
 {
