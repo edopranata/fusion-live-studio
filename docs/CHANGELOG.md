@@ -5,6 +5,12 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Browser input: a page's sound is no longer heard before its first picture (a video site
+  started playing about a second before its page was drawn). A page that shows no picture
+  within 30 s plays its sound anyway.
+- Browser input (Windows): where a page's sound passes its main thread (YouTube allows no
+  Worker), it is now played 400 ms later, not 250 ms: its blocks still came up to about
+  270 ms apart, and each such gap was heard as a break.
 - ASIO (Windows): a driver whose sound card is not plugged in is no longer listed as an
   audio input or output. A driver stays registered when its sound card is unplugged, and
   "Maono ASIO" was listed with five inputs and five outputs while the Maono P2 was not
