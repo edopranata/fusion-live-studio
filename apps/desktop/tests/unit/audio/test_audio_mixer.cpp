@@ -59,6 +59,7 @@ public:
         ++updates;
     }
     void setMonitor(const audio::MonitorSettings& next) override { monitor = next; }
+    void setExclusiveRefused(const QStringList& deviceIds) override { refused = deviceIds; }
     audio::AudioLevels levels() const override { return {}; }
 
     bool running = false;
@@ -67,6 +68,7 @@ public:
     int updates = 0;
     MixState state;
     audio::MonitorSettings monitor;
+    QStringList refused;
 };
 
 ChannelMix channel(const QUuid& id, double gain = 1.0, bool afv = true, bool solo = false)
@@ -223,6 +225,26 @@ TEST_F(AudioMixerTest, StartsEngineAtProjectRateWithChannelsOfInputsWithAudio)
     EXPECT_EQ(m_engine.state.channels[1].id, m_mic);
     EXPECT_FALSE(find(m_mic)->followsVideo);
     EXPECT_EQ(find(m_camera), nullptr);
+}
+
+// Output devices that did not keep their rate in exclusive mode are remembered (the
+// application settings keep the list) and handed to the engine again.
+TEST_F(AudioMixerTest, RemembersDevicesThatRefusedExclusiveMode)
+{
+    int reported = 0;
+    QObject::connect(m_mixer.get(), &AudioMixer::exclusiveRefusedDevice, [&](const QString& id) {
+        EXPECT_EQ(id, QStringLiteral("speakers"));
+        ++reported;
+    });
+    emit m_engine.exclusiveRefused(QStringLiteral("speakers"));
+    emit m_engine.exclusiveRefused(QStringLiteral("speakers"));
+    EXPECT_EQ(reported, 2);
+    EXPECT_EQ(m_mixer->exclusiveRefused(), QStringList{QStringLiteral("speakers")});
+
+    m_mixer->setExclusiveRefused({QStringLiteral("a"), QStringLiteral("b")});
+    EXPECT_EQ(m_engine.refused, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+    m_mixer->setExclusiveRefused({});
+    EXPECT_TRUE(m_engine.refused.isEmpty());
 }
 
 TEST_F(AudioMixerTest, TestToneAddsAChannel)

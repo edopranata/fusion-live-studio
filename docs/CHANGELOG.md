@@ -5,6 +5,16 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Transitions on Program, chosen under *Type* in the Transition panel and run by AUTO or the
+  T-bar: **Fade through black**, **Push**, **Cover** and **Uncover** (each left, right, up
+  and down), **Zoom in** and **Zoom out**, besides Fade and Cut. A cover slides Preview in
+  over Program, which stays; an uncover slides Program out over Preview. They move as a slideshow's pictures do (slow at the start and
+  the end; a zoom in grows from 30 % of the size; a zoom out shrinks Program into the middle
+  and fades it, uncovering Preview). The compositor moves and scales the two pictures itself, so a
+  transition costs no more than a fade. The T-bar now moves the chosen transition (a fade when
+  Cut is chosen); a document's pages fade with any transition but Cut. Stored in the project
+  as `fade_black`, `push_left`, `cover_left`, `uncover_left` … `zoom_out`: an older version of Fusion does not open a
+  project that uses one.
 - Settings › Application › Sound › *Audio latency*: **Normal** (the outputs play the mix
   about 55 ms after its sound, as before) or **Low** (about 35 ms: the mixers wait 20 ms,
   not 30, for late blocks, mix in 5 ms blocks, and the output devices get 5 ms, not 10, to
@@ -17,6 +27,15 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   is for a sound card's ASIO driver; an input whose blocks are longer than 5 ms (clips,
   devices on Windows' shared sound) is played its block's length later there, so it does not
   click.
+- Windows: an **Exclusive** box next to the Master out's and the Monitor's device (a device
+  chosen by name from Windows' list, not ASIO): the device is opened in WASAPI exclusive
+  mode, past Windows' mixer (a laptop's speakers: a 5 ms buffer, not 22 ms); no other
+  program is heard on it meanwhile. A device that refuses it is opened shared half a second
+  later, and the log says so. Kept per output in the application settings. A device whose
+  clock does not keep its rate there (more than 0.5 % off over 4 s; a laptop's Realtek chip
+  sounded rough) is opened shared too, and remembered: it plays shared from then on ("plays
+  shared" next to its box; tick the box again to try once more). The box is unticked when
+  the output is switched off or moved to an ASIO driver or the default output.
 
 ### Fixed
 - Tests: `AudioEngineTest.LowLatencyPlaysTheMixSoonerAndKeepsTheNetworksAllowance` read the
@@ -24,6 +43,11 @@ All notable changes are recorded here. Format based on Keep a Changelog.
   it read 34 ms on Lowest (15 given) in one pull request's runs, though the same code passed
   in others. It now waits until the latency has stayed the same for 300 ms, and prints every
   value it read.
+- Windows: switching on, changing or reopening a sound output (Master out, Monitor, a
+  new audio latency) no longer holds the application for about 0.8 s per device: the device
+  was found again by asking WASAPI for every endpoint on the UI thread (a USB sound card has
+  many), and the Program view stood still meanwhile. A Windows sound device is opened by its
+  endpoint id as listed (now 1–3 ms).
 - Audio (macOS): the outputs were about 200 ms late whenever the audio engine was built with
   them in it, as after a change of the *Audio latency* setting (a Maono P2 and the MacBook's
   speakers were given 235 ms on Low, not 35). GStreamer works out the pipeline's latency by

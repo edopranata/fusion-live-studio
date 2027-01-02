@@ -292,11 +292,12 @@ bool Switcher::moveTransition(double progress)
         if (progress <= 0.0 || !project || m_preview.isNull() || m_preview == m_program) {
             return false;
         }
+        // The T-bar moves the chosen transition by hand; with Cut chosen, a fade.
+        const bool cut = project->transition.type == application::TransitionType::Cut;
         const auto duration = std::chrono::milliseconds(
-            project->transition.type == application::TransitionType::Cut
-                ? application::kDefaultTransitionDurationMs
-                : project->transition.durationMs);
-        m_transition = ActiveTransition{m_program, m_preview, application::TransitionType::Fade,
+            cut ? application::kDefaultTransitionDurationMs : project->transition.durationMs);
+        m_transition = ActiveTransition{m_program, m_preview,
+                                        cut ? application::TransitionType::Fade : project->transition.type,
                                         m_now(), duration, progress};
         qCInfo(lcSwitcher).noquote() << "T-bar" << idText(m_program) << "->" << idText(m_preview);
         if (progress >= 1.0) {

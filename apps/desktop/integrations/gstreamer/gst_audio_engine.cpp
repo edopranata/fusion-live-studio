@@ -46,6 +46,9 @@ constexpr GstClockTime kMasterOutQueueTime = 200 * GST_MSECOND;
 // Delays of the tries to bring back an output device that failed: 1, 3, 10, 30 s, then every
 // minute. Each try rebuilds the mix (a short gap in the sound), so they become rare.
 constexpr int kOutputRetryMs[] = {1000, 3000, 10000, 30000, 60000};
+// An output that refused exclusive mode is opened shared this soon (after the failed
+// attempt's messages are through).
+constexpr int kSharedRetryMs = 500;
 // Extra time the mixers wait for input blocks: absorbs scheduling jitter of the inputs. Input
 // blocks are stamped at their arrival (pushSample), so the mixers wait only for blocks that
 // come later than the continuation of the previous one, never for a block's own length. It
@@ -1856,6 +1859,8 @@ GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor
     connect(&m_monitorRetry, &QTimer::timeout, this, &GstAudioEngine::retryMonitor);
     m_masterOutRetry.setSingleShot(true);
     connect(&m_masterOutRetry, &QTimer::timeout, this, &GstAudioEngine::retryMasterOutput);
+    m_rateWatch.setInterval(1000);
+    connect(&m_rateWatch, &QTimer::timeout, this, &GstAudioEngine::watchExclusiveRates);
     if (m_outputMonitor) {
         // A device plugged in or out: a failed output may work again (the new default).
         connect(m_outputMonitor, &DeviceMonitor::devicesChanged, this, [this]() {
@@ -2003,8 +2008,10 @@ void GstAudioEngine::setState(const audio::MixState& state)
 void GstAudioEngine::setMonitor(const audio::MonitorSettings& monitor)
 {
     const audio::MonitorSettings previous = std::exchange(m_monitor, monitor);
-    if (previous.enabled != monitor.enabled || previous.deviceId != monitor.deviceId) {
+    if (previous.enabled != monitor.enabled || previous.deviceId != monitor.deviceId ||
+        previous.exclusive != monitor.exclusive) {
         m_monitorFailed = false;
+        m_monitorShared = false;
         m_monitorRetries = 0;
         m_monitorRetry.stop();
         refreshOutput(Output::Monitor);
@@ -2022,8 +2029,10 @@ void GstAudioEngine::setMonitor(const audio::MonitorSettings& monitor)
 void GstAudioEngine::setMasterOutput(const audio::OutputSettings& output)
 {
     const audio::OutputSettings previous = std::exchange(m_masterOut, output);
-    if (previous.enabled != output.enabled || previous.deviceId != output.deviceId) {
+    if (previous.enabled != output.enabled || previous.deviceId != output.deviceId ||
+        previous.exclusive != output.exclusive) {
         m_masterOutFailed = false;
+        m_masterOutShared = false;
         m_masterOutRetries = 0;
         m_masterOutRetry.stop();
         refreshOutput(Output::Master);
@@ -2128,7 +2137,133 @@ bool GstAudioEngine::deviceMissing(const QString& deviceId) const
 
 GstElement* GstAudioEngine::makeMonitorSink() const
 {
-    return makeOutputSink(m_monitor.deviceId, "monitor-out-sink", "Monitor");
+    return makeOutputSink(m_monitor.deviceId, opensExclusively(Output::Monitor), "monitor-out-sink", "Monitor");
+}
+
+GstElement* GstAudioEngine::makeMasterOutSink() const
+{
+    return makeOutputSink(m_masterOut.deviceId, opensExclusively(Output::Master), "master-out-sink", "Master output");
+}
+
+bool GstAudioEngine::opensExclusively(Output output) const
+{
+    const bool monitor = output == Output::Monitor;
+    const bool exclusive = monitor ? m_monitor.exclusive : m_masterOut.exclusive;
+    const QString& deviceId = monitor ? m_monitor.deviceId : m_masterOut.deviceId;
+    if (!exclusive || deviceId.isEmpty() || (monitor ? m_monitorShared : m_masterOutShared) ||
+        m_exclusiveRefused.contains(deviceId) || !m_outputMonitor) {
+        return false;
+    }
+    // Only a device Windows can give Fusion alone: the box stays ticked when another device
+    // (an ASIO driver's outputs) is chosen, and that one is not exclusive.
+    const auto device = m_outputMonitor->find(deviceId, deviceId);
+    return device && device->exclusiveCapable;
+}
+
+double GstAudioEngine::rateDrift(qint64 deviceElapsed, qint64 clockElapsed)
+{
+    return clockElapsed > 0 ? static_cast<double>(deviceElapsed - clockElapsed) / static_cast<double>(clockElapsed)
+                            : 0.0;
+}
+
+void GstAudioEngine::watchExclusiveRates()
+{
+    bool watching = false;
+    for (const Output output : {Output::Monitor, Output::Master}) {
+        const bool monitor = output == Output::Monitor;
+        RateWindow& window = m_rateWindows[monitor ? 0 : 1];
+        GstElement* sink = nullptr;
+        if (m_pipeline && opensExclusively(output)) {
+            watching = true;
+            sink = gst_bin_get_by_name(GST_BIN(m_pipeline), monitor ? "monitor-out-sink" : "master-out-sink");
+        }
+        GstClock* deviceClock = nullptr;
+        if (sink && GST_IS_AUDIO_BASE_SINK(sink) && GST_STATE(sink) == GST_STATE_PLAYING) {
+            deviceClock = GST_AUDIO_BASE_SINK(sink)->provided_clock;
+        }
+        GstClock* systemClock = deviceClock ? gst_element_get_clock(m_pipeline) : nullptr;
+        if (!systemClock) {
+            window = {};
+            if (sink) {
+                gst_object_unref(sink);
+            }
+            continue;
+        }
+        const auto device = static_cast<qint64>(gst_clock_get_internal_time(deviceClock));
+        const auto now = static_cast<qint64>(gst_clock_get_time(systemClock));
+        gst_object_unref(systemClock);
+        const auto id = reinterpret_cast<quintptr>(sink);
+        gst_object_unref(sink);
+        if (window.sink != id) {
+            window = {id, -1, -1, false}; // a new device: measured from the next second (it starts)
+            continue;
+        }
+        if (window.deviceStart < 0) {
+            window.deviceStart = device;
+            window.clockStart = now;
+            continue;
+        }
+        const qint64 elapsed = now - window.clockStart;
+        if (elapsed < qint64{kRateWindowMs} * 1000000) {
+            continue;
+        }
+        const double drift = rateDrift(device - window.deviceStart, elapsed);
+        window.deviceStart = device;
+        window.clockStart = now;
+        const QString& deviceId = monitor ? m_monitor.deviceId : m_masterOut.deviceId;
+        if (std::abs(drift) <= kMaxExclusiveDrift) {
+            if (!window.reported) {
+                window.reported = true;
+                qCInfo(lcAudio).noquote() << (monitor ? "Monitor" : "Master output") << "device" << deviceId
+                                          << "keeps its rate in exclusive mode (off by"
+                                          << QString::number(drift * 100.0, 'f', 3) << "%)";
+            }
+            continue;
+        }
+        (monitor ? m_monitorShared : m_masterOutShared) = true;
+        window = {};
+        const QString refused = deviceId; // reopenShared() builds the engine again
+        if (!m_exclusiveRefused.contains(refused)) {
+            m_exclusiveRefused.append(refused);
+        }
+        qCWarning(lcAudio).noquote() << (monitor ? "Monitor" : "Master output") << "device" << deviceId
+                                     << "does not keep its rate in exclusive mode (off by"
+                                     << QString::number(drift * 100.0, 'f', 2)
+                                     << "%); it is opened shared (through Windows' mixer)";
+        reopenShared(output);
+        emit exclusiveRefused(refused);
+        return; // the pipeline is new: the other output is measured from the next tick
+    }
+    if (!watching) {
+        m_rateWatch.stop();
+    }
+}
+
+void GstAudioEngine::reopenShared(Output output)
+{
+    // A device whose clock ran off in exclusive mode, opened shared again within the running
+    // pipeline, stayed rough and quieter, then silent (a laptop's Realtek speakers,
+    // 2027-01-01); in a new pipeline it played at once. So the engine is built again, which
+    // opens every output again (about 0.3 s without sound). A device that kept its rate and
+    // is unticked only has its own output opened again (setMonitor, setMasterOutput).
+    qCInfo(lcAudio) << (output == Output::Monitor ? "Monitor" : "Master output")
+                    << "device leaves exclusive mode: the audio engine is built again";
+    m_rateWindows = {};
+    rebuild();
+    clearOutputMessage();
+}
+
+bool GstAudioEngine::fallBackToShared(Output output)
+{
+    if (!opensExclusively(output)) {
+        return false;
+    }
+    const bool monitor = output == Output::Monitor;
+    (monitor ? m_monitorShared : m_masterOutShared) = true;
+    qCWarning(lcAudio).noquote() << (monitor ? "Monitor" : "Master output") << "device"
+                                 << (monitor ? m_monitor.deviceId : m_masterOut.deviceId)
+                                 << "could not be opened exclusively; it is opened shared (through Windows' mixer)";
+    return true;
 }
 
 namespace {
@@ -2159,7 +2294,8 @@ void setOutputLatency(GstElement* sink, const EngineTiming* timing)
 
 } // namespace
 
-GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* name, const char* what) const
+GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, bool exclusive, const char* name,
+                                           const char* what) const
 {
     GstElement* sink = nullptr;
     if (!m_monitorSinkFactory.isEmpty()) {
@@ -2180,12 +2316,17 @@ GstElement* GstAudioEngine::makeOutputSink(const QString& deviceId, const char* 
             g_object_set(sink, "sync", TRUE, nullptr);
         }
         setOutputLatency(sink, &timingFor(m_latency));
+        if (exclusive && hasProperty(sink, "exclusive")) {
+            g_object_set(sink, "exclusive", TRUE, nullptr);
+            qCInfo(lcAudio).noquote() << what << "device" << deviceId << "opened exclusively";
+        }
     }
     return sink;
 }
 
 void GstAudioEngine::masterOutputFailed(const QString& message, bool rebuildPipeline)
 {
+    const bool sharedNext = fallBackToShared(Output::Master);
     m_masterOutFailed = true;
     if (rebuildPipeline) {
         rebuild();
@@ -2195,9 +2336,10 @@ void GstAudioEngine::masterOutputFailed(const QString& message, bool rebuildPipe
         setStatus(status() == audio::AudioStatus::Running ? audio::AudioStatus::Running : audio::AudioStatus::Starting,
                   message);
     }
-    const int delay = kOutputRetryMs[std::min<std::size_t>(m_masterOutRetries, std::size(kOutputRetryMs) - 1)];
+    const int delay = sharedNext ? kSharedRetryMs
+                                 : kOutputRetryMs[std::min<std::size_t>(m_masterOutRetries, std::size(kOutputRetryMs) - 1)];
     if (m_masterOut.enabled) {
-        qCInfo(lcAudio) << "Master output tried again in" << delay / 1000 << "s";
+        qCInfo(lcAudio) << "Master output tried again in" << delay / 1000.0 << "s";
         m_masterOutRetry.start(delay);
     }
 }
@@ -2215,6 +2357,7 @@ void GstAudioEngine::retryMasterOutput()
 
 void GstAudioEngine::monitorFailed(const QString& message, bool rebuildPipeline)
 {
+    const bool sharedNext = fallBackToShared(Output::Monitor);
     m_monitorFailed = true;
     if (rebuildPipeline) {
         rebuild();
@@ -2225,9 +2368,10 @@ void GstAudioEngine::monitorFailed(const QString& message, bool rebuildPipeline)
                   message);
     }
     // Sooner when an output device comes or goes.
-    const int delay = kOutputRetryMs[std::min<std::size_t>(m_monitorRetries, std::size(kOutputRetryMs) - 1)];
+    const int delay = sharedNext ? kSharedRetryMs
+                                 : kOutputRetryMs[std::min<std::size_t>(m_monitorRetries, std::size(kOutputRetryMs) - 1)];
     if (m_monitor.enabled) {
-        qCInfo(lcAudio) << "Monitor output tried again in" << delay / 1000 << "s";
+        qCInfo(lcAudio) << "Monitor output tried again in" << delay / 1000.0 << "s";
         m_monitorRetry.start(delay);
     }
 }
@@ -2253,7 +2397,7 @@ void GstAudioEngine::refreshOutput(Output output)
     bool& failed = monitor ? m_monitorFailed : m_masterOutFailed;
     GstElement* sink = nullptr;
     if (enabled && !failed) {
-        sink = monitor ? makeMonitorSink() : makeOutputSink(m_masterOut.deviceId, "master-out-sink", "Master output");
+        sink = monitor ? makeMonitorSink() : makeMasterOutSink();
         if (!sink) {
             qCWarning(lcAudio) << "No audio output element available for" << (monitor ? "monitoring" : "the master output");
             failed = true;
@@ -2261,6 +2405,9 @@ void GstAudioEngine::refreshOutput(Output output)
     }
     (monitor ? m_monitorWaiting : m_masterOutWaiting) =
         enabled && !failed && deviceMissing(monitor ? m_monitor.deviceId : m_masterOut.deviceId);
+    if (sink && opensExclusively(output) && !m_rateWatch.isActive()) {
+        m_rateWatch.start();
+    }
     GstElement* pipeline = GST_ELEMENT(gst_object_ref(m_pipeline));
     const char* tee = monitor ? kMonitorTee : kMasterTee;
     const char* prefix = monitor ? kMonitorPrefix : kMasterOutPrefix;
@@ -2315,9 +2462,13 @@ void GstAudioEngine::rebuild()
     }
     m_monitorWaiting = m_monitor.enabled && !m_monitorFailed && deviceMissing(m_monitor.deviceId);
     m_masterOutWaiting = m_masterOut.enabled && !m_masterOutFailed && deviceMissing(m_masterOut.deviceId);
+    if ((monitorSink && opensExclusively(Output::Monitor)) || (m_masterOut.enabled && !m_masterOutFailed &&
+                                                               opensExclusively(Output::Master))) {
+        m_rateWatch.start();
+    }
     GstElement* masterOutSink = nullptr;
     if (m_masterOut.enabled && !m_masterOutFailed) {
-        masterOutSink = makeOutputSink(m_masterOut.deviceId, "master-out-sink", "Master output");
+        masterOutSink = makeMasterOutSink();
         if (!masterOutSink) {
             qCWarning(lcAudio) << "No audio output element available for the master output";
             m_masterOutFailed = true;

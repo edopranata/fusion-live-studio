@@ -327,6 +327,13 @@ TEST_F(SwitcherTest, TBarMovesTheTransitionByHand)
     EXPECT_EQ(m_switcher->preview(), b);
     EXPECT_EQ(transition.count(), 2);
 
+    // With a transition chosen, the T-bar moves that one.
+    useTransition(TransitionType::PushLeft, 1000);
+    ASSERT_TRUE(m_switcher->moveTransition(0.4));
+    ASSERT_TRUE(lastState().transition.has_value());
+    EXPECT_EQ(lastState().transition->type, TransitionType::PushLeft);
+    ASSERT_TRUE(m_switcher->moveTransition(0.0));
+
     // All the way: switched, as with AUTO.
     ASSERT_TRUE(m_switcher->moveTransition(0.5));
     ASSERT_TRUE(m_switcher->moveTransition(1.0));
