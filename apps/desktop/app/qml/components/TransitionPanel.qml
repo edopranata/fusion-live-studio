@@ -145,8 +145,24 @@ Panel {
                 Layout.fillWidth: true
                 textRole: "label"
                 valueRole: "value"
+                // The names are those of SwitcherViewModel (application::transitionTypeName).
                 model: [
                     { value: "fade", label: qsTr("Fade") },
+                    { value: "fade_black", label: qsTr("Fade through black") },
+                    { value: "push_left", label: qsTr("Push left") },
+                    { value: "push_right", label: qsTr("Push right") },
+                    { value: "push_up", label: qsTr("Push up") },
+                    { value: "push_down", label: qsTr("Push down") },
+                    { value: "cover_left", label: qsTr("Cover left") },
+                    { value: "cover_right", label: qsTr("Cover right") },
+                    { value: "cover_up", label: qsTr("Cover up") },
+                    { value: "cover_down", label: qsTr("Cover down") },
+                    { value: "uncover_left", label: qsTr("Uncover left") },
+                    { value: "uncover_right", label: qsTr("Uncover right") },
+                    { value: "uncover_up", label: qsTr("Uncover up") },
+                    { value: "uncover_down", label: qsTr("Uncover down") },
+                    { value: "zoom_in", label: qsTr("Zoom in") },
+                    { value: "zoom_out", label: qsTr("Zoom out") },
                     { value: "cut", label: qsTr("Cut") }
                 ]
                 enabled: !root.switcher.inTransition

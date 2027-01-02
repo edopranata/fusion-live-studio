@@ -266,10 +266,11 @@ int main(int argc, char* argv[])
 
     application::ProjectManager projectManager;
 #if defined(FUSION_HAS_PDF)
-    // Pages of documents change like Preview goes to Program: with its fade, or at once.
+    // Pages of documents change like Preview goes to Program: with a fade (for any transition
+    // but Cut), or at once.
     const auto followTransition = [&projectManager, &documents]() {
         const auto& project = projectManager.currentProject();
-        const bool fade = project && project->transition.type == application::TransitionType::Fade;
+        const bool fade = project && project->transition.type != application::TransitionType::Cut;
         documents.setPageFade(fade ? project->transition.durationMs : 0);
     };
     QObject::connect(&projectManager, &application::ProjectManager::transitionChanged, &projectManager, followTransition);
