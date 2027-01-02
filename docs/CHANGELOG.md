@@ -11,6 +11,25 @@ All notable changes are recorded here. Format based on Keep a Changelog.
 - Browser input (Windows): where a page's sound passes its main thread (YouTube allows no
   Worker), it is now played 400 ms later, not 250 ms: its blocks still came up to about
   270 ms apart, and each such gap was heard as a break.
+- ASIO (Windows): a driver whose sound card is not plugged in is no longer listed as an
+  audio input or output. A driver stays registered when its sound card is unplugged, and
+  "Maono ASIO" was listed with five inputs and five outputs while the Maono P2 was not
+  connected. Fusion looks for the driver's brand (the first word of its name) among the
+  devices Windows knows on a hardware bus (USB, PCI, HD Audio, Bluetooth), by their maker
+  and name, without loading the driver: a brand with a device plugged in is listed, one
+  whose devices are all unplugged is left out, and one no device has ever had (ASIO4ALL)
+  stays listed. Devices a driver package makes up ("Focusrite USB Audio Root", present
+  without a sound card) do not count. The lists follow a sound card plugged in or out;
+  the log names it ("ASIO drivers to list changed", "sound card not plugged in: …").
+- ASIO (Windows): a sound card unplugged while its ASIO driver is in use no longer crashes
+  Windows. With the master output on "Focusrite USB ASIO", a Scarlett 2i2 unplugged and
+  plugged in again crashed the laptop about 25 s later, in Focusrite's kernel driver
+  (FocusriteUsbSwRoot.sys, bugcheck 0x50 in MmUnmapLockedPages, process Fusion Live
+  Studio). Its driver now leaves the lists also while in use, and whatever uses it lets it
+  go: the master output or monitor plays on the default output until the sound card is
+  back ("its ASIO driver is let go until then"), an audio input stops ("Audio device
+  disconnected"), a camera whose sound comes from it runs without sound. Each opens the
+  driver again when the sound card is plugged in.
 
 ## [0.6.0] - 2027-01-02
 

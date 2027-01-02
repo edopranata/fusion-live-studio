@@ -59,7 +59,7 @@ target_link_libraries(fusion_gstreamer PUBLIC fusion_guest)
 if(WIN32)
     # The virtual camera: its shared memory and the Media Foundation registration.
     # advapi32 also for the ASIO driver list (registry).
-    target_link_libraries(fusion_gstreamer PRIVATE fusion_vcam_shared mfplat mfuuid ole32 advapi32)
+    target_link_libraries(fusion_gstreamer PRIVATE fusion_vcam_shared mfplat mfuuid ole32 advapi32 setupapi)
 endif()
 if(FUSION_HAS_WEBRTC)
     target_link_libraries(fusion_gstreamer PRIVATE PkgConfig::GST_WEBRTC)

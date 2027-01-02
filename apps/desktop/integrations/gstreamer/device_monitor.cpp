@@ -1,6 +1,7 @@
 #include "gstreamer/device_monitor.h"
 
 #include "core/logging.h"
+#include "gstreamer/asio_devices.h"
 #include "gstreamer/gst_ndi.h"
 #include "gstreamer/gst_runtime.h"
 #include "gstreamer/gst_utils.h"
@@ -360,7 +361,8 @@ void DeviceMonitor::poll(bool force)
     std::shared_ptr<Bridge> bridge = m_bridge;
     const char* deviceClass = deviceClassOf(m_kind);
     const char* label = kindLabel(m_kind);
-    QThreadPool::globalInstance()->start([monitor, bridge, deviceClass, label, force]() {
+    const bool audio = m_kind != Kind::Camera;
+    QThreadPool::globalInstance()->start([monitor, bridge, deviceClass, label, force, audio]() {
         // The devices of the polled providers now, and as the monitor lists them.
         QStringList present;
         std::vector<GstDevice*> freshNow;
@@ -433,6 +435,10 @@ void DeviceMonitor::poll(bool force)
             }
         }
         gst_object_unref(monitor);
+        if (audio && (news || force)) {
+            // A sound card plugged in or out: its ASIO driver is listed, or no more.
+            refreshAsioDevices();
+        }
         bridge->polling = false;
         if (changed || force || news) {
             bridge->notifyOwner();

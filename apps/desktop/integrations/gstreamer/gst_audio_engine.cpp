@@ -1848,6 +1848,19 @@ audio::Level currentLevel(const MeasuredLevel& measured, SteadyClock::time_point
     return level;
 }
 
+// Whether the output sink `name` of the pipeline is an ASIO driver's (asiosink).
+bool outputSinkIsAsio(GstElement* pipeline, const char* name)
+{
+    GstElement* sink = pipeline ? gst_bin_get_by_name(GST_BIN(pipeline), name) : nullptr;
+    if (!sink) {
+        return false;
+    }
+    GstElementFactory* factory = gst_element_get_factory(sink);
+    const bool asio = factory && g_strcmp0(GST_OBJECT_NAME(factory), "asiosink") == 0;
+    gst_object_unref(sink);
+    return asio;
+}
+
 } // namespace
 
 GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor,
@@ -1875,14 +1888,25 @@ GstAudioEngine::GstAudioEngine(SampleHub& audioHub, DeviceMonitor* outputMonitor
             // A chosen device that is no longer listed (unplugged while open): its output was
             // opened again before the list showed the device gone, and Windows plays such a
             // stream on the default device. Wait for the device, to open it when it returns.
+            // An ASIO driver is not moved by Windows: its output is opened again at once, on the
+            // default device, so the driver of the unplugged sound card is let go (a Focusrite
+            // driver held across an unplug and replug crashed Windows, 2027-01-02).
             if (m_monitor.enabled && !m_monitorFailed && !m_monitorWaiting && deviceMissing(m_monitor.deviceId)) {
                 qCInfo(lcAudio) << "Monitor device no longer listed; opened again when it returns";
                 m_monitorWaiting = true;
+                if (outputSinkIsAsio(m_pipeline, "monitor-out-sink")) {
+                    qCInfo(lcAudio) << "Monitor: its ASIO driver is let go until then";
+                    refreshOutput(Output::Monitor);
+                }
             }
             if (m_masterOut.enabled && !m_masterOutFailed && !m_masterOutWaiting &&
                 deviceMissing(m_masterOut.deviceId)) {
                 qCInfo(lcAudio) << "Master output device no longer listed; opened again when it returns";
                 m_masterOutWaiting = true;
+                if (outputSinkIsAsio(m_pipeline, "master-out-sink")) {
+                    qCInfo(lcAudio) << "Master output: its ASIO driver is let go until then";
+                    refreshOutput(Output::Master);
+                }
             }
             // A chosen device listed now (at the start the list comes after the outputs
             // were opened on the default; or it was plugged in again): open it.
